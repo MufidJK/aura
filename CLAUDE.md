@@ -41,8 +41,8 @@ When finished, output the report below as your **final message**, inside a singl
 | Check | Command | Result |
 |---|---|---|
 
-## Leftover Indonesian or other findings
-<Each remaining hit with file:line and why it stays. "None" if none.>
+## Other findings
+<Anything a reviewer should know that does not fit above, with file:line where useful. "None" if none.>
 
 ## Open questions / risks
 <Anything ambiguous, skipped, or that needs a human decision. "None" if none.>
