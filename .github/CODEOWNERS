@@ -1,0 +1,28 @@
+# CODEOWNERS: siapa yang otomatis diminta review kalau folder tertentu berubah.
+# Baris paling bawah yang cocok yang dipakai.
+#
+# TODO (Jeka): setelah semua anggota jadi collaborator, ganti/tambah username di bawah.
+# Username yang belum jadi collaborator bikin baris ini error, jadi isi setelah undangan diterima.
+#   Faiz   -> @username-faiz
+#   Raden  -> @username-raden
+#   Rajib  -> @username-rajib
+#   Sultan -> @username-sultan
+
+# Default: semua file
+*               @MufidJK
+
+# Software
+/firmware/      @MufidJK
+/dashboard/     @MufidJK
+
+# Hardware (tambahkan Faiz & Rajib)
+/hardware/      @MufidJK
+
+# Dokumentasi (tambahkan Raden untuk QC)
+/docs/          @MufidJK
+
+# Media (tambahkan Sultan)
+/media/         @MufidJK
+
+# Aturan repo
+/.github/       @MufidJK

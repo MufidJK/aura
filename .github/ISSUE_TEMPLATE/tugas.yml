@@ -1,0 +1,25 @@
+name: ✅ Tugas
+description: Pekerjaan yang perlu dikerjain anggota tim
+title: "[Tugas] "
+labels: ["tugas"]
+body:
+  - type: textarea
+    id: deskripsi
+    attributes:
+      label: Apa yang harus dikerjain?
+    validations:
+      required: true
+  - type: textarea
+    id: selesai
+    attributes:
+      label: Dianggap selesai kalau...
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: input
+    id: deadline
+    attributes:
+      label: Deadline
+      placeholder: contoh 28 Des 2026

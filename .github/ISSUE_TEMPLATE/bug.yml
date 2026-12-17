@@ -1,0 +1,48 @@
+name: 🐞 Lapor bug
+description: Ada yang nggak jalan sebagaimana mestinya
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Firmware
+        - Dashboard
+        - Hardware
+        - Dokumentasi
+        - Lainnya
+    validations:
+      required: true
+  - type: textarea
+    id: kejadian
+    attributes:
+      label: Apa yang terjadi?
+      placeholder: Contoh, AC nggak mati padahal ruangan sudah kosong 10 menit.
+    validations:
+      required: true
+  - type: textarea
+    id: harapan
+    attributes:
+      label: Harusnya gimana?
+    validations:
+      required: true
+  - type: textarea
+    id: langkah
+    attributes:
+      label: Langkah buat ngulang bug-nya
+      placeholder: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: bukti
+    attributes:
+      label: Foto, video, atau log
+      description: Pastikan nggak ada password atau token di log yang ditempel.
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Keamanan
+      options:
+        - label: Bug ini berhubungan dengan listrik, panas, atau bau terbakar (langsung kabarin Raden!)

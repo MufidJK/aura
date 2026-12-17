@@ -1,0 +1,16 @@
+# Normalisasi akhir baris (penting karena tim pakai Windows dan Linux/Mac)
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# File biner: jangan diubah git
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.pdf binary
+*.stl binary
+*.step binary
+*.zip binary
+*.gbr binary
