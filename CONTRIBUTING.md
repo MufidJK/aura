@@ -27,10 +27,12 @@ This table shows who works on each folder. Maintainers are responsible for the w
 
 ```bash
 git config --global user.name "Your Name"
-git config --global user.email "your-github-email@example.com"
+git config --global user.email "ID+username@users.noreply.github.com"
 git clone https://github.com/MufidJK/aura.git
 cd aura
 ```
+
+This repo is public, so anyone can see the email in every commit. Find your own noreply address in GitHub **Settings > Emails** and use it in the command above. On the same page, turn on **Keep my email addresses private** and **Block command line pushes that expose my email**; commits made with the noreply address still count as your contributions.
 
 Not used to the terminal yet? Use [GitHub Desktop](https://desktop.github.com/). The steps are the same, but you use buttons.
 
@@ -43,19 +45,20 @@ git pull
 
 ### 2. Create a new branch
 
-Branch name format: `type/short-description`
+Branch name format: `<first-name>/<short-task>`
 
-| Type | Used for | Example |
-|---|---|---|
-| `feat/` | New feature | `feat/read-mmwave-sensor` |
-| `fix/` | Bug fix | `fix/ir-ac-not-turning-on` |
-| `hw/` | Hardware change | `hw/pcb-v1` |
-| `docs/` | Documentation | `docs/installation-guide` |
-| `media/` | Media assets | `media/bipang-logo` |
-| `chore/` | Cleanup, config | `chore/update-gitignore` |
+Use your own first name, then a few words about the task. Write everything in lowercase and join words with hyphens. The type of change (`feat`, `fix`, `docs`, and so on) goes only in the commit message, not in the branch name.
+
+| Who | Example |
+|---|---|
+| Mufid | `mufid/english-translation` |
+| Faiz | `faiz/pcb-v1` |
+| Raden | `raden/qc-checklist` |
+| Sultan | `sultan/logo` |
+| Rajib | `rajib/wiring-diagram` |
 
 ```bash
-git checkout -b feat/read-mmwave-sensor
+git checkout -b mufid/read-mmwave-sensor
 ```
 
 ### 3. Do your work, then commit
@@ -72,6 +75,19 @@ Then commit with a clear message. We use the [Conventional Commits](https://www.
 ```
 type(area): short summary
 ```
+
+Allowed types:
+
+| Type | Meaning |
+|---|---|
+| `feat` | A new feature |
+| `fix` | A bug fix |
+| `docs` | Documentation only |
+| `hw` | Hardware design files |
+| `media` | Photos, logos, video assets |
+| `test` | Adding or changing tests |
+| `refactor` | Code cleanup that does not change behavior |
+| `chore` | Maintenance and config |
 
 Examples:
 
@@ -91,7 +107,7 @@ Avoid `git add .` if you are not sure what is in there. This way, secret files a
 ### 4. Push and open a Pull Request
 
 ```bash
-git push -u origin feat/read-mmwave-sensor
+git push -u origin mufid/read-mmwave-sensor
 ```
 
 Open GitHub, click **Compare & pull request**, fill in the template, then ask Mufid or Raden for a review.

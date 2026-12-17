@@ -54,6 +54,8 @@ Goal: the prototype is finished before **5 January 2027**.
 | Rajib | Electrical work and technician |
 | Sultan | Documentation and video (IG, TikTok, YouTube) |
 
+Member profiles are in [docs/team/](docs/team/).
+
 ## Repository structure
 
 ```
