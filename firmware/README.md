@@ -1,11 +1,11 @@
 # firmware/
 
-Kode yang jalan di mikrokontroler alat AURA (rencana: ESP32, bisa ditambah STM32 sebagai co-processor sensor).
+Code that runs on the microcontroller of the AURA device (plan: ESP32, possibly with an STM32 added as a sensor co-processor).
 
-> 🚧 Belum ada kode. Struktur detail menyusul setelah spek software fix.
+> 🚧 There is no code yet. The detailed structure will follow after the software specs are final.
 
-## Aturan
+## Rules
 
-- Rahasia (password WiFi, kredensial MQTT) taruh di `secrets.h` yang **tidak di-commit**. Yang di-commit cuma `secrets.example.h` berisi nilai palsu. Lihat [SECURITY.md](../SECURITY.md).
-- File hasil build (`.pio/`, `build/`, `*.bin`) sudah di-ignore, jangan di-commit.
-- Penanggung jawab: Mufid.
+- Put secrets (WiFi password, MQTT credentials) in `secrets.h`, which is **not committed**. Only commit `secrets.example.h` with fake values. See [SECURITY.md](../SECURITY.md).
+- Build output files (`.pio/`, `build/`, `*.bin`) are already ignored. Do not commit them.
+- Maintainer: Mufid.

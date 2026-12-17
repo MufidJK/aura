@@ -1,111 +1,111 @@
-# Cara Kontribusi ke AURA
+# How to Contribute to AURA
 
-Panduan ini buat semua anggota tim, termasuk yang belum pernah pakai Git. Santai aja, ikutin langkahnya pelan-pelan.
+This guide is for all team members, including people who have never used Git. No need to rush. Follow the steps one at a time.
 
-## Aturan utama (wajib)
+## Main rules (required)
 
-1. **Jangan push langsung ke `main`.** `main` dikunci, semua perubahan lewat Pull Request (PR).
-2. **Minimal 1 orang review** sebelum PR di-merge.
-3. **Jangan commit rahasia**: password WiFi, token, API key, password MQTT, dll. Repo ini publik. Detail di [SECURITY.md](SECURITY.md).
-4. **Satu PR = satu urusan.** Jangan campur perubahan firmware, PCB, dan video dalam satu PR.
+1. **Do not push directly to `main`.** `main` is locked. All changes go through a Pull Request (PR).
+2. **Mufid or Raden must review** every PR before it is merged. One approval from either of them is enough.
+3. **Do not commit secrets**: WiFi passwords, tokens, API keys, MQTT passwords, and so on. This repo is public. See [SECURITY.md](SECURITY.md) for details.
+4. **One PR = one topic.** Do not mix firmware, PCB, and video changes in one PR.
 
-## Siapa pegang apa
+## Who is responsible for what
 
-| Folder | Penanggung jawab | Isi |
+| Folder | Maintainer | Content |
 |---|---|---|
-| `firmware/` | Mufid | Kode ESP32 |
-| `dashboard/` | Mufid | Web/app buat kontrol dari HP |
-| `hardware/` | Faiz, Rajib | Skematik, PCB, BOM, casing |
-| `docs/` | Semua, QC oleh Raden | Spek, panduan, laporan QC |
-| `media/` | Sultan | Logo, foto, thumbnail |
+| `firmware/` | Mufid | ESP32 code |
+| `dashboard/` | Mufid | Web/app to control from a phone |
+| `hardware/` | Faiz, Rajib | Schematic, PCB, BOM, enclosure |
+| `docs/` | Everyone, QC by Raden | Specs, guides, QC reports |
+| `media/` | Sultan | Logos, photos, thumbnails |
 
-Penanggung jawab folder otomatis diminta review kalau ada PR yang ngubah foldernya (lihat `.github/CODEOWNERS`).
+This table shows who works on each folder. Maintainers are responsible for the work in their folder, but they do not review PRs. All PRs, for all folders, are reviewed by Mufid (`@MufidJK`) or Raden. One approval from either of them is enough.
 
-## Alur kerja (langkah demi langkah)
+## Workflow (step by step)
 
-### 0. Persiapan sekali aja
+### 0. Set up once
 
 ```bash
-git config --global user.name "Nama Kamu"
-git config --global user.email "email-yang-dipakai-di-github@contoh.com"
+git config --global user.name "Your Name"
+git config --global user.email "your-github-email@example.com"
 git clone https://github.com/MufidJK/aura.git
 cd aura
 ```
 
-Belum biasa pakai terminal? Pakai [GitHub Desktop](https://desktop.github.com/), langkahnya sama, cuma lewat tombol.
+Not used to the terminal yet? Use [GitHub Desktop](https://desktop.github.com/). The steps are the same, but you use buttons.
 
-### 1. Ambil versi terbaru dulu
+### 1. Get the latest version first
 
 ```bash
 git checkout main
 git pull
 ```
 
-### 2. Bikin branch baru
+### 2. Create a new branch
 
-Format nama branch: `jenis/deskripsi-singkat`
+Branch name format: `type/short-description`
 
-| Jenis | Dipakai buat | Contoh |
+| Type | Used for | Example |
 |---|---|---|
-| `feat/` | Fitur baru | `feat/baca-sensor-mmwave` |
-| `fix/` | Benerin bug | `fix/ir-ac-nggak-nyala` |
-| `hw/` | Perubahan hardware | `hw/pcb-v1` |
-| `docs/` | Dokumentasi | `docs/panduan-pemasangan` |
-| `media/` | Aset media | `media/logo-bipang` |
-| `chore/` | Beres-beres, config | `chore/update-gitignore` |
+| `feat/` | New feature | `feat/read-mmwave-sensor` |
+| `fix/` | Bug fix | `fix/ir-ac-not-turning-on` |
+| `hw/` | Hardware change | `hw/pcb-v1` |
+| `docs/` | Documentation | `docs/installation-guide` |
+| `media/` | Media assets | `media/bipang-logo` |
+| `chore/` | Cleanup, config | `chore/update-gitignore` |
 
 ```bash
-git checkout -b feat/baca-sensor-mmwave
+git checkout -b feat/read-mmwave-sensor
 ```
 
-### 3. Kerjain, lalu commit
+### 3. Do your work, then commit
 
-Cek dulu apa aja yang berubah, **pastikan nggak ada file rahasia**:
+First, check what has changed. **Make sure there are no secret files**:
 
 ```bash
 git status
 git diff
 ```
 
-Lalu commit dengan pesan yang jelas. Kita pakai format [Conventional Commits](https://www.conventionalcommits.org/):
+Then commit with a clear message. We use the [Conventional Commits](https://www.conventionalcommits.org/) format:
 
 ```
-jenis(area): ringkasan singkat
+type(area): short summary
 ```
 
-Contoh:
+Examples:
 
 ```
-feat(firmware): baca data presence dari LD2410C
-fix(dashboard): tombol AC nggak respon di HP
-docs(hardware): tambah BOM versi 1
+feat(firmware): read presence data from LD2410C
+fix(dashboard): AC button does not respond on phone
+docs(hardware): add BOM version 1
 ```
 
 ```bash
-git add nama-file-yang-diubah
-git commit -m "feat(firmware): baca data presence dari LD2410C"
+git add name-of-the-changed-file
+git commit -m "feat(firmware): read presence data from LD2410C"
 ```
 
-Hindari `git add .` kalau belum yakin isinya, biar file rahasia nggak ikut kebawa.
+Avoid `git add .` if you are not sure what is in there. This way, secret files are not added by accident.
 
-### 4. Push dan buka Pull Request
+### 4. Push and open a Pull Request
 
 ```bash
-git push -u origin feat/baca-sensor-mmwave
+git push -u origin feat/read-mmwave-sensor
 ```
 
-Buka GitHub, klik **Compare & pull request**, isi template-nya, lalu minta review.
+Open GitHub, click **Compare & pull request**, fill in the template, then ask Mufid or Raden for a review.
 
-### 5. Review dan merge
+### 5. Review and merge
 
-- Reviewer kasih komentar atau approve.
-- Kalau ada revisi, commit lagi di branch yang sama, PR otomatis ke-update.
-- Setelah di-approve, merge pakai **Squash and merge**, lalu hapus branch-nya.
+- The reviewer leaves comments or approves.
+- If changes are needed, commit again on the same branch. The PR updates automatically.
+- After it is approved, merge with **Squash and merge**, then delete the branch.
 
-## Issue
+## Issues
 
-Mau lapor bug, usul fitur, atau bikin tugas? Buka tab **Issues** lalu pilih template yang cocok. Kalau ngerjain sesuatu dari issue, tulis `Closes #nomor` di PR biar issue-nya otomatis ketutup.
+Do you want to report a bug, suggest a feature, or create a task? Open the **Issues** tab and choose the matching template. If your work comes from an issue, write `Closes #number` in the PR. The issue then closes automatically.
 
-## File besar
+## Large files
 
-Git nggak cocok buat file besar. Video mentah dan foto resolusi tinggi taruh di Google Drive tim, di repo cukup link-nya atau versi kecilnya.
+Git is not good with large files. Put raw videos and high-resolution photos in the team Google Drive. In the repo, add only the link or a small version.

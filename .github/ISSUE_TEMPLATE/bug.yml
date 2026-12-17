@@ -1,5 +1,5 @@
-name: 🐞 Lapor bug
-description: Ada yang nggak jalan sebagaimana mestinya
+name: 🐞 Report a bug
+description: Something does not work as it should
 title: "[Bug] "
 labels: ["bug"]
 body:
@@ -11,38 +11,38 @@ body:
         - Firmware
         - Dashboard
         - Hardware
-        - Dokumentasi
-        - Lainnya
+        - Documentation
+        - Other
     validations:
       required: true
   - type: textarea
-    id: kejadian
+    id: what_happened
     attributes:
-      label: Apa yang terjadi?
-      placeholder: Contoh, AC nggak mati padahal ruangan sudah kosong 10 menit.
+      label: What happened?
+      placeholder: For example, the AC did not turn off even though the room had been empty for 10 minutes.
     validations:
       required: true
   - type: textarea
-    id: harapan
+    id: expected
     attributes:
-      label: Harusnya gimana?
+      label: What should happen?
     validations:
       required: true
   - type: textarea
-    id: langkah
+    id: steps
     attributes:
-      label: Langkah buat ngulang bug-nya
+      label: Steps to repeat the bug
       placeholder: |
         1. ...
         2. ...
   - type: textarea
-    id: bukti
+    id: evidence
     attributes:
-      label: Foto, video, atau log
-      description: Pastikan nggak ada password atau token di log yang ditempel.
+      label: Photos, videos, or logs
+      description: Make sure there are no passwords or tokens in the logs you paste.
   - type: checkboxes
     id: safety
     attributes:
-      label: Keamanan
+      label: Safety
       options:
-        - label: Bug ini berhubungan dengan listrik, panas, atau bau terbakar (langsung kabarin Raden!)
+        - label: This bug involves electricity, heat, or a burning smell (tell Raden right away!)

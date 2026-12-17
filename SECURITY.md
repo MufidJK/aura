@@ -1,56 +1,56 @@
-# Keamanan
+# Security
 
-## ⚠️ Repo ini PUBLIK
+## ⚠️ This repo is PUBLIC
 
-Semua yang di-commit bisa dilihat siapa aja di internet, **termasuk riwayat commit lama**. Menghapus file di commit berikutnya **tidak** menghapusnya dari riwayat.
+Anyone on the internet can see everything that is committed, **including old commit history**. Deleting a file in a later commit does **not** remove it from the history.
 
-### Jangan pernah commit:
+### Never commit:
 
-- Password WiFi (SSID boleh, password jangan)
-- Username/password broker MQTT
-- Token bot Telegram, API key (LLM, Supabase, dll)
-- Private key, sertifikat, file `.env`
-- Data pribadi anggota atau penguji (alamat rumah, nomor HP)
+- WiFi passwords (the SSID is OK, the password is not)
+- MQTT broker usernames/passwords
+- Telegram bot tokens, API keys (LLM, Supabase, etc.)
+- Private keys, certificates, `.env` files
+- Personal data of members or testers (home address, phone number)
 
-### Cara yang benar
+### The right way
 
-Simpan rahasia di file lokal yang sudah masuk `.gitignore`, lalu commit **contohnya** aja dengan nilai palsu:
+Keep secrets in a local file that is already listed in `.gitignore`. Then commit only the **example** file, with fake values:
 
-| File asli (JANGAN commit) | File contoh (boleh commit) |
+| Real file (do NOT commit) | Example file (OK to commit) |
 |---|---|
 | `firmware/.../secrets.h` | `firmware/.../secrets.example.h` |
 | `dashboard/.env` | `dashboard/.env.example` |
 
-Contoh isi `secrets.example.h`:
+Example content of `secrets.example.h`:
 
 ```cpp
-#define WIFI_SSID     "nama-wifi-kamu"
-#define WIFI_PASSWORD "isi-sendiri"
-#define MQTT_USER     "isi-sendiri"
-#define MQTT_PASSWORD "isi-sendiri"
+#define WIFI_SSID     "your-wifi-name"
+#define WIFI_PASSWORD "change-me"
+#define MQTT_USER     "change-me"
+#define MQTT_PASSWORD "change-me"
 ```
 
-Tiap anggota copy file contoh itu jadi file asli, lalu isi nilainya sendiri di laptop masing-masing.
+Each member copies the example file to make the real file, then fills in their own values on their own laptop.
 
-### Sebelum commit, biasakan:
+### Before you commit, make this a habit:
 
 ```bash
-git status   # cek file apa aja yang mau masuk
-git diff --staged   # cek isinya
+git status   # check which files are going to be committed
+git diff --staged   # check what is inside them
 ```
 
-## Kalau kelepasan commit rahasia
+## If you commit a secret by mistake
 
-1. **Langsung ganti rahasianya** (ganti password WiFi, revoke token, bikin API key baru). Ini langkah paling penting, karena rahasia yang sudah ke-push anggap aja sudah bocor.
-2. Kabarin Mufid (pemilik repo).
-3. Baru setelah itu bersihin riwayatnya kalau perlu.
+1. **Change the secret right away** (change the WiFi password, revoke the token, create a new API key). This is the most important step, because you should assume that a pushed secret has already leaked.
+2. Tell Mufid (the repo owner).
+3. Only after that, clean up the history if needed.
 
-GitHub juga punya **secret scanning + push protection** yang bisa nahan push kalau kedeteksi token. Itu jaring pengaman, bukan pengganti kebiasaan cek sebelum commit.
+GitHub also has **secret scanning + push protection**, which can stop a push if it detects a token. It is a safety net. It does not replace the habit of checking before you commit.
 
-## Lapor celah keamanan
+## Report a security vulnerability
 
-Nemu celah keamanan di alat atau software AURA? Jangan buka issue publik. Laporkan lewat tab **Security > Report a vulnerability** di repo ini, atau hubungi Mufid langsung.
+Did you find a security vulnerability in the AURA device or software? Do not open a public issue. Report it through the **Security > Report a vulnerability** tab in this repo, or contact Mufid directly.
 
-## Keamanan listrik
+## Electrical safety
 
-Semua bagian yang nyentuh listrik 220V wajib dicek Raden (QC) sebelum dicoba. Versi pertama alat ini dirancang jalan di 5V dan mengontrol AC lewat IR, tanpa sambungan langsung ke 220V.
+Raden (QC) must check every part that touches 220V mains before anyone tries it. The first version of this device is designed to run on 5V and to control the AC through IR, with no direct connection to 220V.

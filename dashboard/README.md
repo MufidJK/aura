@@ -1,11 +1,11 @@
 # dashboard/
 
-Aplikasi buat pantau kondisi ruangan dan kontrol AC dari HP, lewat internet maupun WiFi lokal.
+App to monitor the condition of the room and control the AC from a phone, over the internet or over local WiFi.
 
-> 🚧 Belum ada kode. Pilihan teknologi dan struktur menyusul setelah spek software fix.
+> 🚧 There is no code yet. The technology choices and structure will follow after the software specs are final.
 
-## Aturan
+## Rules
 
-- Rahasia (URL broker, password, API key) taruh di `.env` yang **tidak di-commit**. Yang di-commit cuma `.env.example`. Lihat [SECURITY.md](../SECURITY.md).
-- `node_modules/` dan folder build sudah di-ignore.
-- Penanggung jawab: Mufid.
+- Put secrets (broker URL, passwords, API keys) in `.env`, which is **not committed**. Only commit `.env.example`. See [SECURITY.md](../SECURITY.md).
+- `node_modules/` and build folders are already ignored.
+- Maintainer: Mufid.

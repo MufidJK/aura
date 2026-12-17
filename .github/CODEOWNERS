@@ -1,28 +1,29 @@
-# CODEOWNERS: siapa yang otomatis diminta review kalau folder tertentu berubah.
-# Baris paling bawah yang cocok yang dipakai.
+# CODEOWNERS: who is automatically asked to review when certain folders change.
+# The last matching line is the one that applies.
 #
-# TODO (Jeka): setelah semua anggota jadi collaborator, ganti/tambah username di bawah.
-# Username yang belum jadi collaborator bikin baris ini error, jadi isi setelah undangan diterima.
-#   Faiz   -> @username-faiz
-#   Raden  -> @username-raden
-#   Rajib  -> @username-rajib
-#   Sultan -> @username-sultan
+# Review policy: every Pull Request is reviewed by Mufid (@MufidJK) or Raden, for all folders.
+# Every path will be owned by @MufidJK and Raden. One approval from either of them is enough.
+# Other members work in their folders, but they do not review Pull Requests.
+#
+# TODO (Jeka): after Raden accepts the collaborator invite, add Raden's GitHub username
+# to the "*" line and to each folder line below.
+# A username that is not a collaborator yet makes the line an error, so wait for the invite to be accepted.
 
-# Default: semua file
+# Default: all files
 *               @MufidJK
 
 # Software
 /firmware/      @MufidJK
 /dashboard/     @MufidJK
 
-# Hardware (tambahkan Faiz & Rajib)
+# Hardware
 /hardware/      @MufidJK
 
-# Dokumentasi (tambahkan Raden untuk QC)
+# Documentation
 /docs/          @MufidJK
 
-# Media (tambahkan Sultan)
+# Media
 /media/         @MufidJK
 
-# Aturan repo
+# Repo rules
 /.github/       @MufidJK

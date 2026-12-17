@@ -1,5 +1,5 @@
 # =========================================================
-#  RAHASIA: JANGAN PERNAH DI-COMMIT (repo ini PUBLIK)
+#  SECRETS: NEVER COMMIT THESE (this repo is PUBLIC)
 # =========================================================
 .env
 .env.*
@@ -73,7 +73,7 @@ _autosave-*
 \#auto_saved_files#
 
 # =========================================================
-#  Media mentah (video/foto besar taruh di Google Drive)
+#  Raw media (put large videos/photos in Google Drive)
 # =========================================================
 media/raw/
 *.mp4

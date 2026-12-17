@@ -2,92 +2,92 @@
 
 **Ambient Usage & Room Assistant**
 
-Alat IoT buat **monitoring ruangan pakai radar mmWave** + **kontrol AC lewat inframerah (IR)**, bisa dipantau dan dikendalikan dari HP, lewat internet maupun WiFi lokal.
+An IoT device for **monitoring a room with an mmWave radar** and **controlling an air conditioner (AC) through IR (infrared)**. You can monitor and control it from your phone, over the internet or over local WiFi.
 
-Sebuah project dari **BIPANG Project Collab**.
+A project by **BIPANG Project Collab**.
 
-![status](https://img.shields.io/badge/status-tahap%20awal-orange)
-![license code](https://img.shields.io/badge/kode-MIT-blue)
+![status](https://img.shields.io/badge/status-early%20stage-orange)
+![license code](https://img.shields.io/badge/code-MIT-blue)
 ![license hardware](https://img.shields.io/badge/hardware-CERN--OHL--P--2.0-green)
-![license docs](https://img.shields.io/badge/dokumen%20%26%20media-CC%20BY%204.0-lightgrey)
+![license docs](https://img.shields.io/badge/docs%20%26%20media-CC%20BY%204.0-lightgrey)
 
-## Kenapa namanya AURA?
+## Why the name AURA?
 
 **AURA = Ambient Usage & Room Assistant**
 
-- **Ambient**: alat ini "ngerasain" suasana ruangan secara diam-diam lewat sensor, tanpa perlu disuruh dulu. Konsep ini dikenal sebagai *ambient intelligence*, arah smart home zaman sekarang.
-- **Usage**: memahami pola pemakaian ruangan, misalnya kapan ada orang, kapan kosong, kapan penghuninya kemungkinan tidur.
-- **Room Assistant**: bukan sekadar sensor, tapi asisten yang ikut ngurus kenyamanan ruangan, contohnya ngatur AC.
+- **Ambient**: the device quietly "feels" the mood of the room through sensors, without being told to first. This idea is called *ambient intelligence*, the direction of today's smart homes.
+- **Usage**: it understands how the room is used, for example when someone is there, when the room is empty, and when the person in it is probably asleep.
+- **Room Assistant**: it is not just a sensor. It is an assistant that helps keep the room comfortable, for example by controlling the AC.
 
-Kata "aura" sendiri artinya suasana yang terasa dari sebuah tempat. Pas, karena AURA "merasakan" ruangan **tanpa kamera**, cukup dari sinyal radar.
+The word "aura" means the atmosphere you can feel from a place. It fits, because AURA "senses" the room **without a camera**, using only radar signals.
 
 ## BIPANG Project Collab
 
 **BIPANG = Building Innovative Projects And Next-gen Gadgets**
 
-BIPANG adalah nama tim kolaborasi kita, 5 orang dengan latar beda (software, elektronika, QC, dokumentasi) yang bareng-bareng bikin alat yang layak pakai dan standar industri. **AURA** adalah project pertama BIPANG.
+BIPANG is the name of our collaboration team. We are 5 people with different backgrounds (software, electronics, QC (quality control), documentation). Together we build devices that are fit for real use and meet industry standards. **AURA** is BIPANG's first project.
 
-## Ini project apa?
+## What is this project?
 
-AURA dibikin biar ruangan "ngerti" penghuninya. Idenya:
+AURA is made so that a room can "understand" the people in it. The ideas:
 
-- **Tahu ada orang atau nggak di ruangan** pakai sensor radar mmWave. Nggak pakai kamera, jadi privasi tetap aman.
-- **Ngatur AC otomatis** lewat sinyal IR, kayak remot biasa. Misalnya AC mati sendiri kalau ruangan kosong.
-- **Bisa dikontrol dari HP**, lewat internet maupun WiFi rumah.
-- **Tetap jalan walau internet mati.** Otomatisasi dasar jalan di alatnya sendiri.
+- **Know if someone is in the room** with an mmWave radar sensor. It does not use a camera, so privacy stays safe.
+- **Control the AC automatically** with IR signals, like a normal remote. For example, the AC turns off by itself when the room is empty.
+- **Control it from your phone**, over the internet or over home WiFi.
+- **It keeps working when the internet is down.** Basic automation runs on the device itself.
 
-Target versi pertama: prototipe yang rapi, aman, dan gampang dipahami orang awam. Belum produk bersertifikat.
+Goal for the first version: a prototype that is neat, safe, and easy to understand for people without a technical background. It is not a certified product yet.
 
 ## Status
 
-🚧 **Tahap awal.** Konsep sudah dipilih, spek dan desain sistem lagi disusun. Belum ada kode atau skematik final.
+🚧 **Early stage.** The concept has been chosen. The specs and the system design are being written. There is no code or final schematic yet.
 
-Target: prototipe jadi sebelum **5 Januari 2027**.
+Goal: the prototype is finished before **5 January 2027**.
 
-## Tim
+## Team
 
-| Nama | Peran |
+| Name | Role |
 |---|---|
-| Mufid (Jeka) | Software: firmware, backend, dashboard, kontrol jarak jauh |
-| Faiz | Desain device, PCB, jalur kabel, perakitan |
-| Raden | QC, audit kelayakan, dan safety |
-| Rajib | Elektrik dan teknisi |
-| Sultan | Dokumentasi dan video (IG, TikTok, YouTube) |
+| Mufid (Jeka) | Software: firmware, backend, dashboard, remote control |
+| Faiz | Device design, PCB, wiring, assembly |
+| Raden | QC (quality control), fitness-for-use audit, and safety |
+| Rajib | Electrical work and technician |
+| Sultan | Documentation and video (IG, TikTok, YouTube) |
 
-## Struktur repo
+## Repository structure
 
 ```
 .
-├── firmware/    Kode yang jalan di mikrokontroler (ESP32)
-├── dashboard/   Aplikasi/web buat pantau dan kontrol dari HP
-├── hardware/    Skematik, PCB, BOM, desain casing
-├── docs/        Spek, catatan desain, panduan pemakaian, hasil QC
-├── media/       Foto, logo, thumbnail, aset video (file kecil aja)
-└── .github/     Template issue/PR dan aturan review
+├── firmware/    Code that runs on the microcontroller (ESP32)
+├── dashboard/   App/web to monitor and control from a phone
+├── hardware/    Schematic, PCB, BOM, enclosure design
+├── docs/        Specs, design notes, user guides, QC results
+├── media/       Photos, logos, thumbnails, video assets (small files only)
+└── .github/     Issue/PR templates and review rules
 ```
 
-Tiap folder punya README sendiri yang jelasin isinya.
+Each folder has its own README that explains what is inside.
 
-## Mau ikut ngerjain?
+## Want to help?
 
-Baca dulu [CONTRIBUTING.md](CONTRIBUTING.md). Singkatnya:
+First, read [CONTRIBUTING.md](CONTRIBUTING.md). In short:
 
-1. Jangan pernah push langsung ke `main`. Bikin branch, lalu buka Pull Request.
-2. Minimal 1 orang review sebelum di-merge.
-3. **Jangan pernah commit password WiFi, token, API key, atau rahasia apa pun.** Repo ini publik, semua orang bisa lihat. Baca [SECURITY.md](SECURITY.md).
+1. Never push directly to `main`. Create a branch, then open a Pull Request (PR).
+2. Mufid or Raden must review it before it is merged. One approval from either of them is enough.
+3. **Never commit a WiFi password, token, API key, or any other secret.** This repo is public, so everyone can see it. Read [SECURITY.md](SECURITY.md).
 
-## Lisensi
+## License
 
-Repo AURA pakai lisensi berbeda sesuai jenis isinya:
+The AURA repo uses different licenses for different types of content:
 
-| Isi | Lisensi | File |
+| Content | License | File |
 |---|---|---|
-| Kode (`firmware/`, `dashboard/`, dll) | MIT | [LICENSE](LICENSE) |
-| Desain hardware (`hardware/`) | CERN-OHL-P-2.0 | [hardware/LICENSE](hardware/LICENSE) |
-| Dokumen dan media (`docs/`, `media/`) | CC BY 4.0 | [docs/LICENSE](docs/LICENSE), [media/LICENSE](media/LICENSE) |
+| Code (`firmware/`, `dashboard/`, etc.) | MIT | [LICENSE](LICENSE) |
+| Hardware design (`hardware/`) | CERN-OHL-P-2.0 | [hardware/LICENSE](hardware/LICENSE) |
+| Documents and media (`docs/`, `media/`) | CC BY 4.0 | [docs/LICENSE](docs/LICENSE), [media/LICENSE](media/LICENSE) |
 
-Artinya: siapa pun boleh pakai, ubah, dan bagikan ulang, asal mencantumkan kredit ke Tim BIPANG Project Collab.
+This means anyone may use, change, and share it again, as long as they give credit to the BIPANG Project Collab team.
 
-## ⚠️ Catatan keamanan listrik
+## ⚠️ Electrical safety note
 
-Alat ini dirancang jalan di **5V (USB)**. AC dikontrol lewat sinyal IR, bukan disambung langsung ke listrik 220V. Kalau ada bagian yang nyentuh 220V, wajib dicek Raden (QC) dulu sebelum dicoba.
+This device is designed to run on **5V (USB)**. The AC is controlled with IR signals. The device is not connected directly to 220V mains. If any part touches 220V, Raden (QC) must check it before anyone tries it.

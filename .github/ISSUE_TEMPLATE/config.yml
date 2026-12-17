@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Lapor celah keamanan
-    url: https://docs.github.com/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability
-    about: Jangan lewat issue publik. Pakai tab Security > Report a vulnerability.
+  - name: Report a security vulnerability
+    url: https://github.com/MufidJK/aura/security/advisories/new
+    about: Do not use a public issue. Use the Security > Report a vulnerability tab.
