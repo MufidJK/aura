@@ -1,26 +1,26 @@
-## Apa yang berubah?
+## What changed?
 
-<!-- Jelasin singkat, 1-3 kalimat. -->
+<!-- Explain briefly, in 1-3 sentences. -->
 
-## Kenapa?
+## Why?
 
-<!-- Masalah apa yang diselesaikan. Kalau dari issue, tulis: Closes #nomor -->
+<!-- What problem this solves. If it comes from an issue, write: Closes #number -->
 
 ## Area
 
 - [ ] Firmware
 - [ ] Dashboard
-- [ ] Hardware (skematik/PCB/casing)
-- [ ] Dokumentasi
+- [ ] Hardware (schematic/PCB/enclosure)
+- [ ] Documentation
 - [ ] Media
 
-## Cara ngetes
+## How to test
 
-<!-- Langkah buat reviewer ngecek perubahan ini. Lampirkan foto/video/screenshot kalau ada. -->
+<!-- Steps for the reviewer to check this change. Attach photos/videos/screenshots if you have them. -->
 
 ## Checklist
 
-- [ ] **Nggak ada rahasia** yang ikut ke-commit (password WiFi, token, API key, `.env`)
-- [ ] Sudah dicoba sendiri dan jalan
-- [ ] Dokumentasi/README ikut di-update kalau perlu
-- [ ] Kalau nyentuh listrik 220V: sudah dicek Raden (QC)
+- [ ] **No secrets** were committed (WiFi password, token, API key, `.env`)
+- [ ] I tested it myself and it works
+- [ ] Documentation/README is updated if needed
+- [ ] If it touches 220V mains: Raden (QC) has checked it

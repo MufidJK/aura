@@ -1,20 +1,20 @@
 # media/
 
-Aset visual AURA (BIPANG Project Collab): logo, foto alat, thumbnail, poster.
+Visual assets of AURA (BIPANG Project Collab): logos, device photos, thumbnails, posters.
 
-## Aturan
+## Rules
 
-- **Video mentah dan file project editing jangan di sini.** Taruh di Google Drive tim, tulis link-nya di bawah.
-- Foto dikecilin dulu (lebar maks ~1920 px) sebelum di-commit.
-- Folder `media/raw/` sudah di-ignore, aman buat file lokal.
-- Jangan upload foto yang memperlihatkan alamat rumah atau wajah orang tanpa izin.
-- Penanggung jawab: Sultan.
+- **Do not put raw videos or video editing project files here.** Put them in the team Google Drive and write the link below.
+- Make photos smaller (maximum width about 1920 px) before you commit them.
+- The `media/raw/` folder is already ignored, so it is safe for local files.
+- Do not upload photos that show a home address or a person's face without permission.
+- Maintainer: Sultan.
 
-## Link penting
+## Important links
 
-- Google Drive video: _(isi nanti)_
-- Instagram / TikTok / YouTube: _(isi nanti)_
+- Google Drive for videos: _(fill in later)_. Share the Drive folder only with team members, because this repo is public and anyone can see the link.
+- Instagram / TikTok / YouTube: _(fill in later)_
 
-## Lisensi
+## License
 
-Media di folder ini pakai [CC BY 4.0](LICENSE).
+The media in this folder uses [CC BY 4.0](LICENSE).

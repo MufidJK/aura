@@ -1,9 +1,9 @@
-# Normalisasi akhir baris (penting karena tim pakai Windows dan Linux/Mac)
+# Normalize line endings (important because the team uses Windows and Linux/Mac)
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
-# File biner: jangan diubah git
+# Binary files: git must not change them
 *.png binary
 *.jpg binary
 *.jpeg binary

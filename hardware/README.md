@@ -1,26 +1,26 @@
 # hardware/
 
-Semua desain fisik alat AURA.
+All physical designs of the AURA device.
 
-> 🚧 Belum ada desain. Isi menyusul setelah spek komponen fix.
+> 🚧 There are no designs yet. The content will follow after the component specs are final.
 
-## Rencana isi
+## Planned content
 
-| Folder | Isi |
+| Folder | Content |
 |---|---|
-| `schematic/` | Skematik rangkaian |
-| `pcb/` | File PCB dan file Gerber buat produksi |
-| `bom/` | Bill of Materials: daftar komponen, jumlah, harga, link toko |
-| `enclosure/` | Desain casing (STL/STEP buat 3D print) |
-| `wiring/` | Diagram kabel, foto rangkaian breadboard |
+| `schematic/` | Circuit schematics |
+| `pcb/` | PCB files and Gerber files for production |
+| `bom/` | Bill of Materials: list of components, quantity, price, shop link |
+| `enclosure/` | Enclosure design (STL/STEP for 3D printing) |
+| `wiring/` | Wiring diagrams, photos of breadboard circuits |
 
-## Aturan
+## Rules
 
-- Tiap revisi PCB dikasih versi (`v0.1`, `v1.0`, ...) dan dicatat perubahannya.
-- File backup otomatis KiCad sudah di-ignore.
-- Yang nyentuh 220V wajib dicek Raden (QC).
-- Penanggung jawab: Faiz, Rajib. QC: Raden.
+- Each PCB revision gets a version (`v0.1`, `v1.0`, ...), and its changes are written down.
+- KiCad automatic backup files are already ignored.
+- Raden (QC) must check anything that touches 220V mains.
+- Maintainers: Faiz, Rajib. QC: Raden.
 
-## Lisensi
+## License
 
-Desain hardware di folder ini pakai [CERN-OHL-P-2.0](LICENSE).
+The hardware designs in this folder use [CERN-OHL-P-2.0](LICENSE).

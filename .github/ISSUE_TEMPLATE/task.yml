@@ -1,18 +1,18 @@
-name: ✅ Tugas
-description: Pekerjaan yang perlu dikerjain anggota tim
-title: "[Tugas] "
-labels: ["tugas"]
+name: ✅ Task
+description: Work that a team member needs to do
+title: "[Task] "
+labels: ["task"]
 body:
   - type: textarea
-    id: deskripsi
+    id: description
     attributes:
-      label: Apa yang harus dikerjain?
+      label: What needs to be done?
     validations:
       required: true
   - type: textarea
-    id: selesai
+    id: done_when
     attributes:
-      label: Dianggap selesai kalau...
+      label: It is done when...
       placeholder: |
         - [ ] ...
         - [ ] ...
@@ -22,4 +22,4 @@ body:
     id: deadline
     attributes:
       label: Deadline
-      placeholder: contoh 28 Des 2026
+      placeholder: for example 28 Dec 2026

@@ -1,19 +1,19 @@
 # docs/
 
-Dokumentasi project AURA.
+Documentation of the AURA project.
 
-> 🚧 Masih kosong, diisi seiring jalan.
+> 🚧 Still empty. It will be filled in over time.
 
-## Rencana isi
+## Planned content
 
-| Folder | Isi |
+| Folder | Content |
 |---|---|
-| `spek/` | Spesifikasi alat: fitur, komponen, kriteria QC |
-| `desain/` | Catatan keputusan desain dan arsitektur sistem |
-| `panduan/` | Cara pasang dan pakai alat, buat orang awam |
-| `qc/` | Checklist dan hasil uji QC/safety (Raden) |
-| `uji-coba/` | Catatan uji coba di kamar anggota tim |
+| `specs/` | Device specifications: features, components, QC criteria |
+| `design/` | Notes on design decisions and system architecture |
+| `guides/` | How to install and use the device, for people without a technical background |
+| `qc/` | QC/safety checklists and test results (Raden) |
+| `field-tests/` | Notes from tests in team members' rooms |
 
-## Lisensi
+## License
 
-Dokumen di folder ini pakai [CC BY 4.0](LICENSE).
+The documents in this folder use [CC BY 4.0](LICENSE).
