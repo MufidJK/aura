@@ -116,7 +116,7 @@ Open GitHub, click **Compare & pull request**, fill in the template, then ask Mu
 
 - The reviewer leaves comments or approves.
 - If changes are needed, commit again on the same branch. The PR updates automatically.
-- After it is approved, merge with **Squash and merge**, then delete the branch.
+- After it is approved, merge with **Create a merge commit**, then delete the branch. A merge commit keeps the branch history visible in the network graph.
 
 ## Issues
 
