@@ -11,7 +11,7 @@
 
 - **Laptop:** Lenovo LOQ 15IRH8
 - **Operating system:** Windows
-- **Main tools for my role:** Antigravity, Claude Code, Git and GitHub
+- **Main tools for my role:** Antigravity IDE, Claude Code, Git and GitHub
 
 ## Skills and experience
 
