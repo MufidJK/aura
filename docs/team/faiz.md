@@ -10,7 +10,7 @@
 ## Setup
 
 - **Laptop:** Acer Aspire ES1-432
-- **Operating system:** Windows
+- **Operating system:** Windows 10
 - **Main tools for my role:** Fusion 360, ChatGPT, VScode, Git and GitHub
 
 ## Skills and experience
