@@ -4,7 +4,7 @@
 
 - **Name:** Faiz
 - **GitHub username:** Izz-star
-- **Role in AURA:** Device design, PCB, wiring, assembly
+- **Role in AURA:** Device design, PCB, wiring, and assembly
 - **Study program and semester (optional):** Agricultiral Technology, semester 3
 
 ## Setup
