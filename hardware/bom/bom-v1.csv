@@ -1,0 +1,41 @@
+id,category,part,specification,qty,unit_price_idr,line_total_idr,supplier,status,priority,notes
+A01,Brain,ESP32-S3-DevKitC-1,"N16R8 (16 MB flash, 8 MB PSRAM), no external antenna port",1,133900,133900,CNC Store Bandung,bought,required,"Main controller. GPIO 35, 36, 37 are used by PSRAM on N16R8: do not use them."
+B01,Sensors,HLK-LD2410C,24 GHz mmWave presence radar,1,,,Alfa Electronics,ordered,required,"Detects people, including people who are not moving. Powered by 5V, UART signals are 3.3V."
+B02,Sensors,GY-SHT31 module,"SHT31 temperature and humidity sensor, I2C",1,40500,40500,CNC Store Bandung,bought,required,Place away from the ESP32 so chip heat does not affect readings.
+B03,Sensors,GY-302 module,"BH1750 light sensor, I2C",1,17000,17000,CNC Store Bandung,bought,required,
+B04,Sensors,DS18B20 kit,Waterproof temperature probe with cable,1,38700,38700,CNC Store Bandung,bought,optional,Placed near the AC air outlet to confirm the AC is really on. Needs a 4.7 kΩ pull-up resistor.
+C01,Infrared,IR LED,"940 nm, 5 mm transmitter",6,1900,11400,Eazyfast,ordered,required,"3 used, 3 spare. Aimed at different angles."
+C02,Infrared,IR receiver,3-pin with metal shield (VS1838B type),6,,,Eazyfast,ordered,required,"Learns remote codes and detects use of the original remote. Powered by 3.3V. Do not use the 2-pin ""receiver"" type (photodiode only)."
+C03,Infrared,Transistor,2N2222,11,,,Eazyfast,ordered,required,"Drives the IR LEDs (1 used). Check the pinout: metal-can 2N2222 and plastic PN2222A have different pin orders."
+D01,Display and input,OLED display,"0.96 in SSD1306, I2C, model JMD0.96D-1, address 0x3C",,,,,in-stock,recommended,Pin order GND-VCC-SCL-SDA.
+D02,Display and input,Push button,Tactile,,,,,in-stock,required,Manual AC on/off and WiFi reset.
+D03,Display and input,Passive buzzer,,,,,,in-stock,optional,
+D04,Display and input,Active buzzer module,,,,,,in-stock,optional,On when the pin is LOW.
+D05,Display and input,Wired buzzer,,,,,,in-stock,optional,
+E01,Clock and power,5V 2A power adapter,Output via 5.5 x 2.1 mm DC jack,1,,,Alfa Electronics,ordered,required,"NOT SNI certified. Temporary, for testing only. Must pass the QC adapter test (see Safety notes in README.md). For the final/demo version, replace with an SNI-certified USB charger + USB-to-DC cable."
+E02,Clock and power,DC jack,"5.5 x 2.1 mm female, panel mount (screw)",4,,,Eazyfast,ordered,required,Check polarity with a multimeter before soldering (center is usually positive).
+E03,Clock and power,RTC module,"DS3231 ""SN series"" + coin battery",1,44900,44900,Eazyfast,ordered,recommended,"Keeps time offline. Power at 3.3V. SAFETY: the module has a battery charging circuit. With a non-rechargeable CR2032, remove the charging resistor/diode or use an LIR2032. Raden must check before use."
+E04,Clock and power,DC extension cable,"5.5 x 2.1 mm male-female, or red-black twin wire at least 0.5 mm²",,,,,missing,required,
+E05,Clock and power,DC-005 PCB or panel DC jack,,,,,,missing,optional,
+F01,Passives,Resistor,"56 Ω, 1/4 W",20,,,Eazyfast,ordered,required,One per IR LED (3 used).
+F02,Passives,Resistor,10 kΩ,,,,,in-stock,required,
+F03,Passives,Resistor,220 Ω,,,,,in-stock,required,"Temporary substitutes: transistor base uses 2 x 220 Ω in series (440 Ω) instead of 470 Ω; IR LEDs may use 220 Ω for close-range tests only, final version uses 56 Ω."
+F04,Passives,Electrolytic capacitor,470 µF 25V,,,,,in-stock,required,Used on the 5V input.
+F05,Passives,Electrolytic capacitor,10 µF 25V,,,,,in-stock,required,Used near the radar and IR receiver.
+F06,Passives,Ceramic capacitor,100 nF (code 104),,,,,in-stock,required,One near each module.
+G01,Assembly and wiring,Breadboard,830 points,,,,,in-stock,required,
+G02,Assembly and wiring,Perfboard / dot PCB,,,,,,missing,required,Decision 18 Dec: perfboard instead of a custom PCB to save budget.
+G03,Assembly and wiring,Stranded wire,"AWG 24, black 3 m + red 3 m",1,24000,24000,CNC Store Bandung,bought,required,"1 set. Red = positive, black = GND."
+G04,Assembly and wiring,Solid-core wire,For example from old LAN cable,,,,,missing,optional,
+G05,Assembly and wiring,Jumper wires,M-M and M-F,,,,,missing,required,Only if the team does not have them.
+G06,Assembly and wiring,Male pin headers,,,,,,in-stock,required,
+G07,Assembly and wiring,Female headers,,,,,,in-stock,required,
+G08,Assembly and wiring,M3 PCB screws and spacers,,,,,,in-stock,recommended,
+G09,Assembly and wiring,Heat-shrink tubing,,,,,,missing,required,
+G10,Assembly and wiring,USB-C data cable,"Data cable, not charge-only",,,,,missing,required,For uploading firmware.
+H01,Enclosure,Enclosure,3D print or plastic project box (low-cost option),,,,,missing,required,"Needs windows for the IR LEDs and IR receiver, vents for the SHT31, and no metal in front of the radar."
+T01,Tools,Toolbox,,,,,Kompakteknik,bought,optional,"A tool, not a device component. Order total Rp67,069; no separate unit price given."
+T02,Tools,Multimeter,,,,,,missing,required,Only if the team does not already have one.
+T03,Tools,Soldering iron,,,,,,missing,required,Only if the team does not already have one.
+T04,Tools,Solder,,,,,,missing,required,Only if the team does not already have it.
+T05,Tools,Flux,,,,,,missing,required,Only if the team does not already have it.

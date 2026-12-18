@@ -10,7 +10,7 @@ All physical designs of the AURA device.
 |---|---|
 | `schematic/` | Circuit schematics |
 | `pcb/` | PCB files and Gerber files for production |
-| `bom/` | Bill of Materials: list of components, quantity, price, shop link |
+| `bom/` | Bill of Materials: list of components, quantity, price, supplier |
 | `enclosure/` | Enclosure design (STL/STEP for 3D printing) |
 | `wiring/` | Wiring diagrams, photos of breadboard circuits |
 
