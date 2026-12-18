@@ -1,29 +1,25 @@
 # CODEOWNERS: who is automatically asked to review when certain folders change.
 # The last matching line is the one that applies.
 #
-# Review policy: every Pull Request is reviewed by Mufid (@MufidJK) or Raden, for all folders.
-# Every path will be owned by @MufidJK and Raden. One approval from either of them is enough.
+# Review policy: every Pull Request is reviewed by Mufid (@MufidJK) or Raden (@RadenInventing4u), for all folders.
+# Every path is owned by @MufidJK and @RadenInventing4u. One approval from either of them is enough.
 # Other members work in their folders, but they do not review Pull Requests.
-#
-# TODO (Jeka): after Raden accepts the collaborator invite, add Raden's GitHub username
-# to the "*" line and to each folder line below.
-# A username that is not a collaborator yet makes the line an error, so wait for the invite to be accepted.
 
 # Default: all files
-*               @MufidJK
+*               @MufidJK @RadenInventing4u
 
 # Software
-/firmware/      @MufidJK
-/dashboard/     @MufidJK
+/firmware/      @MufidJK @RadenInventing4u
+/dashboard/     @MufidJK @RadenInventing4u
 
 # Hardware
-/hardware/      @MufidJK
+/hardware/      @MufidJK @RadenInventing4u
 
 # Documentation
-/docs/          @MufidJK
+/docs/          @MufidJK @RadenInventing4u
 
 # Media
-/media/         @MufidJK
+/media/         @MufidJK @RadenInventing4u
 
 # Repo rules
-/.github/       @MufidJK
+/.github/       @MufidJK @RadenInventing4u
