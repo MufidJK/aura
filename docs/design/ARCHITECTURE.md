@@ -147,7 +147,7 @@ flowchart TB
 | Module | Responsibility |
 |---|---|
 | `config` | Pin map, timeouts, sensor selection. One place to change hardware choices. |
-| `sensors/temperature` | Common interface: `read() -> {temp_c, humidity_pct, ok}`. Implementations: DHT22 (minimum 2 s between reads), SHT31 (I2C 0x44). Selected in `config`. |
+| `sensors/temperature` | Common interface: `read() -> {ok, temperatureC, humidityPct, error}`, plus a tracker that marks the sensor in error (SR-02). Implementations: DHT22 (minimum 2 s between reads), SHT31 (I2C 0x44). Selected at build time with the `AURA_TEMP_SENSOR` flag in `platformio.ini` (Proposed, 20 Dec 2026). Code: `firmware/lib/aura_temperature/`. |
 | `sensors/light` | BH1750 lux reading. Drives "screen off when dark". |
 | `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. |
 | `sensors/outlet_probe` | DS18B20, non-blocking conversion (about 750 ms at 12-bit). Missing or failed probe is not an error for the rest of the system. |
@@ -238,7 +238,7 @@ MQTT reconnects use an increasing delay so a dead broker does not keep the devic
 |---|---|---|
 | WiFi credentials | Flash (provisioned) | Never in code or in the repository |
 | MQTT and OTA credentials | `secrets.h` at build time, or provisioned | `secrets.h` is git-ignored |
-| Settings (empty-room timeout, schedules, quiet mode, active temperature sensor) | Flash | Changeable from the app |
+| Settings (empty-room timeout, schedules, quiet mode) | Flash | Changeable from the app |
 | Learned IR codes | Flash | Codes are not secret and may be exported to the repository |
 | Last AC off time | Flash | Needed so the 3-minute rule survives a quick reboot (Proposed) |
 
