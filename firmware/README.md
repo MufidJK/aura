@@ -41,7 +41,7 @@ The hardware is assembled one block at a time. Each block gets a small test prog
 |---|---|---|
 | 2 Controller | Board check | `test-block2` |
 | 3 I2C | I2C scanner, OLED, light, clock | `test-block3` |
-| 4 Temperature | Temperature reading | not written yet |
+| 4 Temperature | Temperature reading | `test-block4` |
 | 5 Radar | Radar frame parser and OUT pin | not written yet |
 | 6 IR | IR receive, learn, and replay | not written yet |
 | 7 Inputs | Buttons, buzzer, DS18B20 | not written yet |
@@ -118,9 +118,60 @@ Check, with USB unplugged:
 
 If the monitor says `I2C bus error`, look for a short on SDA or SCL.
 
+## Block 4 pass criteria
+
+The temperature sensor for now is the DHT22 module with 3 pins. Its program only measures: it never sends anything to the AC.
+
+**Never use a flame to heat the sensor.** Use your hand or a gentle breath.
+
+### 1. Check the wiring
+
+**Unplug USB before every change.** Compare with the team wiring guide, block 4:
+
+1. The DHT22 module is **type B** in the guide.
+2. **+** goes to **3V3**, **out** to **GPIO4**, **-** to **GND**.
+3. There is **no extra 10k resistor**: the module has its own pull-up.
+4. With USB plugged in again, a multimeter between **+** and **-** shows **3.2 to 3.4 V**.
+
+### 2. Run the test
+
+```text
+pio run -e test-block4 -t upload
+pio device monitor
+```
+
+A line with the temperature and humidity appears every 2.5 seconds. Every minute the program prints statistics and a result line.
+
+### 3. Do the health check
+
+The DHT22's case once melted a little, so check it before you trust it:
+
+1. Compare with a phone weather app: temperature within 2 C, humidity within about 10 %.
+2. Blow gently on it: humidity rises in seconds and falls back in 1 to 2 minutes.
+3. Hold it in your hand for 30 seconds: temperature rises slowly.
+4. There are no strange jumps, such as 25 C to 80 C to 25 C.
+5. There is no long series of read errors.
+
+### 4. The block passes when
+
+- every point of the health check is true,
+- after 10 minutes the report says `BLOCK 4 RESULT: PASS`, and
+- block 3 still passes afterwards: upload `test-block3` again and look for `BLOCK 3 RESULT: PASS`.
+
+`BLOCK 4 RESULT: PASS` covers only read errors (never 3 in a row) and jumps (none above 5 C). The health check is done by eye.
+
+## Swapping DHT22 for SHT31
+
+The other parts of the firmware do not change (see [lib/aura_temperature](lib/aura_temperature/README.md)).
+
+1. With USB unplugged, fit the SHT31 **next to** the DHT22, on the I2C bus of block 3: SDA = GPIO8, SCL = GPIO9, powered from **3V3**. Keep its ADR pin off 3V3, so that its address is 0x44.
+2. Run `test-block4`. It reads both sensors and prints the difference on each line. Let them run for a day and compare (wiring guide, section 8).
+3. Change the one `AURA_TEMP_SENSOR` line in [platformio.ini](platformio.ini) to `-DAURA_TEMP_SENSOR=AURA_TEMP_SENSOR_SHT31`, and upload `test-block4` again. The statistics and the result are for the active sensor only, so wait for a new `BLOCK 4 RESULT: PASS`.
+4. With USB unplugged, remove the DHT22, and update the pin map in the wiring guide (GPIO4 becomes spare).
+
 ## Libraries
 
-Used by `test-block3`. Versions are pinned in `platformio.ini` and upgraded only in their own PR.
+Used by `test-block3` and `test-block4`. Versions are pinned in `platformio.ini` and upgraded only in their own PR.
 
 | Library | Version | License | Used for |
 |---|---|---|---|
@@ -129,16 +180,21 @@ Used by `test-block3`. Versions are pinned in `platformio.ini` and upgraded only
 | Adafruit BusIO | 1.17.4 | MIT | I2C helper used by the Adafruit libraries |
 | RTClib (Adafruit) | 2.1.4 | MIT | DS3231 clock |
 | BH1750 (claws) | 1.3.0 | MIT | Light sensor |
+| DHTNEW (Rob Tillaart) | 0.5.5 | MIT | DHT22 temperature and humidity sensor |
+| Adafruit SHT31 Library | 2.2.2 | BSD (3-clause) | SHT31 temperature and humidity sensor |
 
 ## Folder layout
 
 ```text
 firmware/
   platformio.ini                     build settings and environments
+  lib/
+    aura_temperature/                temperature and humidity sensor library
   src/
     hwtest/
       block2_board_check/main.cpp    test program for block 2
       block3_i2c/                    test program for block 3
+      block4_temperature/main.cpp    test program for block 4
 ```
 
 Each new test program goes in its own folder under `src/hwtest/`. The application code (`src/app/` or similar) comes later.
