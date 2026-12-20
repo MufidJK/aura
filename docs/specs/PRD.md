@@ -147,7 +147,7 @@ Firmware is accepted block by block, following the team's assembly order (one bl
 
 | # | Question | Owner |
 |---|---|---|
-| 1 | Firmware toolchain (PlatformIO with Arduino, Arduino IDE, ESP-IDF, or ESPHome). Not decided yet. | Mufid |
+| 1 | Firmware toolchain. **Decided (20 Dec 2026):** PlatformIO with the Arduino framework, on the pioarduino platform. See [firmware/README.md](../../firmware/README.md). | Mufid |
 | 2 | Buzzer type: passive piezo (PWM) or active module (sounds when LOW). | Raden |
 | 3 | How the phone talks to AURA on home WiFi when the internet is down. | Mufid |
 | 4 | Hosted MQTT broker for internet access. | Mufid |

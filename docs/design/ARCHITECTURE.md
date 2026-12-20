@@ -97,7 +97,7 @@ Any pin change must be made in the wiring guide block 2 first, then here and in 
 
 ## 5. Firmware structure
 
-**Status: Proposed.** The toolchain is Open (section 12), but this module split works with any of the options.
+**Status: Proposed.** The toolchain was decided on 20 Dec 2026: PlatformIO with the Arduino framework, on the pioarduino platform (see [firmware/README.md](../../firmware/README.md)).
 
 ```mermaid
 flowchart TB
@@ -259,7 +259,7 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 
 | # | Decision | Notes | Owner |
 |---|---|---|---|
-| 1 | Firmware toolchain | Options: PlatformIO with Arduino core, Arduino IDE, ESP-IDF, ESPHome. Must support ESP32-S3 octal PSRAM, RMT for IR, and two UARTs. | Mufid |
+| 1 | Firmware toolchain | **Decided (20 Dec 2026):** PlatformIO with the Arduino framework, on the pioarduino platform. See [firmware/README.md](../../firmware/README.md). | Mufid |
 | 2 | IR library | Must support ESP32-S3 and the team's AC brands. | Mufid |
 | 3 | Local access method on home WiFi | For example an HTTP/WebSocket API on the device, or a broker on the home network. | Mufid |
 | 4 | Hosted MQTT broker | Must support TLS and username/password. | Mufid |
