@@ -1,0 +1,282 @@
+# AURA Architecture
+
+| | |
+|---|---|
+| Version covered | Version 1 (prototype) |
+| Status | Draft for team review |
+| Last updated | 20 December 2026 |
+| Owner | Mufid (software) |
+| Reviewers | Raden (QC and safety), Faiz (hardware) |
+
+This document explains how AURA's parts fit together, with the focus on the firmware. What AURA must do is in [PRD.md](../specs/PRD.md). The messages between the device and the dashboard are in [SCHEMA.md](../specs/SCHEMA.md).
+
+Every design choice below is marked:
+
+- **Decided:** agreed by the team, with the date.
+- **Proposed:** a suggestion in this draft. It becomes decided only after review.
+- **Open:** not decided yet. Listed again in section 12.
+
+## 1. System overview
+
+```mermaid
+flowchart LR
+    subgraph Room["Bedroom"]
+        AC["Air conditioner"]
+        Remote["Original AC remote"]
+        subgraph AURA["AURA device (5V)"]
+            FW["ESP32-S3 firmware"]
+        end
+    end
+    Phone["Phone"]
+    Broker["MQTT broker"]
+    Dash["Dashboard (Next.js)"]
+    DB[("Supabase (optional)")]
+
+    FW -- "IR signal" --> AC
+    Remote -- "IR signal (heard by receiver)" --> FW
+    FW <-- "MQTT over TLS" --> Broker
+    Broker <--> Dash
+    Dash --> Phone
+    Dash -.-> DB
+    Phone -. "home WiFi, internet down" .-> FW
+```
+
+| Part | What it does | Status |
+|---|---|---|
+| Firmware on ESP32-S3 | Reads sensors, decides, sends IR, drives screen and buttons, talks MQTT. All automation lives here. | Decided (15 Dec) |
+| MQTT broker | Passes messages between the device and the dashboard. Mosquitto on a laptop for tests, a hosted broker later. Username, password, and TLS are required. | Decided (15 Dec); hosted provider Open |
+| Dashboard | Web app for live data and commands, built with Next.js. | Decided (15 Dec) |
+| Supabase | Only if history or login is needed. | Decided as optional (15 Dec) |
+| Local path | The phone must be able to talk to the device over home WiFi, not only through an internet server. | Decided (16 Dec); method Open |
+| Blynk | Not used: its server and app are closed. | Decided (15 Dec) |
+
+## 2. Design principles
+
+1. **The brain is on the device.** Automation never waits for the internet, the broker, or the dashboard. The network only reports and forwards commands.
+2. **Safety rules sit in one place.** Every AC command, whatever its source, passes through one safety gate (section 7). No other code path may fire the IR transmitter.
+3. **Hardware behind interfaces.** Each sensor has a driver behind a common interface, so a part can be swapped (DHT22 to SHT31) by changing configuration only.
+4. **Never block the main loop.** Slow work (sensor conversions, reconnects) runs asynchronously or in its own task.
+5. **Fail safe.** Bad data means "do nothing to the AC", not "guess".
+6. **No secrets in the repository.** Credentials live in `secrets.h` (git-ignored); only `secrets.example.h` with fake values is committed.
+
+## 3. Hardware summary
+
+| Block | Parts | Supply | Interface |
+|---|---|---|---|
+| 1 Power | 5V 2A adapter, 5.5 x 2.1 mm jack, 470 uF input capacitor | 5V rail; 3V3 rail from the ESP32 board regulator | |
+| 2 Controller | ESP32-S3-DevKitC-1 N16R8 | 5V pin | |
+| 3 I2C bus | BH1750, OLED SSD1306, DS3231 RTC, SHT31 (later) | 3V3 | I2C |
+| 4 Temperature | DHT22 module (temporary) | 3V3 | Single-wire DHT protocol |
+| 5 Radar | HLK-LD2410C | 5V (signals are 3.3V) | UART, plus OUT pin |
+| 6 IR | 3 x 940 nm LEDs + 2N2222, VS1838B receiver | LEDs 5V via transistor; receiver 3V3 | GPIO (38 kHz carrier) |
+| 7 Input and extras | 2 push buttons, buzzer, DS18B20 (optional) | 3V3 or none | GPIO, 1-Wire |
+
+Only the ESP32, the radar, and the IR LEDs use the 5V rail. Every module whose signal reaches an ESP32 pin runs on 3V3. ESP32-S3 pins are 3.3V only. Source: wiring guides blocks 1 to 7 (20 December 2026).
+
+## 4. Pin map (FINAL v1, 20 December 2026)
+
+| GPIO | Use | Notes |
+|---|---|---|
+| 8 | I2C SDA | BH1750 0x23, OLED 0x3C, RTC 0x68 (+ EEPROM 0x57), SHT31 0x44 later |
+| 9 | I2C SCL | |
+| 4 | DHT22 data (temporary) | Becomes spare after the SHT31 swap |
+| 17 | UART1 TX to radar RX | Set pins explicitly in code, never rely on library defaults |
+| 18 | UART1 RX from radar TX | 256000 baud, 8N1 |
+| 16 | Radar OUT (HIGH = present) | Cross-check and fallback for UART data |
+| 5 | IR transmitter (2N2222 base via 220 ohm) | 10k pull-down to GND; default LOW |
+| 6 | IR receiver OUT | Active LOW, idle HIGH |
+| 7 | DS18B20 data (optional) | 4.7k pull-up |
+| 10 | Button 1: AC on/off | To GND, internal pull-up, active LOW |
+| 11 | Button 2: WiFi reset / mode | To GND, internal pull-up, active LOW |
+| 12 | Buzzer | Type decided by Raden later |
+| 13 | RTC SQW/INT (optional) | |
+
+Never use: GPIO 35, 36, 37 (octal PSRAM), 19 and 20 (USB), 43 and 44 (UART0, upload and serial monitor), 45 (strapping, can stop boot). Avoid: 0, 3, 46 (strapping), 38 and 48 (onboard RGB LED). Spare: 1, 2, 14, 15, 21, 39 to 42, 47.
+
+Any pin change must be made in the wiring guide block 2 first, then here and in the firmware pin configuration, in the same pull request.
+
+## 5. Firmware structure
+
+**Status: Proposed.** The toolchain is Open (section 12), but this module split works with any of the options.
+
+```mermaid
+flowchart TB
+    subgraph Inputs
+        Radar["radar driver (LD2410C, UART1)"]
+        Temp["temperature driver (DHT22 / SHT31)"]
+        Light["light driver (BH1750)"]
+        Probe["outlet probe driver (DS18B20, optional)"]
+        IRrx["IR receiver"]
+        Buttons["buttons"]
+        Clock["clock (RTC + NTP)"]
+    end
+    subgraph Core
+        Presence["presence logic"]
+        Auto["automation engine (empty room, schedules)"]
+        ACctl["AC controller (desired AC state)"]
+        Gate["safety gate"]
+    end
+    subgraph Outputs
+        IRtx["IR transmitter"]
+        UI["screen + buzzer"]
+    end
+    subgraph Services
+        Net["network (WiFi, MQTT, local access)"]
+        Store["settings + learned IR codes (flash)"]
+        OTA["OTA update"]
+        Log["log"]
+    end
+
+    Radar --> Presence
+    Presence --> Auto
+    Temp --> Auto
+    Light --> UI
+    Clock --> Auto
+    Auto --> ACctl
+    Buttons --> ACctl
+    Net --> ACctl
+    IRrx --> ACctl
+    ACctl --> Gate
+    Gate --> IRtx
+    ACctl --> UI
+    ACctl --> Net
+    Probe --> ACctl
+    Store --> ACctl
+```
+
+| Module | Responsibility |
+|---|---|
+| `config` | Pin map, timeouts, sensor selection. One place to change hardware choices. |
+| `sensors/temperature` | Common interface: `read() -> {temp_c, humidity_pct, ok}`. Implementations: DHT22 (minimum 2 s between reads), SHT31 (I2C 0x44). Selected in `config`. |
+| `sensors/light` | BH1750 lux reading. Drives "screen off when dark". |
+| `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. |
+| `sensors/outlet_probe` | DS18B20, non-blocking conversion (about 750 ms at 12-bit). Missing or failed probe is not an error for the rest of the system. |
+| `presence` | Turns raw radar data into `occupied` / `empty` with the empty-room timeout (default 15 minutes). Owns the rule that a short radar dropout does not mean "empty". |
+| `automation` | Empty-room AC off, schedules using RTC time. Produces requests to the AC controller, never IR directly. |
+| `ac_controller` | Holds the desired and the last-known AC state (power, mode, setpoint, fan). Accepts requests from automation, buttons, network, and the IR receiver (original remote seen). |
+| `safety_gate` | The only path to the IR transmitter. Enforces SR-01 to SR-04 (section 7). |
+| `ir/tx` | Sends AC and other IR codes with a 38 kHz carrier (RMT peripheral on ESP32-S3). Keeps GPIO5 LOW when idle. |
+| `ir/rx` | Captures codes for learning, recognizes the original remote, ignores its own transmissions. |
+| `ui` | OLED pages (temperature, presence, AC), screen off when dark, buzzer beeps with quiet mode, buttons with debounce (30 to 50 ms) and long-press detection (button 2, 5 to 10 s). |
+| `net` | WiFi provisioning from a phone, MQTT client with TLS and reconnect backoff, local access when the internet is down, notifications. |
+| `storage` | Settings and learned IR codes in non-volatile flash. |
+| `ota` | Password-protected firmware update over WiFi. |
+| `log` | Serial log over USB, optional remote log over WiFi. |
+
+## 6. Presence logic
+
+**Status: Proposed**, based on the radar guide (block 5) and SR-06.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unknown: boot
+    Unknown --> Occupied: radar sees a target
+    Unknown --> Empty: no target for the full timeout
+    Occupied --> Leaving: radar sees no target
+    Leaving --> Occupied: target seen again
+    Leaving --> Empty: no target for the full timeout (default 15 min)
+    Empty --> Occupied: target seen
+```
+
+- UART data is the main source. GPIO16 OUT is a cross-check. If UART frames stop arriving, OUT is used as the fallback and the radar is flagged as degraded.
+- The empty-room timeout runs in firmware, not in the radar's own "no one" duration setting, because a very still sleeper can vanish from the radar for a short time.
+- At boot, presence is `Unknown` until the radar reports or the full timeout passes. Automation does not act on `Unknown`.
+
+## 7. Safety gate
+
+**Status: rules Decided (team safety notes section G); implementation Proposed.**
+
+Every AC command goes through one function. Pseudo-flow:
+
+```text
+request(command, source)
+  if command is ON and (now - last_off_time) < 3 min      -> hold or refuse (SR-01)
+  if source is automation and a needed sensor is in error  -> refuse (SR-02)
+  if the same command was refused for sensor error before  -> do not retry in a loop (SR-03)
+  if uptime < boot_grace and source is automation/schedule -> refuse (SR-04)
+  send IR, record time and state, publish new state
+```
+
+| Rule | Detail |
+|---|---|
+| SR-01 Compressor delay | At least 3 minutes from AC off to AC on, for every source, including the physical button. The screen and the app show the remaining wait. Whether a held request is sent automatically when the wait ends, or must be repeated, is Open. |
+| SR-02 Sensor error | A failed or invalid reading keeps the last valid value for a short time and flags the sensor. Automation does not switch the AC on bad data. |
+| SR-03 No repeats on error | No repeated AC commands while a sensor is in error. |
+| SR-04 Power restore | No AC command right after boot. Automation and schedules wait for a grace period and for presence to leave `Unknown`. The length of the grace period is Open. |
+| SR-05 Manual off | Button 1 works with no network at all. Turning the AC off is always allowed. |
+| SR-07 IR pin | GPIO5 LOW at boot (hardware 10k pull-down plus firmware), LOW after each transmission, LOW on error. |
+
+## 8. Boot and power-restore sequence
+
+**Status: Proposed.**
+
+1. Set GPIO5 (IR) LOW before anything else.
+2. Print "AURA boot OK", flash size, PSRAM size, firmware version, reset reason.
+3. Load settings and learned IR codes from flash.
+4. Start sensors. Presence starts as `Unknown`.
+5. Read time from the RTC. Correct it from NTP when the internet is available.
+6. Start the screen and buttons. The button works from this point.
+7. Start WiFi and MQTT in the background. The device never waits for them.
+8. Publish `online` status when connected. Send no AC command at boot (SR-04).
+
+## 9. Connectivity
+
+| Path | Used for | Status |
+|---|---|---|
+| WiFi provisioning from a phone | First setup and button 2 reset. Credentials are stored on the device, never in code. | Decided (17 Dec); method Open |
+| MQTT over TLS to a broker | Telemetry, state, commands, events. Topics in [SCHEMA.md](../specs/SCHEMA.md). | Decided (15 Dec) |
+| Local access on home WiFi | Control and monitoring when the internet is down. | Decided (16 Dec); method Open |
+| NTP | Correct the RTC when online. | Proposed |
+| Notifications (for example Telegram) | AC on while the room is empty, room too hot. | Decided as Should (17 Dec); sender Open |
+| OTA | Firmware update over WiFi with a password. | Decided (safety notes H) |
+
+MQTT reconnects use an increasing delay so a dead broker does not keep the device busy. When the broker is unreachable, the device keeps working and keeps its latest state to publish on reconnect.
+
+## 10. Data stored on the device
+
+| Data | Where | Notes |
+|---|---|---|
+| WiFi credentials | Flash (provisioned) | Never in code or in the repository |
+| MQTT and OTA credentials | `secrets.h` at build time, or provisioned | `secrets.h` is git-ignored |
+| Settings (empty-room timeout, schedules, quiet mode, active temperature sensor) | Flash | Changeable from the app |
+| Learned IR codes | Flash | Codes are not secret and may be exported to the repository |
+| Last AC off time | Flash | Needed so the 3-minute rule survives a quick reboot (Proposed) |
+
+## 11. Firmware test plan by block
+
+The team assembles one hardware block at a time. Each block gets a small test program before the next block is added. These programs live in the firmware folder as separate test targets (Proposed).
+
+| Block | Test program | Pass criteria (from the wiring guides) |
+|---|---|---|
+| 2 Controller | Boot check | Prints "AURA boot OK", 16 MB flash, 8 MB PSRAM; onboard LED blinks; works again after reset |
+| 3 I2C | I2C scanner + OLED text + BH1750 lux + RTC time | Finds 0x23, 0x3C, 0x57, 0x68; OLED shows "AURA"; lux drops when covered; RTC keeps time without USB |
+| 4 Temperature | Temperature read through the common interface | Reading every 2 s or more, plausible values, no error streak in 10 minutes |
+| 5 Radar | Radar frame parser + OUT pin | Moving, still, lying down all "present"; empty when everyone leaves; OUT matches UART |
+| 6 IR | IR receive dump, learn, and replay; QC-only "GPIO5 HIGH 2 s" mode | Remote codes printed; replayed code makes the AC react. QC mode never in release builds |
+| 7 Inputs | Buttons, buzzer, DS18B20 | Debounced presses; long press on button 2; buzzer sound; DS18B20 read without blocking, device works with probe unplugged |
+
+## 12. Open decisions
+
+| # | Decision | Notes | Owner |
+|---|---|---|---|
+| 1 | Firmware toolchain | Options: PlatformIO with Arduino core, Arduino IDE, ESP-IDF, ESPHome. Must support ESP32-S3 octal PSRAM, RMT for IR, and two UARTs. | Mufid |
+| 2 | IR library | Must support ESP32-S3 and the team's AC brands. | Mufid |
+| 3 | Local access method on home WiFi | For example an HTTP/WebSocket API on the device, or a broker on the home network. | Mufid |
+| 4 | Hosted MQTT broker | Must support TLS and username/password. | Mufid |
+| 5 | WiFi provisioning method | For example a setup access point with a web page, or Bluetooth. | Mufid |
+| 6 | OTA method | Local OTA with a password, or download from a server. | Mufid |
+| 7 | Notification sender | Device sends directly, or a server does. | Mufid |
+| 8 | History storage | On the device or in Supabase. | Mufid |
+| 9 | Buzzer type | Passive piezo (PWM) or active module (sounds when LOW). Firmware supports both until decided. | Raden |
+| 10 | Held "on" request after the 3-minute wait | Send automatically, or require the user to ask again. | Team |
+| 11 | Boot grace period length | Time after boot before automation may act. | Team |
+| 12 | "Too hot" threshold, energy estimate method | Needed for notifications and history. | Team |
+
+## 13. Sources
+
+- Team decisions: project context notes, 15 to 20 December 2026.
+- Wiring guides blocks 1 to 7 (20 December 2026), including the "notes for software" sections.
+- Team safety notes, sections G (device logic) and H (data security).
+- [ESP32-S3-DevKitC-1 user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html)
+- [ESP32-S3 schematic checklist](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/schematic-checklist.html)
+- [HLK-LD2410C manual v1.00](https://www.sudo.is/docs/esphome/components/ld2410/HLK-LD2410C_manual_v1.00.pdf) and [serial protocol v1.00](https://www.sudo.is/docs/esphome/components/ld2410/HLK-LD2410C_Serial_communication_protocol_v1.00.pdf)
