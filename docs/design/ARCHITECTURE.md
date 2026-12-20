@@ -149,7 +149,7 @@ flowchart TB
 | `config` | Pin map, timeouts, sensor selection. One place to change hardware choices. |
 | `sensors/temperature` | Common interface: `read() -> {ok, temperatureC, humidityPct, error}`, plus a tracker that marks the sensor in error (SR-02). Implementations: DHT22 (minimum 2 s between reads), SHT31 (I2C 0x44). Selected at build time with the `AURA_TEMP_SENSOR` flag in `platformio.ini` (Proposed, 20 Dec 2026). Code: `firmware/lib/aura_temperature/`. |
 | `sensors/light` | BH1750 lux reading. Drives "screen off when dark". |
-| `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. |
+| `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. Code: `firmware/lib/aura_radar/` (frame parser and read-only commands; presence logic not yet written). |
 | `sensors/outlet_probe` | DS18B20, non-blocking conversion (about 750 ms at 12-bit). Missing or failed probe is not an error for the rest of the system. |
 | `presence` | Turns raw radar data into `occupied` / `empty` with the empty-room timeout (default 15 minutes). Owns the rule that a short radar dropout does not mean "empty". |
 | `automation` | Empty-room AC off, schedules using RTC time. Produces requests to the AC controller, never IR directly. |

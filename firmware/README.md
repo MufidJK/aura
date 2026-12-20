@@ -42,7 +42,7 @@ The hardware is assembled one block at a time. Each block gets a small test prog
 | 2 Controller | Board check | `test-block2` |
 | 3 I2C | I2C scanner, OLED, light, clock | `test-block3` |
 | 4 Temperature | Temperature reading | `test-block4` |
-| 5 Radar | Radar frame parser and OUT pin | not written yet |
+| 5 Radar | Radar frame parser and OUT pin | `test-block5` |
 | 6 IR | IR receive, learn, and replay | not written yet |
 | 7 Inputs | Buttons, buzzer, DS18B20 | not written yet |
 
@@ -160,6 +160,75 @@ The DHT22's case once melted a little, so check it before you trust it:
 
 `BLOCK 4 RESULT: PASS` covers only read errors (never 3 in a row) and jumps (none above 5 C). The health check is done by eye.
 
+## Block 5 pass criteria
+
+The radar is the HLK-LD2410C. Its program only reads: it never changes a radar setting, never sends anything to the AC, and does not yet decide that the room is empty (see [lib/aura_radar](lib/aura_radar/README.md)).
+
+### 1. Check the wiring
+
+**Unplug USB before every change.** Compare with the team wiring guide, block 5:
+
+| Radar pin | Goes to |
+|---|---|
+| VCC | **5V** |
+| GND | **GND** |
+| TX | **GPIO18** |
+| RX | **GPIO17** |
+| OUT | **GPIO16** |
+
+Warnings:
+
+- **TX and RX are crossed:** the radar's TX goes to GPIO18 (the ESP32 receives there), and its RX goes to GPIO17.
+- **Never connect the radar to the pins labeled TX and RX on the ESP32 board** (GPIO43 and 44). They are used for upload and the serial monitor.
+- **Never change the radar's baud rate** in the HLKRadarTool app. The radar stores it permanently, and the firmware needs 256000.
+- **No metal in front of the radar.**
+
+### 2. Run the test
+
+```text
+pio run -e test-block5 -t upload
+pio device monitor
+```
+
+At start the program prints the radar's firmware version and its settings. Note the **unoccupied duration**: the radar waits that long after the last detection before it reports `none`. Then a status line appears every second, and an extra line with the time since start (`[t=... s]`) each time the radar's state or the OUT pin changes.
+
+Type `help` and press **Enter** for the commands. `version` and `params` ask the radar again.
+
+### 3. Electrical checks (with a multimeter)
+
+Set the multimeter to DC volts and put the black probe on GND. The program cannot check these.
+
+1. Radar **VCC** is **4.8 to 5.25 V**.
+2. **OUT** is about **3.3 V** with someone present, and always **below 3.6 V**. **If it is about 5 V, stop and unplug the OUT wire** (with USB unplugged first), and tell Raden.
+3. After 10 minutes the radar is only warm, not hot.
+
+### 4. Checks in the room
+
+1. **Walk** in front of the radar: the state is `moving`, and the distance changes.
+2. **Sit still** for 2 minutes: you are still detected.
+3. **Lie still** for 2 minutes: you are still detected.
+4. **Everyone leaves:** the state becomes `none`. Note how many seconds it took.
+5. **OUT matches** the UART state: the status line says `(agrees)`. A short `(DIFFERS)` right after a change is normal.
+
+### 5. Interference checks
+
+With nobody in the room, try each of these and note anything that shows a false "present". Leave the program running and read the lines when you come back.
+
+- Fan on.
+- AC swing on.
+- Curtain moving.
+
+### 6. The block passes when
+
+- the three electrical checks are true,
+- the five checks in the room are true,
+- the interference results are written down, and
+- the report that appears every minute says `BLOCK 5 RESULT: PASS (automatic checks)`.
+
+`BLOCK 5 RESULT: PASS` covers only that reports arrive and that the radar answers commands. Everything else is checked by eye and with the multimeter.
+
+Turning the radar's Bluetooth off, or setting a Bluetooth password, is a later team decision. This test does not do it.
+
 ## Swapping DHT22 for SHT31
 
 The other parts of the firmware do not change (see [lib/aura_temperature](lib/aura_temperature/README.md)).
@@ -189,12 +258,14 @@ Used by `test-block3` and `test-block4`. Versions are pinned in `platformio.ini`
 firmware/
   platformio.ini                     build settings and environments
   lib/
+    aura_radar/                      radar parser, commands, and UART link
     aura_temperature/                temperature and humidity sensor library
   src/
     hwtest/
       block2_board_check/main.cpp    test program for block 2
       block3_i2c/                    test program for block 3
       block4_temperature/main.cpp    test program for block 4
+      block5_radar/main.cpp          test program for block 5
 ```
 
 Each new test program goes in its own folder under `src/hwtest/`. The application code (`src/app/` or similar) comes later.
