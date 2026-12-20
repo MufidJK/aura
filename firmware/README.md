@@ -43,7 +43,7 @@ The hardware is assembled one block at a time. Each block gets a small test prog
 | 3 I2C | I2C scanner, OLED, light, clock | `test-block3` |
 | 4 Temperature | Temperature reading | `test-block4` |
 | 5 Radar | Radar frame parser and OUT pin | `test-block5` |
-| 6 IR | IR receive, learn, and replay | not written yet |
+| 6 IR | IR receive, learn, and replay | `test-block6` |
 | 7 Inputs | Buttons, buzzer, DS18B20 | not written yet |
 
 To run one environment, use the buttons in the bar at the bottom of the editor or type the commands. To get a terminal where `pio` works, click the **New Terminal** button (terminal icon) in that bar.
@@ -229,6 +229,100 @@ With nobody in the room, try each of these and note anything that shows a false 
 
 Turning the radar's Bluetooth off, or setting a Bluetooth password, is a later team decision. This test does not do it.
 
+## Block 6 pass criteria
+
+Block 6 is the infrared (IR) part: a transmitter (three IR LEDs, switched by a 2N2222 transistor) and a receiver. The test program shows the codes it hears, keeps a few of them in memory, and sends them back **only when you type a command**. It has no automation, stores nothing permanently, and is not the AC controller.
+
+| Part | Goes to |
+|---|---|
+| 2N2222 base, through 220 Ohm, with 10 kOhm from the base to GND | **GPIO5** |
+| IR LEDs, one resistor per LED, switched by the 2N2222 | **5V** |
+| Receiver module (VS1838B type) VCC | **3V3** |
+| Receiver module output | **GPIO6** |
+
+Warnings:
+
+- **LED resistors:** use **220 Ohm** for the desk test on USB. Use **56 Ohm only with the adapter** (about 60 mA per LED). With 56 Ohm the LEDs must never stay on: the resistors are close to their 1/4 W limit.
+- **The receiver gets 3V3 only**, never 5V.
+- **Do not stare at the IR LEDs from close up.** The light is invisible; look at them through a phone camera.
+- **Wait at least 3 minutes between turning the AC off and on again** (compressor protection).
+
+Do the four steps in order. Compare with the team wiring guide, block 6.
+
+### A. Checks with the power off
+
+**Unplug USB before every change.**
+
+1. The 2N2222 legs (E, B, C) are where you expect them. Check the part you have: not every 2N2222 has the same order.
+2. The collector is not shorted to GND.
+3. The LEDs are the right way round.
+4. The receiver is on **3V3**.
+
+### B. Checks with the power on
+
+```text
+pio run -e test-block6 -t upload
+pio device monitor
+```
+
+The program keeps GPIO5 LOW from its first line. Until you type a command:
+
+1. There is **no voltage** across the LED resistors.
+2. A phone camera sees **no light** from the IR LEDs.
+3. The receiver output is **about 3.3 V**, and below **3.6 V**.
+
+### C. LED test (QC)
+
+Type `qc-led` and press **Enter**. GPIO5 goes HIGH for 2 seconds and then LOW again. Meanwhile, measure the voltage across **each** LED resistor with a multimeter. Repeat the command as often as you need.
+
+| LED resistor | Expected voltage across each | Current per LED |
+|---|---|---|
+| 220 Ohm (desk, USB) | about 3.3 to 3.5 V | about 15 mA |
+| 56 Ohm (adapter) | about 3.4 V (calculated from 60 mA) | about 60 mA |
+
+| You measure | Probable cause |
+|---|---|
+| 0 V on one LED | That LED is reversed or broken |
+| Much lower on all three | The transistor is not fully on, or E and C are swapped |
+
+Then run `qc-led` again and look through a phone camera: all three LEDs light up.
+
+`qc-led` exists only in this test program. It must never be in the application firmware.
+
+### D. Function
+
+1. Press a button on a **TV remote** pointed at the receiver: the monitor shows a code.
+2. Press a button on the **AC remote**: the monitor shows the code, and for many brands the AC settings in words. Learn it (see below).
+3. `send` makes the **AC beep** at 1 m, at 3 m, and at the farthest distance in the room. Try several angles.
+4. After **20 sends**, the transistor and the resistors are only warm.
+
+### Learn and send a code
+
+```text
+learn on24
+(press the button on the AC remote within 15 seconds)
+send on24
+```
+
+| Command | Does |
+|---|---|
+| `learn <name>` | Stores the next code received within 15 seconds. Names: letters, digits, `-`, `_`, at most 12 characters; at most 8 codes. The same name replaces the old code. |
+| `list` | Shows the stored codes. |
+| `send <name>` | Sends the code with its protocol when the library knows it, else the raw timings. |
+| `sendraw <name>` | Always sends the raw timings. Try it when `send` does not work. |
+| `help` | Lists the commands. |
+
+Learned codes are kept in RAM only: **they are lost at reset** or upload. At most one send every 2 seconds is accepted.
+
+### The 3-minute rule, and `force`
+
+- A code that turns the AC **on** is refused for 3 minutes after the last **off** that AURA sent or heard from the remote. The monitor says how many seconds are left. `force` does not change this.
+- Right after a reset AURA does not know when the AC was last off. It sends, and reminds you to check.
+- For some codes AURA **cannot tell** whether they turn the AC on: unknown protocols, most TV and fan remotes, and AC remotes that only toggle the power. These are refused unless you add `force`, for example `send on24 force`. **Before you use `force`, make sure yourself that the AC has been off for at least 3 minutes.**
+- AURA only knows what it sent or heard since the last reset. It cannot see the AC.
+
+The block passes when A, B, C, and D are all true. The program does not judge this: there is no `BLOCK 6 RESULT` line.
+
 ## Swapping DHT22 for SHT31
 
 The other parts of the firmware do not change (see [lib/aura_temperature](lib/aura_temperature/README.md)).
@@ -240,7 +334,7 @@ The other parts of the firmware do not change (see [lib/aura_temperature](lib/au
 
 ## Libraries
 
-Used by `test-block3` and `test-block4`. Versions are pinned in `platformio.ini` and upgraded only in their own PR.
+Used by `test-block3`, `test-block4`, and `test-block6`. Versions are pinned in `platformio.ini` and upgraded only in their own PR.
 
 | Library | Version | License | Used for |
 |---|---|---|---|
@@ -251,6 +345,7 @@ Used by `test-block3` and `test-block4`. Versions are pinned in `platformio.ini`
 | BH1750 (claws) | 1.3.0 | MIT | Light sensor |
 | DHTNEW (Rob Tillaart) | 0.5.5 | MIT | DHT22 temperature and humidity sensor |
 | Adafruit SHT31 Library | 2.2.2 | BSD (3-clause) | SHT31 temperature and humidity sensor |
+| IRremoteESP8266 (crankyoldgit) | 2.9.0 | LGPL-2.1 (used unmodified as a dependency, downloaded at build time, not copied into this repo) | IR receive and send, including air conditioner protocols |
 
 ## Folder layout
 
@@ -266,6 +361,7 @@ firmware/
       block3_i2c/                    test program for block 3
       block4_temperature/main.cpp    test program for block 4
       block5_radar/main.cpp          test program for block 5
+      block6_ir/                     test program for block 6
 ```
 
 Each new test program goes in its own folder under `src/hwtest/`. The application code (`src/app/` or similar) comes later.
