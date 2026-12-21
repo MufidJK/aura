@@ -13,6 +13,7 @@ constexpr uint32_t kNamedStepMinUs = 1000;
 const char *stepName(Step step) {
   switch (step) {
     case Step::Radar:      return "radar poll";
+    case Step::Ir:         return "IR send/receive";
     case Step::Buttons:    return "buttons";
     case Step::Commands:   return "serial command";
     case Step::RoomSensor: return "room sensor read";

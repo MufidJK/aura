@@ -345,6 +345,75 @@ void test_every_formatter_terminates_in_a_4_byte_buffer() {
   check();
 }
 
+// --- formatAcLine: the AC line of the home page ------------------------------------
+
+namespace {
+
+// The AC line is up to 21 characters, so it needs kAcLineSize, not kStatusTextSize.
+#define CHECK_AC_LINE(expected, learning, power, autoOn)                         \
+  do {                                                                           \
+    char out[kAcLineSize];                                                       \
+    formatAcLine(out, sizeof(out), (learning), (power), (autoOn));               \
+    TEST_ASSERT_EQUAL_STRING((expected), out);                                   \
+  } while (0)
+
+}  // namespace
+
+void test_ac_line_for_each_power_state_with_auto_on() {
+  CHECK_AC_LINE("AC on   auto on", false, 2, true);
+  CHECK_AC_LINE("AC off  auto on", false, 1, true);
+  CHECK_AC_LINE("AC ?    auto on", false, 0, true);
+}
+
+void test_ac_line_with_auto_off() {
+  CHECK_AC_LINE("AC on   auto off", false, 2, false);
+  CHECK_AC_LINE("AC off  auto off", false, 1, false);
+  CHECK_AC_LINE("AC ?    auto off", false, 0, false);
+}
+
+void test_ac_line_while_learning_asks_to_press_the_remote_button() {
+  CHECK_AC_LINE("AC learn: press btn", true, 2, true);
+  CHECK_AC_LINE("AC learn: press btn", true, 0, false);
+}
+
+void test_ac_line_with_a_power_number_outside_the_list_is_a_question_mark() {
+  CHECK_AC_LINE("AC ?    auto on", false, 3, true);
+  CHECK_AC_LINE("AC ?    auto off", false, 255, false);
+}
+
+void test_ac_line_never_needs_more_than_21_characters() {
+  for (int learning = 0; learning < 2; learning++) {
+    for (int power = 0; power < 4; power++) {
+      for (int autoOn = 0; autoOn < 2; autoOn++) {
+        char out[kAcLineSize];
+        formatAcLine(out, sizeof(out), learning != 0, static_cast<uint8_t>(power), autoOn != 0);
+        TEST_ASSERT_TRUE(strlen(out) <= 21);
+      }
+    }
+  }
+  TEST_ASSERT_EQUAL_UINT32(22, kAcLineSize);
+}
+
+void test_ac_line_is_cut_in_a_short_buffer_and_terminated() {
+  char out[8];
+  memset(out, 'X', sizeof(out));
+  formatAcLine(out, sizeof(out), false, 2, true);
+  TEST_ASSERT_EQUAL_STRING("AC on  ", out);
+}
+
+void test_ac_line_in_a_buffer_of_one_byte_gets_an_empty_string() {
+  char out[1] = {'X'};
+  formatAcLine(out, sizeof(out), false, 2, true);
+  TEST_ASSERT_EQUAL_STRING("", out);
+}
+
+void test_ac_line_with_no_buffer_or_a_size_of_zero_is_survived() {
+  char out[2] = {'X', 'Y'};
+  formatAcLine(out, 0, false, 2, true);
+  TEST_ASSERT_EQUAL_INT('X', out[0]);
+  formatAcLine(nullptr, 5, false, 2, true);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_temperature_27_4);
@@ -423,5 +492,13 @@ int main() {
   RUN_TEST(test_a_buffer_of_zero_bytes_is_not_touched);
   RUN_TEST(test_no_buffer_is_survived);
   RUN_TEST(test_every_formatter_terminates_in_a_4_byte_buffer);
+  RUN_TEST(test_ac_line_for_each_power_state_with_auto_on);
+  RUN_TEST(test_ac_line_with_auto_off);
+  RUN_TEST(test_ac_line_while_learning_asks_to_press_the_remote_button);
+  RUN_TEST(test_ac_line_with_a_power_number_outside_the_list_is_a_question_mark);
+  RUN_TEST(test_ac_line_never_needs_more_than_21_characters);
+  RUN_TEST(test_ac_line_is_cut_in_a_short_buffer_and_terminated);
+  RUN_TEST(test_ac_line_in_a_buffer_of_one_byte_gets_an_empty_string);
+  RUN_TEST(test_ac_line_with_no_buffer_or_a_size_of_zero_is_survived);
   return UNITY_END();
 }

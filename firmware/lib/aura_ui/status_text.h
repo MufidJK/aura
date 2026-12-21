@@ -70,6 +70,18 @@ void formatRadar(char *out, size_t size, bool stale, uint8_t targetState,
 // and is cut to "leaving 120m OU" in a buffer of kStatusTextSize.
 void formatPresence(char *out, size_t size, uint8_t state, uint32_t secondsLeft, bool degraded);
 
+// Buffer size for formatAcLine(): a whole screen line (21 characters) and the
+// terminating zero. kStatusTextSize is NOT enough for it.
+constexpr size_t kAcLineSize = 22;
+
+// The AC line of the home page (lib/aura_ac): the AC power and the auto-off setting.
+// power is the numeric AcPowerState (0 unknown, 1 off, 2 on); this library does not
+// include aura_ac, so the numbers are repeated here and pinned in a test.
+//   "AC on   auto on", "AC off  auto off", "AC ?    auto on"
+//   while learning: "AC learn: press btn" (power and auto are not shown)
+// A power value outside 0 to 2 shows "AC ?". Not padded, at most 19 characters.
+void formatAcLine(char *out, size_t size, bool learning, uint8_t power, bool autoEnabled);
+
 // "14:32" for hour 14, minute 32; "--:--" when not valid or out of range.
 void formatTime(char *out, size_t size, bool valid, uint8_t hour, uint8_t minute);
 

@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 
+#include "ac_ir.h"
 #include "active_temp_sensor.h"
 #include "buzzer.h"
 #include "clock.h"
@@ -21,7 +22,8 @@
 
 // ---------------------------------------------------------------- Version
 
-// Proposed. The 0.1 line is the skeleton: it reads and shows, and controls nothing.
+// Proposed. The 0.1 line is the development line of the application: sensors, screen,
+// buttons, presence, and now AC control through the safety gate.
 constexpr char kFirmwareVersion[] = "0.1.0-dev";
 
 // ---------------------------------------------------------------- Pin map
@@ -36,10 +38,10 @@ constexpr uint8_t kPinDht22Data = 4;    // DHT22 (temporary), read by lib/aura_t
 constexpr uint8_t kPinRadarTx = 17;     // UART1 TX, to the radar's RX
 constexpr uint8_t kPinRadarRx = 18;     // UART1 RX, from the radar's TX
 constexpr uint8_t kPinRadarOut = 16;    // radar OUT, HIGH = present (input, cross-check)
-// SR-07: set LOW as the first thing in setup(), and never written again. This
-// version does not send IR. Nothing else uses this constant.
+// SR-07: set LOW as the first thing in setup(). After that only lib/aura_ir drives
+// it (HIGH inside a transmission, LOW again at its end, on every path).
 constexpr uint8_t kPinIrTransmit = 5;
-constexpr uint8_t kPinIrReceive = 6;    // not used in this version
+constexpr uint8_t kPinIrReceive = 6;    // IR receiver OUT, active LOW, read by lib/aura_ir
 constexpr uint8_t kPinOutletProbe = 7;  // DS18B20 data, 4.7 kOhm pull-up
 constexpr uint8_t kPinButton1 = 10;     // AC on/off, to GND, internal pull-up, active LOW
 constexpr uint8_t kPinButton2 = 11;     // WiFi reset / mode, to GND, internal pull-up, active LOW
@@ -72,6 +74,10 @@ static_assert(kOutletProbePin == kPinOutletProbe,
               "lib/aura_outlet_probe kOutletProbePin differs from the pin map");
 static_assert(kDht22DataPin == kPinDht22Data,
               "lib/aura_temperature kDht22DataPin differs from the pin map");
+static_assert(kIrTransmitPin == kPinIrTransmit && kPinIrTransmit == 5,
+              "lib/aura_ir must transmit on GPIO5 (ARCHITECTURE.md section 4, SR-07)");
+static_assert(kIrReceivePin == kPinIrReceive && kPinIrReceive == 6,
+              "lib/aura_ir must receive on GPIO6 (ARCHITECTURE.md section 4)");
 
 // I2C addresses (ARCHITECTURE.md, section 4), also checked against the libraries.
 constexpr uint8_t kI2cAddressOled = 0x3C;
@@ -119,8 +125,16 @@ constexpr uint32_t kDisplayRedrawIntervalMs = 1000;
 // Proposed: one status line on the serial log this often.
 constexpr uint32_t kStatusLineIntervalMs = 10000;
 
-// Proposed: how long "AC control: coming in a later version" stays on the screen.
+// Proposed: how long a notice (the result of an AC command, "WiFi setup: coming in a
+// later version") stays on the screen.
 constexpr uint32_t kNoticeMs = 3000;
+
+// Proposed: how long "ac learn on" and "ac learn off" listen for the remote.
+constexpr uint32_t kIrLearnWindowMs = 15000;
+// Proposed: the IR receiver stays paused this long after a send, so that AURA does not
+// hear its own transmission (or a reflection of it) as the original remote. It is
+// counted from the end of the send.
+constexpr uint32_t kIrPauseAfterSendMs = 500;
 
 // Proposed: the screen goes back to page 1 after this long without a button press.
 constexpr uint32_t kPageTimeoutMs = 30000;
@@ -133,8 +147,8 @@ constexpr uint32_t kLoopWarnMs = 150;
 
 // Decided default: the room counts as empty after 15 minutes without a target
 // (PRD FR-08 and SR-06). The rules are in lib/aura_presence/presence.h (Proposed,
-// for Raden's review). This version only decides the room state: it controls
-// nothing with it.
+// for Raden's review). The empty-room automation (lib/aura_ac) acts on the state
+// Empty only, and only through the safety gate.
 constexpr uint32_t kPresenceEmptyTimeoutMs = 15UL * 60UL * 1000UL;
 static_assert(kPresenceEmptyTimeoutMs >= kPresenceMinTimeoutMs,
               "the default empty-room timeout is below the minimum of lib/aura_presence");
@@ -153,7 +167,6 @@ static_assert(kPresenceTimeoutMinMinutes * 60UL * 1000UL >= kPresenceMinTimeoutM
 
 // ---------------------------------------------------------------- Messages
 
-// These two are exactly what the screen and the serial log show. They are wrapped
-// over two lines of 21 characters on the screen.
-constexpr char kNoticeAcControl[] = "AC control: coming in a later version";
+// Exactly what the screen and the serial log show. Wrapped over two lines of 21
+// characters on the screen.
 constexpr char kNoticeWifiSetup[] = "WiFi setup: coming in a later version";

@@ -298,6 +298,19 @@ void test_step_names() {
   TEST_ASSERT_EQUAL_STRING("?", stepName(Step::Count));
 }
 
+void test_the_ir_step_is_named_in_a_slow_loop_description() {
+  // A send blocks loop() for the length of the message (software carrier), so a
+  // slow-loop warning right after one has to say it was the IR step.
+  TEST_ASSERT_EQUAL_STRING("IR send/receive", stepName(Step::Ir));
+  Health health;
+  health.beginLoop();
+  health.addStep(Step::Ir, 420000);
+  health.endLoop(420500, 150000);
+  char buffer[64];
+  health.describeLastLoop(buffer, sizeof(buffer));
+  TEST_ASSERT_EQUAL_STRING("IR send/receive 420.0 ms", buffer);
+}
+
 void test_every_real_step_has_its_own_name() {
   for (size_t i = 0; i < kStepCount; i++) {
     const char *name = stepName(static_cast<Step>(i));
@@ -338,6 +351,7 @@ int main() {
   RUN_TEST(test_description_without_a_buffer_is_survived);
   RUN_TEST(test_the_no_single_step_text_is_cut_in_a_short_buffer_too);
   RUN_TEST(test_step_names);
+  RUN_TEST(test_the_ir_step_is_named_in_a_slow_loop_description);
   RUN_TEST(test_every_real_step_has_its_own_name);
   return UNITY_END();
 }

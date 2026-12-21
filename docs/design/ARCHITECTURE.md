@@ -152,11 +152,11 @@ flowchart TB
 | `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. Code: `firmware/lib/aura_radar/` (frame parser and read-only commands). The presence decision is in the `presence` module below. |
 | `sensors/outlet_probe` | DS18B20, non-blocking conversion (about 750 ms at 12-bit). Missing or failed probe is not an error for the rest of the system. Code: `firmware/lib/aura_outlet_probe/`. |
 | `presence` | Turns raw radar data into `occupied` / `empty` with the empty-room timeout (default 15 minutes). Owns the rule that a short radar dropout does not mean "empty". Code: `firmware/lib/aura_presence/` (the rules are in section 6). |
-| `automation` | Empty-room AC off, schedules using RTC time. Produces requests to the AC controller, never IR directly. |
-| `ac_controller` | Holds the desired and the last-known AC state (power, mode, setpoint, fan). Accepts requests from automation, buttons, network, and the IR receiver (original remote seen). |
-| `safety_gate` | The only path to the IR transmitter. Enforces SR-01 to SR-04 (section 7). |
-| `ir/tx` | Sends AC and other IR codes with a 38 kHz carrier (software timing: IRremoteESP8266 switches the pin and waits, no RMT or LEDC). Keeps GPIO5 LOW when idle. |
-| `ir/rx` | Captures codes for learning, recognizes the original remote, ignores its own transmissions. |
+| `automation` | Empty-room AC off, schedules using RTC time. Produces requests to the AC controller, never IR directly. Code: `firmware/lib/aura_ac/empty_room_automation.*` (empty-room AC off only; schedules come later). |
+| `ac_controller` | Holds the desired and the last-known AC state (power, mode, setpoint, fan). Accepts requests from automation, buttons, network, and the IR receiver (original remote seen). Code so far: the last-known power is kept by the safety gate, and `requestAc()` in `firmware/src/app/main.cpp` is the single entry for every AC command. The desired state, mode, setpoint, and fan come later. |
+| `safety_gate` | The only path to the IR transmitter. Enforces SR-01 to SR-04 (section 7). Code: `firmware/lib/aura_ac/safety_gate.*`. |
+| `ir/tx` | Sends AC and other IR codes with a 38 kHz carrier (software timing: IRremoteESP8266 switches the pin and waits, no RMT or LEDC). Keeps GPIO5 LOW when idle. Code: `firmware/lib/aura_ir/` (`AcIr::send()`, called only by `requestAc()`). |
+| `ir/rx` | Captures codes for learning, recognizes the original remote, ignores its own transmissions. Code: `firmware/lib/aura_ir/` (`AcIr::poll()`, which pauses the receiver during a send and for 500 ms after it). |
 | `ui` | OLED pages (temperature, presence, AC), screen off when dark, buzzer beeps with quiet mode, buttons with debounce (30 to 50 ms) and long-press detection (button 2, 5 to 10 s). Code: `firmware/lib/aura_ui/` (screen), `firmware/lib/aura_input/` (buttons), `firmware/lib/aura_buzzer/` (buzzer). |
 | `net` | WiFi provisioning from a phone, MQTT client with TLS and reconnect backoff, local access when the internet is down, notifications. |
 | `storage` | Settings and learned IR codes in non-volatile flash. |
@@ -195,18 +195,23 @@ The time is measured with unsigned millisecond arithmetic, so the `millis()` wra
 
 ## 7. Safety gate
 
-**Status: rules Decided (team safety notes section G); implementation Proposed.**
+**Status: rules Decided (team safety notes section G); implementation Proposed** (written 21 Dec 2026, for Raden's review). This change is not merged before Raden approves it.
 
-Every AC command goes through one function. Pseudo-flow:
+Every AC command, whatever its source (button 1, a serial command, the empty-room automation; the network and the schedule later), goes through one function that asks the gate. The gate decides and never sends. If it says Send, the function sends the IR code and tells the gate what went out. Nothing else may fire the IR transmitter.
 
-```text
-request(command, source)
-  if command is ON and (now - last_off_time) < 3 min      -> hold or refuse (SR-01)
-  if source is automation and a needed sensor is in error  -> refuse (SR-02)
-  if the same command was refused for sensor error before  -> do not retry in a loop (SR-03)
-  if uptime < boot_grace and source is automation/schedule -> refuse (SR-04)
-  send IR, record time and state, publish new state
-```
+Code: the gate is `firmware/lib/aura_ac/safety_gate.*`, the empty-room automation is `firmware/lib/aura_ac/empty_room_automation.*`, the IR learn, send, and receive is `firmware/lib/aura_ir/`, and the one function is `requestAc()` in `firmware/src/app/main.cpp`. The same seven rules are written at the top of `safety_gate.h`, so the review can be done in one place.
+
+The gate checks these rules **in this order**. The first one that refuses gives the verdict.
+
+1. **No code.** The IR code for this command was not learned. Refused.
+2. **Too fast.** Less than 2 seconds since the last transmission of any command, from any source (Proposed). This protects against a stuck key, a bouncing button, or a loop. Refused, with the time left.
+3. **Compressor rest (SR-01), every source.** An ON less than 3 minutes after the last OFF is refused, with the time left. The last OFF is the latest of: an OFF that AURA sent, an OFF heard from the original remote, and **boot**. AURA cannot know whether the AC was turned off just before a power cut, so after boot it assumes it was. A refused ON is **not** held and sent later: the user asks again when the wait is over (open decision 10, Proposed). The screen and the log show the time left.
+4. **Automation never turns the AC on** in this version. Refused.
+5. **Automation only** (SR-02, SR-03, SR-04; open decisions 11 and 13). Refused when: it is less than 2 minutes after boot (Proposed); presence is Unknown; presence is degraded, that is the radar OUT pin only (Proposed); the radar is in error; or the learned OFF code is not a decoded "power off" state. A toggle code, or a raw code that the library cannot read, could turn an AC that is already off ON, so automation sends only a real OFF code.
+6. **A manual OFF is always allowed** (SR-05), from button 1 and from serial. Only rules 1 and 2 apply to it: no boot grace, no presence condition, no compressor rest.
+7. **Otherwise: send.**
+
+The empty-room automation (PRD FR-08) only asks for OFF, and only when the room is `Empty` and the AC is not known to be off. It asks at most once per empty period, whatever the answer (SR-03), except that "too fast" may be asked again a little later. It does not turn the AC off again if a person turned it on with the original remote while the room still read empty. After a power cut no AC command is sent at boot (SR-04).
 
 | Rule | Detail |
 |---|---|
@@ -280,10 +285,10 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | 7 | Notification sender | Device sends directly, or a server does. | Mufid |
 | 8 | History storage | On the device or in Supabase. | Mufid |
 | 9 | Buzzer type | Passive piezo (PWM), active module (sounds when LOW), or passive module (sounds when LOW, needs PWM). Firmware supports all three until decided. Firmware: one build flag `AURA_BUZZER_TYPE` in `firmware/platformio.ini`, with the values `AURA_BUZZER_PASSIVE_PIEZO` (1), `AURA_BUZZER_ACTIVE_LOW` (2), and `AURA_BUZZER_PASSIVE_MODULE_LOW` (3); passive piezo until Raden decides (Proposed). | Raden |
-| 10 | Held "on" request after the 3-minute wait | Send automatically, or require the user to ask again. | Team |
-| 11 | Boot grace period length | Time after boot before automation may act. | Team |
+| 10 | Held "on" request after the 3-minute wait | Send automatically, or require the user to ask again. **Proposed (21 Dec 2026): not held; the user asks again.** | Team |
+| 11 | Boot grace period length | Time after boot before automation may act. **Proposed (21 Dec 2026): 2 minutes.** | Team |
 | 12 | "Too hot" threshold, energy estimate method | Needed for notifications and history. | Team |
-| 13 | Presence when the radar UART is lost (OUT pin only, `degraded`) | May automation turn the AC off on a degraded `Empty`, or wait until the UART is back? | Raden |
+| 13 | Presence when the radar UART is lost (OUT pin only, `degraded`) | May automation turn the AC off on a degraded `Empty`, or wait until the UART is back? **Proposed (21 Dec 2026): automation does not turn the AC off on a degraded state.** | Raden |
 
 ## 13. Sources
 

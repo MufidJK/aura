@@ -14,6 +14,7 @@
 // The parts of loop() that are timed, in the order they run.
 enum class Step : uint8_t {
   Radar,
+  Ir,          // IR receive and learn, the automation, and any send from them
   Buttons,
   Commands,    // serial commands
   RoomSensor,

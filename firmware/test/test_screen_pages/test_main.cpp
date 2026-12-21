@@ -201,8 +201,85 @@ void test_home_shows_none_when_the_radar_sees_no_target() {
   TEST_ASSERT_EQUAL_STRING("Target: none", build(d).row[4]);
 }
 
-void test_home_says_the_ac_is_not_controlled_yet() {
-  TEST_ASSERT_EQUAL_STRING("AC not controlled yet", build(sampleData()).row[6]);
+// Row 6 used to say "AC not controlled yet" (an older version of this test pinned
+// that text). With AC control it shows the AC power and the auto setting.
+void test_home_line_6_shows_the_ac_power_and_the_auto_setting() {
+  StatusData d = sampleData();
+  d.acPower = 2;
+  d.acAutoEnabled = true;
+  TEST_ASSERT_EQUAL_STRING("AC on   auto on", build(d).row[6]);
+  d.acPower = 1;
+  d.acAutoEnabled = false;
+  TEST_ASSERT_EQUAL_STRING("AC off  auto off", build(d).row[6]);
+  d.acPower = 0;
+  d.acAutoEnabled = true;
+  TEST_ASSERT_EQUAL_STRING("AC ?    auto on", build(d).row[6]);
+}
+
+void test_home_line_6_while_learning_asks_to_press_a_button_of_the_remote() {
+  StatusData d = sampleData();
+  d.acLearning = true;
+  d.acPower = 2;
+  d.acAutoEnabled = true;
+  TEST_ASSERT_EQUAL_STRING("AC learn: press btn", build(d).row[6]);
+}
+
+void test_home_line_6_does_not_say_not_controlled_any_more() {
+  const ScreenLines lines = build(sampleData());
+  for (size_t row = 0; row < kScreenRows; row++) {
+    TEST_ASSERT_NULL(strstr(lines.row[row], "not controlled"));
+  }
+}
+
+void test_home_line_6_with_nothing_known_is_the_unknown_power_line() {
+  StatusData d = {};
+  TEST_ASSERT_EQUAL_STRING("AC ?    auto off", build(d).row[6]);
+}
+
+void test_the_ac_line_is_only_on_the_home_page() {
+  for (uint8_t page = 1; page < kPageCount; page++) {
+    StatusData a = sampleData();
+    StatusData b = sampleData();
+    a.page = page;
+    b.page = page;
+    b.acPower = 2;
+    b.acAutoEnabled = true;
+    b.acLearning = true;
+    TEST_ASSERT_TRUE(sameScreen(build(a), build(b)));
+  }
+}
+
+void test_a_notice_replaces_the_ac_line() {
+  StatusData d = sampleData();
+  d.acPower = 2;
+  d.acAutoEnabled = true;
+  d.notice = "AC off: sent";
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("AC off: sent", lines.row[6]);
+  for (size_t row = 0; row < kScreenRows; row++) {
+    TEST_ASSERT_NULL(strstr(lines.row[row], "auto"));
+  }
+}
+
+void test_same_screen_detects_a_change_of_the_ac_power() {
+  StatusData a = sampleData();
+  StatusData b = sampleData();
+  b.acPower = 2;
+  TEST_ASSERT_FALSE(sameScreen(build(a), build(b)));
+}
+
+void test_every_home_line_fits_with_every_ac_state() {
+  for (int learning = 0; learning < 2; learning++) {
+    for (uint8_t power = 0; power < 4; power++) {
+      for (int autoOn = 0; autoOn < 2; autoOn++) {
+        StatusData d = maxData();
+        d.acLearning = learning != 0;
+        d.acPower = power;
+        d.acAutoEnabled = autoOn != 0;
+        assertEveryLineFits(build(d), "every AC state");
+      }
+    }
+  }
 }
 
 void test_home_footer_is_page_1_of_3() {
@@ -266,7 +343,7 @@ void test_home_keeps_the_target_line_and_the_ac_line_with_the_room_state() {
   d.presenceSecondsLeft = 840;
   const ScreenLines lines = build(d);
   TEST_ASSERT_EQUAL_STRING("Target: moving 1.2m", lines.row[4]);
-  TEST_ASSERT_EQUAL_STRING("AC not controlled yet", lines.row[6]);
+  TEST_ASSERT_EQUAL_STRING("AC ?    auto off", lines.row[6]);  // sampleData() knows no AC state
 }
 
 void test_the_room_state_is_not_shown_on_the_other_pages() {
@@ -531,7 +608,14 @@ int main() {
   RUN_TEST(test_home_shows_dashes_when_the_room_sensor_has_no_value);
   RUN_TEST(test_home_shows_that_the_radar_has_no_recent_report);
   RUN_TEST(test_home_shows_none_when_the_radar_sees_no_target);
-  RUN_TEST(test_home_says_the_ac_is_not_controlled_yet);
+  RUN_TEST(test_home_line_6_shows_the_ac_power_and_the_auto_setting);
+  RUN_TEST(test_home_line_6_while_learning_asks_to_press_a_button_of_the_remote);
+  RUN_TEST(test_home_line_6_does_not_say_not_controlled_any_more);
+  RUN_TEST(test_home_line_6_with_nothing_known_is_the_unknown_power_line);
+  RUN_TEST(test_the_ac_line_is_only_on_the_home_page);
+  RUN_TEST(test_a_notice_replaces_the_ac_line);
+  RUN_TEST(test_same_screen_detects_a_change_of_the_ac_power);
+  RUN_TEST(test_every_home_line_fits_with_every_ac_state);
   RUN_TEST(test_home_footer_is_page_1_of_3);
   RUN_TEST(test_home_lines_that_are_not_used_are_empty);
   RUN_TEST(test_home_line_5_shows_the_room_state);

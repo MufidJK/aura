@@ -1,20 +1,30 @@
-// AURA application, first version: the skeleton of the real firmware.
+// AURA application: the real firmware, growing one pull request at a time.
 //
 // It reads every sensor together, shows them on the OLED and in the serial log,
-// and runs the two buttons and the buzzer. It doubles as the "all blocks together
-// for 30 minutes" test (wiring guide block 7, part D; see firmware/README.md).
+// runs the two buttons and the buzzer, decides the room state, and controls the AC
+// by IR. It doubles as the "all blocks together for 30 minutes" test (wiring guide
+// block 7, part D; see firmware/README.md).
+//
+// AC control (this version):
+// - The IR codes of the AC remote are learned with "ac learn on" and "ac learn off"
+//   and kept in RAM only: they are lost at reset, and learned again until a later
+//   version stores them in flash.
+// - EVERY transmission to the AC goes through requestAc() below, which asks the
+//   safety gate (lib/aura_ac/safety_gate.h, rules Proposed, for Raden's review) and
+//   is the only caller of AcIr::send(). Button 1, the serial commands, and the
+//   empty-room automation all use it.
+// - The empty-room automation (lib/aura_ac/empty_room_automation.h) can only ask for
+//   OFF, once per empty period. Automation never turns the AC on.
+// - No AC command is sent at boot (SR-04). GPIO5 (the IR transmitter) is set LOW as
+//   the very first thing in setup() (SR-07); after that only lib/aura_ir drives it,
+//   and leaves it LOW at the end of every send.
 //
 // What it does NOT do, on purpose:
-// - It sends no IR and decides nothing about the AC. IRremoteESP8266 is not even
-//   linked. GPIO5 (the IR transmitter) is set LOW as the very first thing in
-//   setup() and never written again (SR-07). GPIO6 is not used.
-// - It decides the room state (Unknown / Occupied / Leaving / Empty, with the
-//   empty-room timeout of SR-06) and shows it on the screen and in the serial
-//   log, but nothing acts on it: no automation, no AC controller, no safety gate.
-//   The rules are in lib/aura_presence/presence.h (Proposed, for Raden's review).
 // - It uses no WiFi, Bluetooth, MQTT, OTA, or NTP, and writes nothing to flash.
-//   Settings (quiet mode, the presence timeout, the clock aside) live in RAM and
-//   are lost at reset.
+//   Settings (quiet mode, the presence timeout, auto on/off, the learned codes, the
+//   clock aside) live in RAM and are lost at reset.
+// - No schedules, no other IR devices, no temperature, mode, or fan control beyond
+//   replaying the two learned codes.
 //
 // Run from the firmware/ folder:
 //   pio run -e aura -t upload
@@ -22,7 +32,8 @@
 //
 // Commands typed in the serial monitor, then Enter: help, status,
 // time YYYY-MM-DD HH:MM:SS (WIB), quiet on, quiet off, page,
-// presence timeout [minutes].
+// presence timeout [minutes], ac on, ac off, ac learn on, ac learn off, ac cancel,
+// ac codes, ac forget, auto on, auto off.
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -32,6 +43,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ac_ir.h"
+#include "ac_types.h"
 #include "active_temp_sensor.h"
 #include "app_config.h"
 #include "beep_player.h"
@@ -39,18 +52,26 @@
 #include "buzzer.h"
 #include "clock.h"
 #include "display.h"
+#include "empty_room_automation.h"
 #include "health.h"
 #include "light_sensor.h"
 #include "line_reader.h"
 #include "outlet_probe.h"
 #include "presence.h"
 #include "radar_link.h"
+#include "safety_gate.h"
 #include "screen_pages.h"
 #include "screen_power.h"
 #include "status_text.h"
 #include "system_info.h"
 #include "temp_humidity_tracker.h"
 #include "time_command.h"
+
+// SR-07: the QC-only "GPIO5 HIGH for 2 s" LED test of [env:test-block6] must never
+// be built into the application. Nothing in [env:aura] sets this flag.
+#if defined(AURA_IR_QC_MODE) && AURA_IR_QC_MODE
+#error "AURA_IR_QC_MODE is the QC-only IR LED test (PRD SR-07): it must never be built into the application"
+#endif
 
 // The loop task is added to the task watchdog by enableLoopWDT() at the end of
 // setup(). The timeout comes from the core's configuration (sdkconfig).
@@ -94,6 +115,9 @@ BeepPlayer beeper;
 Buzzer buzzer;
 RadarLink radar;
 PresenceTracker presence(kPresenceEmptyTimeoutMs);
+SafetyGate gate;
+EmptyRoomAutomation automation;
+AcIr acIr(kIrLearnWindowMs, kIrPauseAfterSendMs);
 OutletProbe probe;
 LightSensor light;
 Clock rtcClock;
@@ -118,6 +142,13 @@ uint8_t page = 0;
 uint32_t lastInteractionMs = 0;  // last button press or "page" command
 const char *noticeText = nullptr;
 uint32_t noticeStartMs = 0;
+char acNoticeBuffer[48];  // the text of the latest AC notice (noticeText points here)
+
+// After the gate said "too fast" to the automation, it is not asked again until the
+// wait is over, so that the log shows one line, not one per pass of loop().
+bool automationHold = false;
+uint32_t automationHoldStartMs = 0;
+uint32_t automationHoldMs = 0;
 
 bool buzzerReady = false;
 uint32_t displayDraws = 0;
@@ -270,15 +301,224 @@ void printPresenceChange(PresenceState before, PresenceState after) {
   Serial.printf(" | up %lu s\n", static_cast<unsigned long>(uptimeSeconds()));
 }
 
-void updatePresence(uint32_t now) {
+// True if the room state changed.
+bool updatePresence(uint32_t now) {
   const PresenceState before = presence.state();
-  if (presence.update(presenceInput(), now)) printPresenceChange(before, presence.state());
+  if (!presence.update(presenceInput(), now)) return false;
+  printPresenceChange(before, presence.state());
+  return true;
 }
 
 // Seconds left until the room counts as empty, rounded up.
 uint32_t presenceSecondsLeft(uint32_t now) {
   const uint32_t ms = presence.msUntilEmpty(now);
   return ms / 1000 + (ms % 1000 != 0 ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- AC control
+
+// "2 min 40 s", or "40 s" below a minute. Rounded UP to whole seconds, so that a
+// wait is never shown shorter than it is.
+void printWaitLeft(uint32_t ms) {
+  const uint32_t seconds = ms / 1000 + (ms % 1000 != 0 ? 1 : 0);
+  if (seconds >= 60) {
+    Serial.printf("%lu min %02lu s", static_cast<unsigned long>(seconds / 60),
+                  static_cast<unsigned long>(seconds % 60));
+  } else {
+    Serial.printf("%lu s", static_cast<unsigned long>(seconds));
+  }
+}
+
+// The 3 s notice on the screen (rows 7 and 8): "AC off: sent", "AC on refused: wait
+// 2m 40s", "AC off refused: no code learned". At most 42 characters in practice.
+void showAcNotice(AcCommand command, const GateDecision &decision, uint32_t now) {
+  if (decision.allowed()) {
+    snprintf(acNoticeBuffer, sizeof(acNoticeBuffer), "AC %s: sent", acCommandText(command));
+  } else if (decision.waitMs > 0) {
+    const uint32_t seconds = decision.waitMs / 1000 + (decision.waitMs % 1000 != 0 ? 1 : 0);
+    if (seconds >= 60) {
+      snprintf(acNoticeBuffer, sizeof(acNoticeBuffer), "AC %s refused: wait %lum %02lus",
+               acCommandText(command), static_cast<unsigned long>(seconds / 60),
+               static_cast<unsigned long>(seconds % 60));
+    } else {
+      snprintf(acNoticeBuffer, sizeof(acNoticeBuffer), "AC %s refused: wait %lus",
+               acCommandText(command), static_cast<unsigned long>(seconds));
+    }
+  } else {
+    snprintf(acNoticeBuffer, sizeof(acNoticeBuffer), "AC %s refused: %s", acCommandText(command),
+             gateVerdictText(decision.verdict));
+  }
+  // Not showNotice(): the log line of requestAc() already says it.
+  noticeText = acNoticeBuffer;
+  noticeStartMs = now;
+}
+
+GateContext buildGateContext(uint32_t now) {
+  GateContext context = {};
+  context.nowMs = now;
+  context.onCodeLearned = acIr.hasCode(AcCommand::On);
+  context.offCodeLearned = acIr.hasCode(AcCommand::Off);
+  context.offCodeIsRealOff = acIr.offCodeIsRealOff();
+  context.presenceUnknown = presence.state() == PresenceState::Unknown;
+  context.presenceDegraded = presence.degraded();
+  context.radarError = radar.stale();
+  return context;
+}
+
+// THE ONLY PLACE THAT SENDS AN IR CODE TO THE AC (ARCHITECTURE.md section 7). Button
+// 1, the serial commands, and the automation all call it. It builds the context,
+// asks the safety gate, sends only if the gate says Send, tells the gate what went
+// out, beeps, shows a 3 s notice, and logs one line:
+//   ac: off requested by button -> sent
+//   ac: on requested by serial -> refused: compressor rest, 2 min 40 s left
+//
+// Beeps: a person who asked (button, serial) hears Confirm when it was sent and
+// Error when it was refused. The automation is silent when refused, and plays the
+// short beep (muted by quiet mode) when it turned the AC off: nobody asked, and a
+// refusal in an empty room is not worth waking anyone for.
+//
+// Returns the gate's decision, which the automation records. A send that failed after
+// the gate said Send (the slot was empty) is returned as RefusedNoCode.
+GateDecision requestAc(AcCommand command, AcSource source) {
+  const bool asked = source != AcSource::Automation;
+  uint32_t now = millis();
+  const GateDecision decision = gate.check(command, source, buildGateContext(now));
+  Serial.printf("ac: %s requested by %s -> ", acCommandText(command), acSourceText(source));
+
+  if (!decision.allowed()) {
+    Serial.printf("refused: %s", gateVerdictText(decision.verdict));
+    if (decision.waitMs > 0) {
+      Serial.print(", ");
+      printWaitLeft(decision.waitMs);
+      Serial.print(" left");
+    }
+    Serial.println();
+    showAcNotice(command, decision, now);
+    if (asked) beep(BeepPattern::Error);
+    return decision;
+  }
+
+  const IrSendResult result = acIr.send(command);  // blocks for the length of the message
+  now = millis();
+  if (result == IrSendResult::NoCode) {
+    Serial.println("failed: the code slot is empty, nothing was sent");
+    const GateDecision failed = {GateVerdict::RefusedNoCode, 0};
+    showAcNotice(command, failed, now);
+    if (asked) beep(BeepPattern::Error);
+    return failed;
+  }
+
+  gate.recordSent(command, now);
+  Serial.printf("sent (%s). Known AC power: %s\n",
+                result == IrSendResult::SentEncoder ? "protocol encoder" : "raw timings at 38 kHz",
+                acPowerStateText(gate.knownPower()));
+  showAcNotice(command, decision, now);
+  beep(asked ? BeepPattern::Confirm : BeepPattern::Short);
+  return decision;
+}
+
+void printIrCapture() {
+  irPrintCode(Serial, acIr.lastCapture());
+  Serial.println();
+}
+
+void printLearnRejected(LearnReject reason) {
+  switch (reason) {
+    case LearnReject::Overflow:
+      Serial.println("Not stored: the code is longer than the capture buffer, so it is cut off.");
+      break;
+    case LearnReject::Repeat:
+      Serial.println("Not stored: that was only a repeat signal. Press the button again.");
+      break;
+    case LearnReject::TooShort:
+      Serial.println("Not stored: too short, it looks like noise.");
+      break;
+    case LearnReject::DoesNotFit:
+      Serial.println("Not stored: the raw timings do not fit in a slot.");
+      break;
+    case LearnReject::IsOffCode:
+      Serial.println("Not stored: this is an OFF code, but the ON code is being learned. Press the ON button.");
+      break;
+    case LearnReject::IsOnCode:
+      Serial.println("Not stored: this is an ON code, but the OFF code is being learned. Press the OFF button.");
+      break;
+    case LearnReject::None:
+      break;
+  }
+  Serial.println("Still listening until the time is up (ac cancel stops it).");
+}
+
+void printLearnStored(const IrEvent &event) {
+  Serial.printf("Stored the %s code: ", acCommandText(event.slot));
+  irPrintCode(Serial, acIr.code(event.slot));
+  Serial.println();
+  Serial.println("It is kept in RAM only and is lost at reset.");
+  if (event.slot == AcCommand::On) {
+    if (event.check == LearnCheck::AcceptUnreadable) {
+      Serial.println("Note: AURA cannot read the power state from this ON code. It is accepted.");
+    }
+  } else if (event.check == LearnCheck::Accept) {
+    Serial.println("This OFF code is a real off (the library decodes it as power off): automatic off can use it.");
+  } else {
+    Serial.println(
+        "WARNING: AURA cannot read the power state from this OFF code, so it is not known to be a "
+        "real off. AUTO-OFF IS DISABLED for this remote (gate rule 5): the code could turn an AC "
+        "that is already off ON. The button and ac off still work.");
+  }
+  if (event.toggleOnly) {
+    Serial.println(
+        "WARNING: the ON code and the OFF code are the same. This remote only toggles power. "
+        "Auto-off is disabled for it (gate rule 5).");
+  }
+}
+
+// Receives, learns, and tells the gate what the original remote did (PRD FR-06).
+void irStep(uint32_t now) {
+  const IrEvent event = acIr.poll(now);
+
+  if (event.heard) {
+    // The remote's own press changed the AC, also while a code is being learned.
+    gate.recordHeard(event.heardPower, millis());
+    Serial.printf("ir: heard the original remote: AC power %s. ", acPowerStateText(event.heardPower));
+    printIrCapture();
+  } else if (event.captured && acIr.learning()) {
+    Serial.print("ir: received: ");
+    printIrCapture();
+  }
+
+  switch (event.learn) {
+    case LearnResult::None:
+      break;
+    case LearnResult::Rejected:
+      printLearnRejected(event.reject);
+      break;
+    case LearnResult::Stored:
+      printLearnStored(event);
+      break;
+    case LearnResult::TimedOut:
+      Serial.printf("Nothing valid received in %lu s: the %s code was not changed.\n",
+                    static_cast<unsigned long>(kIrLearnWindowMs / 1000), acCommandText(event.slot));
+      break;
+  }
+}
+
+// The empty-room automation (FR-08): once per empty period, asks the gate for OFF.
+void automationStep(uint32_t now) {
+  automation.observePower(gate.knownPower());
+  if (automationHold) {
+    if (now - automationHoldStartMs < automationHoldMs) return;
+    automationHold = false;
+  }
+  if (!automation.wantsOff(presence.state(), gate.knownPower())) return;
+
+  const GateDecision decision = requestAc(AcCommand::Off, AcSource::Automation);
+  const uint32_t after = millis();
+  automation.recordAttempt(decision.verdict, after);
+  if (decision.verdict == GateVerdict::RefusedTooFast) {
+    automationHold = true;
+    automationHoldStartMs = after;
+    automationHoldMs = decision.waitMs;
+  }
 }
 
 // ---------------------------------------------------------------- Status data
@@ -325,6 +565,10 @@ StatusData collectStatus() {
   data.presenceSecondsLeft = presenceSecondsLeft(millis());
   data.presenceDegraded = presence.degraded();
 
+  data.acLearning = acIr.learning();
+  data.acPower = static_cast<uint8_t>(gate.knownPower());
+  data.acAutoEnabled = automation.enabled();
+
   data.firmwareVersion = kFirmwareVersion;
   data.uptimeSeconds = uptimeSeconds();
   data.freeHeapBytes = ESP.getFreeHeap();
@@ -351,6 +595,14 @@ void printHelp() {
   Serial.printf("  presence timeout <minutes>  set it, %lu to %lu whole minutes, for tests (lost at reset)\n",
                 static_cast<unsigned long>(kPresenceTimeoutMinMinutes),
                 static_cast<unsigned long>(kPresenceTimeoutMaxMinutes));
+  Serial.println("  ac on, ac off               send the learned code, through the safety gate");
+  Serial.printf("  ac learn on, ac learn off   learn the ON or OFF code: press the remote within %lu s\n",
+                static_cast<unsigned long>(kIrLearnWindowMs / 1000));
+  Serial.println("  ac cancel                   stop learning");
+  Serial.println("  ac codes                    what is learned: protocol, readable power, real off or not");
+  Serial.println("  ac forget                   forget both learned codes");
+  Serial.println("  auto on, auto off           empty-room auto-off (default on, lost at reset)");
+  Serial.println("Learned codes live in RAM only: learn them again after every reset.");
 }
 
 // One line every kStatusLineIntervalMs.
@@ -391,6 +643,52 @@ void printStatusLine() {
 
 void printDeviceLine(const char *name, uint8_t address, bool found) {
   Serial.printf("  %-6s 0x%02X: %s\n", name, address, found ? "found" : "MISSING");
+}
+
+void printCodeSlot(const char *name, AcCommand slot) {
+  Serial.printf("  %s code: ", name);
+  irPrintCode(Serial, acIr.code(slot));
+  Serial.println();
+}
+
+// The AC section of "status". Rules: lib/aura_ac/safety_gate.h.
+void printAcStatus(uint32_t now) {
+  Serial.printf("AC: known power %s (from %s)\n", acPowerStateText(gate.knownPower()),
+                powerSourceText(gate.powerSource()));
+  Serial.print("  last OFF (AURA's, the remote's, or boot): ");
+  printMinutesSeconds(now - gate.lastOffMs());
+  Serial.println(" ago");
+  const uint32_t wait = gate.compressorWaitLeftMs(now);
+  if (wait > 0) {
+    Serial.print("  compressor rest: ");
+    printWaitLeft(wait);
+    Serial.println(" left (an ON is refused until then)");
+  } else {
+    Serial.println("  compressor rest: over (an ON is allowed)");
+  }
+  printCodeSlot("ON ", AcCommand::On);
+  printCodeSlot("OFF", AcCommand::Off);
+  Serial.printf("  OFF code is a real off: %s%s\n", acIr.offCodeIsRealOff() ? "yes" : "no",
+                acIr.hasCode(AcCommand::Off) && !acIr.offCodeIsRealOff()
+                    ? " (auto-off is disabled: gate rule 5)"
+                    : "");
+  if (acIr.learning()) {
+    Serial.printf("  learning the %s code: press its button on the remote\n",
+                  acCommandText(acIr.learningSlot()));
+  }
+  Serial.printf("  auto-off when the room is empty: %s (RAM only)\n",
+                automation.enabled() ? "enabled" : "disabled");
+  if (automation.hasAttempt()) {
+    Serial.print("  last automation attempt: ");
+    Serial.print(gateVerdictText(automation.lastVerdict()));
+    Serial.print(", ");
+    printMinutesSeconds(now - automation.lastAttemptMs());
+    Serial.printf(" ago (%lu attempts since boot)\n",
+                  static_cast<unsigned long>(automation.attemptCount()));
+  } else {
+    Serial.println("  last automation attempt: none yet");
+  }
+  Serial.printf("  transmissions since boot: %lu\n", static_cast<unsigned long>(gate.sentCount()));
 }
 
 void printStatusReport() {
@@ -467,7 +765,7 @@ void printStatusReport() {
                   report.stillDistanceCm, report.stillEnergy, report.detectionDistanceCm);
   }
 
-  // Rules: lib/aura_presence/presence.h. Nothing acts on this state yet.
+  // Rules: lib/aura_presence/presence.h. The empty-room automation acts on Empty only.
   Serial.printf("presence: %s\n", presenceStateText(presence.state()));
   if (presence.state() == PresenceState::Unknown || presence.state() == PresenceState::Leaving) {
     Serial.print("  empty in: ");
@@ -485,6 +783,8 @@ void printStatusReport() {
   Serial.printf("  target seen since boot: %s, state changes since boot: %lu\n",
                 presence.everSawTarget() ? "yes" : "no",
                 static_cast<unsigned long>(presence.changeCount()));
+
+  printAcStatus(now);
 
   const ProbeCounters &probeCounters = probe.counters();
   Serial.printf("probe (DS18B20, optional): %s\n", probeStatusText());
@@ -596,6 +896,71 @@ void handlePresenceCommand(const char *line) {
   }
 }
 
+void printAcUsage() {
+  Serial.println("Usage: ac on | ac off | ac learn on | ac learn off | ac cancel | ac codes | ac forget");
+}
+
+void startLearning(AcCommand slot) {
+  acIr.startLearning(slot, millis());
+  Serial.printf("Learning the %s code: point the original remote at the receiver and press its %s button (%lu s).\n",
+                acCommandText(slot), acCommandText(slot),
+                static_cast<unsigned long>(kIrLearnWindowMs / 1000));
+  Serial.println("The remote also changes the AC itself: AURA hears it and remembers the power state.");
+}
+
+void printAcCodes() {
+  Serial.println("Learned codes (RAM only, lost at reset):");
+  printCodeSlot("ON ", AcCommand::On);
+  printCodeSlot("OFF", AcCommand::Off);
+  if (acIr.hasCode(AcCommand::Off)) {
+    Serial.printf("  OFF code is a real off: %s\n", acIr.offCodeIsRealOff() ? "yes" : "no");
+    if (!acIr.offCodeIsRealOff()) {
+      Serial.println("  -> auto-off is disabled for this remote (gate rule 5). Button 1 and ac off still work.");
+    }
+  }
+  if (acIr.hasCode(AcCommand::On) && acIr.hasCode(AcCommand::Off) && acIr.codesAreTheSame()) {
+    Serial.println("  WARNING: the ON and OFF codes are the same: this remote only toggles power.");
+  }
+}
+
+// "ac ..." (the whole line is already without spaces at the ends).
+void handleAcCommand(const char *line) {
+  const char *rest = line + strlen("ac");
+  while (*rest == ' ') rest++;
+  if (strcmp(rest, "on") == 0) {
+    requestAc(AcCommand::On, AcSource::Serial);
+  } else if (strcmp(rest, "off") == 0) {
+    requestAc(AcCommand::Off, AcSource::Serial);
+  } else if (strcmp(rest, "learn on") == 0) {
+    startLearning(AcCommand::On);
+  } else if (strcmp(rest, "learn off") == 0) {
+    startLearning(AcCommand::Off);
+  } else if (strcmp(rest, "cancel") == 0) {
+    Serial.println(acIr.learning() ? "Learning stopped." : "Not learning.");
+    acIr.cancelLearning();
+  } else if (strcmp(rest, "codes") == 0) {
+    printAcCodes();
+  } else if (strcmp(rest, "forget") == 0) {
+    acIr.forget();
+    Serial.println("Both learned codes forgotten. Auto-off cannot work until they are learned again.");
+  } else {
+    printAcUsage();
+  }
+}
+
+// "auto on" and "auto off": the empty-room auto-off. Never turns the AC on.
+void handleAutoCommand(const char *line) {
+  const char *rest = line + strlen("auto");
+  while (*rest == ' ') rest++;
+  if (strcmp(rest, "on") != 0 && strcmp(rest, "off") != 0) {
+    Serial.println("Usage: auto on | auto off");
+    return;
+  }
+  automation.setEnabled(strcmp(rest, "on") == 0);
+  Serial.printf("Empty-room auto-off %s (kept in RAM only, lost at reset). It only ever turns the AC off.\n",
+                automation.enabled() ? "enabled" : "disabled");
+}
+
 void handleCommand(const char *rawLine, bool tooLong) {
   if (tooLong) {
     Serial.println("That line is too long. Type help for the commands.");
@@ -624,6 +989,10 @@ void handleCommand(const char *rawLine, bool tooLong) {
     handleTimeCommand(line);
   } else if (strncmp(line, "presence", 8) == 0 && (line[8] == '\0' || line[8] == ' ')) {
     handlePresenceCommand(line);
+  } else if (strncmp(line, "ac", 2) == 0 && (line[2] == '\0' || line[2] == ' ')) {
+    handleAcCommand(line);
+  } else if (strncmp(line, "auto", 4) == 0 && (line[4] == '\0' || line[4] == ' ')) {
+    handleAutoCommand(line);
   } else {
     Serial.println("Not understood. Type help for the commands.");
   }
@@ -645,12 +1014,13 @@ void pollButtons(uint32_t now) {
       button1Presses++;
       lastInteractionMs = now;
       screenPower.wake(now);
-      beep(BeepPattern::Short);
-      // This version only says so. The application will send this press through
-      // the safety gate (SR-01 3-minute rule, SR-05 manual off always allowed); it
-      // must never fire the IR transmitter on its own.
+      // FR-12, SR-05: the press toggles the AC, through the safety gate like every
+      // other source. Known on or unknown: ask for OFF (a manual OFF is always
+      // allowed). Known off: ask for ON (the 3-minute rest applies). requestAc()
+      // beeps and shows the result.
       Serial.printf("button 1: press #%lu. ", static_cast<unsigned long>(button1Presses));
-      showNotice(kNoticeAcControl, now);
+      requestAc(gate.knownPower() == AcPowerState::Off ? AcCommand::On : AcCommand::Off,
+                AcSource::Button);
       break;
     case ButtonEvent::StuckAtStart:
       Serial.println("WARNING: button 1 was pressed at start: check the leg pair or a short. It is ignored until released.");
@@ -781,8 +1151,9 @@ void printBootInfo() {
                 psramBytes / (1024.0 * 1024.0));
   Serial.printf("Reset reason: %s\n", resetReasonText(esp_reset_reason()));
   Serial.println("settings: RAM only in this version");
-  Serial.println("This version reads and shows only: it sends no IR and makes no decision about the AC.");
-  Serial.printf("Presence: decides the room state only, nothing acts on it. Empty-room timeout %lu minutes.\n",
+  Serial.println("AC control: every command goes through the safety gate. No AC command is sent at boot (SR-04).");
+  Serial.println("The IR codes are learned with ac learn on / ac learn off and kept in RAM only.");
+  Serial.printf("Presence: empty-room timeout %lu minutes. Empty-room auto-off only ever turns the AC off.\n",
                 static_cast<unsigned long>(kPresenceEmptyTimeoutMs / 60000UL));
   if (!buzzerReady) Serial.println("ERROR: the buzzer PWM could not be set up");
 }
@@ -812,13 +1183,18 @@ void startRadar() {
 
 void setup() {
   // First of all, before Serial and before anything else: GPIO5, the IR
-  // transmitter, LOW (SR-07; the 10k pull-down in hardware holds it LOW too). It
-  // is never written again. Then GPIO12 at the buzzer's idle level (LOW for the
-  // passive piezo, HIGH for the two module types), so that nothing beeps at boot
-  // while the rest starts.
+  // transmitter, LOW (SR-07; the 10k pull-down in hardware holds it LOW too). After
+  // this only lib/aura_ir writes it, and it leaves it LOW. Then GPIO12 at the
+  // buzzer's idle level (LOW for the passive piezo, HIGH for the two module types),
+  // so that nothing beeps at boot while the rest starts.
   pinMode(kPinIrTransmit, OUTPUT);
   digitalWrite(kPinIrTransmit, LOW);
   buzzerReady = buzzer.begin();
+
+  // The safety gate counts boot as the last AC OFF (3-minute rest, rule 3) and starts
+  // its boot grace (rule 5). It sends nothing, and nothing else in setup() does: no AC
+  // command at boot (SR-04).
+  gate.begin(millis());
 
   Serial.begin(kSerialBaud);
   delay(kMonitorAttachDelayMs);  // time for the serial monitor to attach
@@ -865,6 +1241,12 @@ void setup() {
   pinMode(kPinButton1, INPUT_PULLUP);
   pinMode(kPinButton2, INPUT_PULLUP);
 
+  // The IR receiver and sender start after the display and the buttons. This only
+  // listens: the sender keeps GPIO5 LOW.
+  acIr.begin();
+  Serial.printf("IR: transmitter GPIO%u (LOW), receiver GPIO%u. No codes learned: type ac learn on, ac learn off.\n",
+                kPinIrTransmit, kPinIrReceive);
+
   Serial.printf("Buzzer: %s\n", kBuzzerTypeText);
   Serial.println("Type help for the commands.");
   lastInteractionMs = millis();
@@ -878,10 +1260,15 @@ void setup() {
   enableLoopWDT();
 }
 
-// Nothing here waits (NFR-03). The longest steps are the display redraw (roughly
-// 100 ms at 100 kHz I2C, once per second at most, and only if the text changed;
-// an estimate, not measured), then the DHT22 read and the serial output, a few
-// milliseconds each.
+// Nothing here waits (NFR-03), except while an IR code is being sent. That blocks
+// loop() for the length of the message, because IRremoteESP8266 makes the 38 kHz
+// carrier in software. Estimate, not measured: an AC message takes about 0.2 to
+// 0.6 s, and the longest raw replay that fits a slot (1024 timings) about 0.6 to
+// 1.0 s, against the 5 s loop watchdog. A "slow loop" warning right after a send,
+// naming the IR step (or buttons or serial command), is expected. The other long
+// steps are the display redraw (roughly 100 ms at 100 kHz I2C, once per second at
+// most, and only if the text changed; an estimate, not measured), then the DHT22
+// read and the serial output, a few milliseconds each.
 void loop() {
   // Both start at 0: the first room read is 2.5 s after boot, as a DHT22 needs
   // about 2 s after power-up, and the first status line is 10 s after boot.
@@ -901,7 +1288,15 @@ void loop() {
 
   uint32_t now = millis();
   // Cheap (a few comparisons), so it has no health step of its own.
-  updatePresence(now);
+  const bool presenceChanged = updatePresence(now);
+  gate.update(now);
+  {
+    // A send blocks here for the length of the message (see lib/aura_ir/ac_ir.h).
+    ScopedStep step(Step::Ir);
+    irStep(now);
+    if (presenceChanged) automation.presenceChanged(presence.state());
+    automationStep(now);
+  }
   {
     ScopedStep step(Step::Buttons);
     pollButtons(now);
