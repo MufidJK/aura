@@ -1,3 +1,6 @@
+// Device-only file: skipped by the native unit-test build (pio test -e native).
+#ifdef ARDUINO
+
 #include "sht31_sensor.h"
 
 namespace {
@@ -43,3 +46,5 @@ bool Sht31Sensor::answers() {
 const char *Sht31Sensor::name() const { return "SHT31"; }
 
 uint32_t Sht31Sensor::minReadIntervalMs() const { return kMinReadIntervalMs; }
+
+#endif  // ARDUINO

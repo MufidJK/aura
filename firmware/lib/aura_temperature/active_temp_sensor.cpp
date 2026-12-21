@@ -1,3 +1,6 @@
+// Device-only file: skipped by the native unit-test build (pio test -e native).
+#ifdef ARDUINO
+
 #include "active_temp_sensor.h"
 
 #if AURA_TEMP_SENSOR == AURA_TEMP_SENSOR_DHT22
@@ -17,3 +20,5 @@ TempHumiditySensor &activeTempHumiditySensor() {
 #endif
   return sensor;
 }
+
+#endif  // ARDUINO

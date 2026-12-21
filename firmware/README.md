@@ -510,6 +510,23 @@ The other parts of the firmware do not change (see [lib/aura_temperature](lib/au
 3. Change the one `AURA_TEMP_SENSOR` line in [platformio.ini](platformio.ini) to `-DAURA_TEMP_SENSOR=AURA_TEMP_SENSOR_SHT31`, and upload `test-block4` again. The statistics and the result are for the active sensor only, so wait for a new `BLOCK 4 RESULT: PASS`.
 4. With USB unplugged, remove the DHT22, and update the pin map in the wiring guide (GPIO4 becomes spare).
 
+## Automatic checks
+
+GitHub runs the workflow `firmware` ([.github/workflows/firmware.yml](../.github/workflows/firmware.yml)) on every push, and on every pull request to `main`, that changes something in `firmware/`. It has two parts:
+
+- **unit-tests:** runs the host unit tests (`pio test -e native`).
+- **build:** builds every device environment (`aura` and `test-block2` to `test-block7`), one job each. Nothing is uploaded to a board.
+
+How to read the result on a pull request: at the bottom of the PR page, the `firmware` check shows a green check mark when all jobs passed, and a red cross when one failed. Click **Details** next to a red job and open the failing step to see the error. Fix it, commit on the same branch, and the check runs again. The check does not replace a test on the real board.
+
+To run the unit tests on your own computer you need a host C++ compiler (MinGW-w64 on Windows, gcc on Linux). Then, in the `firmware/` folder:
+
+```text
+pio test -e native
+```
+
+What is tested and how to add a test: [test/README.md](test/README.md).
+
 ## Libraries
 
 Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (every library below except IRremoteESP8266, which only `test-block6` uses). Versions are pinned in `platformio.ini` and upgraded only in their own PR.

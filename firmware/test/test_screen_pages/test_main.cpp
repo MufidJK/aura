@@ -1,0 +1,474 @@
+// Unit tests of the OLED page layout (lib/aura_ui/screen_pages.cpp). Run on the
+// computer: pio test -e native
+//
+// The screen has 8 lines of 21 characters. buildScreen() turns plain values into
+// the text of every line, and the tests check that text, line by line.
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <unity.h>
+
+#include "screen_pages.h"
+
+// Unity looks for these two by their C names.
+extern "C" {
+void setUp(void) {}
+void tearDown(void) {}
+}
+
+namespace {
+
+// Ordinary values, page 1 (home).
+StatusData sampleData() {
+  StatusData d = {};
+  d.page = 0;
+  d.timeValid = true;
+  d.wibHour = 14;
+  d.wibMinute = 32;
+  d.roomValid = true;
+  d.temperatureTenthsC = 274;
+  d.humidityPct = 65;
+  d.roomSensorName = "DHT22";
+  d.lightValid = true;
+  d.luxTenths = 1230;
+  d.probeValid = true;
+  d.probeTenthsC = 312;
+  d.radarStale = false;
+  d.radarTargetState = 1;
+  d.radarMovingCm = 120;
+  d.radarMovingEnergy = 50;
+  d.radarStillCm = 85;
+  d.radarStillEnergy = 40;
+  d.radarDetectionCm = 100;
+  d.radarOutKnown = true;
+  d.radarOutHigh = true;
+  d.firmwareVersion = "0.1.0";
+  d.uptimeSeconds = 274320;  // 3d 04:12
+  d.freeHeapBytes = 200000;
+  d.resetReason = "power-on";
+  d.errorMask = 0;
+  d.notice = nullptr;
+  return d;
+}
+
+// The largest value of everything, and texts that are far too long.
+StatusData maxData() {
+  StatusData d = sampleData();
+  d.wibHour = 23;
+  d.wibMinute = 59;
+  d.temperatureTenthsC = 999;
+  d.humidityPct = 100;
+  d.roomSensorName = "A-ROOM-SENSOR-NAME-THAT-IS-MUCH-TOO-LONG";
+  d.luxTenths = INT32_MAX;
+  d.probeTenthsC = 999;
+  d.radarTargetState = 1;
+  d.radarMovingCm = 65535;
+  d.radarMovingEnergy = 255;
+  d.radarStillCm = 65535;
+  d.radarStillEnergy = 255;
+  d.radarDetectionCm = 65535;
+  d.firmwareVersion = "A-FIRMWARE-VERSION-THAT-IS-MUCH-TOO-LONG";
+  d.uptimeSeconds = UINT32_MAX;
+  d.freeHeapBytes = UINT32_MAX;
+  d.resetReason = "A-RESET-REASON-THAT-IS-MUCH-TOO-LONG";
+  d.errorMask = (1u << kErrorBitCount) - 1;  // all five errors
+  return d;
+}
+
+ScreenLines build(const StatusData &data) {
+  ScreenLines lines;
+  memset(&lines, 0xAA, sizeof(lines));  // build must not depend on what was there
+  buildScreen(data, lines);
+  return lines;
+}
+
+// Every line is terminated within the screen width.
+void assertEveryLineFits(const ScreenLines &lines, const char *what) {
+  for (size_t row = 0; row < kScreenRows; row++) {
+    TEST_ASSERT_NOT_NULL_MESSAGE(memchr(lines.row[row], '\0', kScreenColumns + 1), what);
+    TEST_ASSERT_TRUE_MESSAGE(strlen(lines.row[row]) <= kScreenColumns, what);
+  }
+}
+
+}  // namespace
+
+// --- Sizes -------------------------------------------------------------------
+
+void test_screen_is_21_columns_by_8_rows_with_3_pages() {
+  TEST_ASSERT_EQUAL_UINT32(21, kScreenColumns);
+  TEST_ASSERT_EQUAL_UINT32(8, kScreenRows);
+  TEST_ASSERT_EQUAL_UINT8(3, kPageCount);
+  TEST_ASSERT_EQUAL_UINT32(22, sizeof(ScreenLines::row[0]));
+}
+
+// --- Every line fits ---------------------------------------------------------
+
+void test_every_line_of_every_page_fits_21_characters() {
+  for (uint8_t page = 0; page < kPageCount; page++) {
+    StatusData d = sampleData();
+    d.page = page;
+    assertEveryLineFits(build(d), "sample values");
+  }
+}
+
+void test_every_line_of_every_page_fits_21_characters_with_maximum_values() {
+  for (uint8_t page = 0; page < kPageCount; page++) {
+    StatusData d = maxData();
+    d.page = page;
+    assertEveryLineFits(build(d), "maximum values");
+  }
+}
+
+void test_every_line_fits_21_characters_with_a_long_notice() {
+  for (uint8_t page = 0; page < kPageCount; page++) {
+    StatusData d = maxData();
+    d.page = page;
+    d.notice = "A notice that is much too long to fit into the last two lines of the screen";
+    assertEveryLineFits(build(d), "long notice");
+  }
+}
+
+void test_every_line_fits_21_characters_with_nothing_known() {
+  for (uint8_t page = 0; page < kPageCount; page++) {
+    StatusData d = {};
+    d.page = page;
+    assertEveryLineFits(build(d), "all values missing");
+  }
+}
+
+void test_longest_home_target_line_uses_exactly_21_characters() {
+  StatusData d = maxData();
+  d.page = 0;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("Target: moving 655.4m", lines.row[4]);
+  TEST_ASSERT_EQUAL_UINT32(21, strlen(lines.row[4]));
+}
+
+void test_sensors_page_moving_and_still_lines_fit_with_maximum_values() {
+  StatusData d = maxData();
+  d.page = 1;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("Moving 65535cm e255", lines.row[3]);
+  TEST_ASSERT_EQUAL_STRING("Still  65535cm e255", lines.row[4]);
+}
+
+// --- Page 1: home ------------------------------------------------------------
+
+void test_home_line_0_is_exactly_the_name_and_the_wib_time() {
+  const ScreenLines lines = build(sampleData());
+  TEST_ASSERT_EQUAL_STRING("AURA        14:32 WIB", lines.row[0]);
+  TEST_ASSERT_EQUAL_UINT32(21, strlen(lines.row[0]));
+}
+
+void test_home_line_0_shows_dashes_when_the_time_is_not_known() {
+  StatusData d = sampleData();
+  d.timeValid = false;
+  TEST_ASSERT_EQUAL_STRING("AURA        --:-- WIB", build(d).row[0]);
+}
+
+void test_home_shows_temperature_humidity_and_radar() {
+  const ScreenLines lines = build(sampleData());
+  TEST_ASSERT_EQUAL_STRING("Temp  27.4C", lines.row[2]);
+  TEST_ASSERT_EQUAL_STRING("Humid  65%", lines.row[3]);
+  TEST_ASSERT_EQUAL_STRING("Target: moving 1.2m", lines.row[4]);
+}
+
+void test_home_shows_dashes_when_the_room_sensor_has_no_value() {
+  StatusData d = sampleData();
+  d.roomValid = false;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("Temp  --.-C", lines.row[2]);
+  TEST_ASSERT_EQUAL_STRING("Humid  --%", lines.row[3]);
+}
+
+void test_home_shows_that_the_radar_has_no_recent_report() {
+  StatusData d = sampleData();
+  d.radarStale = true;
+  TEST_ASSERT_EQUAL_STRING("Target: radar ?", build(d).row[4]);
+}
+
+void test_home_shows_none_when_the_radar_sees_no_target() {
+  StatusData d = sampleData();
+  d.radarTargetState = 0;
+  TEST_ASSERT_EQUAL_STRING("Target: none", build(d).row[4]);
+}
+
+void test_home_says_the_ac_is_not_controlled_yet() {
+  TEST_ASSERT_EQUAL_STRING("AC not controlled yet", build(sampleData()).row[6]);
+}
+
+void test_home_footer_is_page_1_of_3() {
+  TEST_ASSERT_EQUAL_STRING("page 1/3", build(sampleData()).row[7]);
+}
+
+void test_home_lines_that_are_not_used_are_empty() {
+  const ScreenLines lines = build(sampleData());
+  TEST_ASSERT_EQUAL_STRING("", lines.row[1]);
+  TEST_ASSERT_EQUAL_STRING("", lines.row[5]);
+}
+
+// --- Page 2: sensors ---------------------------------------------------------
+
+void test_sensors_page_lines() {
+  StatusData d = sampleData();
+  d.page = 1;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("SENSORS", lines.row[0]);
+  TEST_ASSERT_EQUAL_STRING("Light   123 lx", lines.row[1]);
+  TEST_ASSERT_EQUAL_STRING("Probe 31.2C", lines.row[2]);
+  TEST_ASSERT_EQUAL_STRING("Moving 120cm e50", lines.row[3]);
+  TEST_ASSERT_EQUAL_STRING("Still  85cm e40", lines.row[4]);
+  TEST_ASSERT_EQUAL_STRING("Detect 100cm OUT HIGH", lines.row[5]);
+  TEST_ASSERT_EQUAL_STRING("Room: DHT22", lines.row[6]);
+  TEST_ASSERT_EQUAL_STRING("page 2/3", lines.row[7]);
+}
+
+void test_sensors_page_shows_the_radar_out_pin_as_low_and_unknown() {
+  StatusData d = sampleData();
+  d.page = 1;
+  d.radarOutHigh = false;
+  TEST_ASSERT_EQUAL_STRING("Detect 100cm OUT LOW", build(d).row[5]);
+  d.radarOutKnown = false;
+  TEST_ASSERT_EQUAL_STRING("Detect 100cm OUT ?", build(d).row[5]);
+}
+
+void test_sensors_page_says_so_when_the_radar_has_no_data() {
+  StatusData d = sampleData();
+  d.page = 1;
+  d.radarStale = true;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("Radar: no data", lines.row[3]);
+  TEST_ASSERT_EQUAL_STRING("", lines.row[4]);
+  TEST_ASSERT_EQUAL_STRING("", lines.row[5]);
+}
+
+void test_sensors_page_shows_dashes_for_missing_light_and_probe() {
+  StatusData d = sampleData();
+  d.page = 1;
+  d.lightValid = false;
+  d.probeValid = false;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("Light    -- lx", lines.row[1]);
+  TEST_ASSERT_EQUAL_STRING("Probe    --", lines.row[2]);
+}
+
+void test_sensors_page_shows_a_question_mark_without_a_room_sensor_name() {
+  StatusData d = sampleData();
+  d.page = 1;
+  d.roomSensorName = nullptr;
+  TEST_ASSERT_EQUAL_STRING("Room: ?", build(d).row[6]);
+}
+
+// --- Page 3: system ----------------------------------------------------------
+
+void test_system_page_lines() {
+  StatusData d = sampleData();
+  d.page = 2;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("SYSTEM", lines.row[0]);
+  TEST_ASSERT_EQUAL_STRING("FW 0.1.0", lines.row[1]);
+  TEST_ASSERT_EQUAL_STRING("Up 3d 04:12", lines.row[2]);
+  TEST_ASSERT_EQUAL_STRING("Heap 195 kB", lines.row[3]);
+  TEST_ASSERT_EQUAL_STRING("Reset: power-on", lines.row[4]);
+  TEST_ASSERT_EQUAL_STRING("In error: none", lines.row[5]);
+  TEST_ASSERT_EQUAL_STRING("", lines.row[6]);
+  TEST_ASSERT_EQUAL_STRING("page 3/3", lines.row[7]);
+}
+
+void test_system_page_with_all_five_errors_fits_on_two_lines() {
+  StatusData d = sampleData();
+  d.page = 2;
+  d.errorMask = kErrorRoom | kErrorLight | kErrorRadar | kErrorProbe | kErrorClock;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("In error: room light", lines.row[5]);
+  TEST_ASSERT_EQUAL_STRING("radar probe clock", lines.row[6]);
+}
+
+void test_system_page_with_one_error_names_it() {
+  StatusData d = sampleData();
+  d.page = 2;
+  d.errorMask = kErrorProbe;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("In error: probe", lines.row[5]);
+  TEST_ASSERT_EQUAL_STRING("", lines.row[6]);
+}
+
+void test_system_page_with_two_errors_lists_them_in_bit_order() {
+  StatusData d = sampleData();
+  d.page = 2;
+  d.errorMask = kErrorRadar | kErrorRoom;
+  TEST_ASSERT_EQUAL_STRING("In error: room radar", build(d).row[5]);
+}
+
+void test_system_page_shows_question_marks_for_missing_texts() {
+  StatusData d = sampleData();
+  d.page = 2;
+  d.firmwareVersion = nullptr;
+  d.resetReason = nullptr;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("FW ?", lines.row[1]);
+  TEST_ASSERT_EQUAL_STRING("Reset: ?", lines.row[4]);
+}
+
+void test_sensor_error_names() {
+  TEST_ASSERT_EQUAL_STRING("room", sensorErrorName(0));
+  TEST_ASSERT_EQUAL_STRING("light", sensorErrorName(1));
+  TEST_ASSERT_EQUAL_STRING("radar", sensorErrorName(2));
+  TEST_ASSERT_EQUAL_STRING("probe", sensorErrorName(3));
+  TEST_ASSERT_EQUAL_STRING("clock", sensorErrorName(4));
+  TEST_ASSERT_EQUAL_STRING("?", sensorErrorName(5));
+  TEST_ASSERT_EQUAL_STRING("?", sensorErrorName(255));
+}
+
+void test_error_bits_match_the_error_names() {
+  TEST_ASSERT_EQUAL_UINT8(5, kErrorBitCount);
+  TEST_ASSERT_EQUAL_UINT8(1u << 0, kErrorRoom);
+  TEST_ASSERT_EQUAL_UINT8(1u << 1, kErrorLight);
+  TEST_ASSERT_EQUAL_UINT8(1u << 2, kErrorRadar);
+  TEST_ASSERT_EQUAL_UINT8(1u << 3, kErrorProbe);
+  TEST_ASSERT_EQUAL_UINT8(1u << 4, kErrorClock);
+}
+
+// --- Notice ------------------------------------------------------------------
+
+void test_notice_wraps_over_the_last_two_lines() {
+  StatusData d = sampleData();
+  d.notice = "AC control: coming in a later version";
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("AC control: coming in", lines.row[6]);
+  TEST_ASSERT_EQUAL_STRING("a later version", lines.row[7]);
+}
+
+void test_notice_replaces_the_footer_and_the_line_above_it() {
+  StatusData d = sampleData();
+  d.notice = "AC control: coming in a later version";
+  const ScreenLines lines = build(d);
+  // The "AC not controlled yet" line and the page footer are gone.
+  for (size_t row = 0; row < kScreenRows; row++) {
+    TEST_ASSERT_NULL(strstr(lines.row[row], "not controlled"));
+    TEST_ASSERT_NULL(strstr(lines.row[row], "page "));
+  }
+  // The lines above are as before.
+  TEST_ASSERT_EQUAL_STRING("AURA        14:32 WIB", lines.row[0]);
+  TEST_ASSERT_EQUAL_STRING("Target: moving 1.2m", lines.row[4]);
+}
+
+void test_notice_covers_the_last_two_lines_of_every_page() {
+  for (uint8_t page = 1; page < kPageCount; page++) {
+    StatusData d = sampleData();
+    d.page = page;
+    d.notice = "Short notice";
+    const ScreenLines lines = build(d);
+    TEST_ASSERT_EQUAL_STRING("Short notice", lines.row[6]);
+    TEST_ASSERT_EQUAL_STRING("", lines.row[7]);
+  }
+}
+
+void test_notice_does_not_touch_line_5() {
+  StatusData d = sampleData();
+  d.page = 2;
+  d.errorMask = kErrorRoom;
+  d.notice = "Short notice";
+  TEST_ASSERT_EQUAL_STRING("In error: room", build(d).row[5]);
+}
+
+void test_notice_longer_than_two_lines_is_cut() {
+  StatusData d = sampleData();
+  d.notice = "one two three four five six seven eight nine ten eleven twelve thirteen";
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("one two three four", lines.row[6]);   // "five" would be column 23
+  TEST_ASSERT_EQUAL_STRING("five six seven eight", lines.row[7]);  // "nine" would be column 25
+}
+
+void test_word_longer_than_the_screen_is_cut_to_21_characters() {
+  StatusData d = sampleData();
+  d.notice = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  TEST_ASSERT_EQUAL_STRING("ABCDEFGHIJKLMNOPQRSTU", build(d).row[6]);
+}
+
+// --- Page number and sameScreen ----------------------------------------------
+
+void test_page_number_out_of_range_gives_page_1() {
+  const ScreenLines first = build(sampleData());
+  const uint8_t outOfRange[] = {3, 4, 100, 255};
+  for (const uint8_t page : outOfRange) {
+    StatusData d = sampleData();
+    d.page = page;
+    const ScreenLines lines = build(d);
+    TEST_ASSERT_TRUE(sameScreen(first, lines));
+    TEST_ASSERT_EQUAL_STRING("page 1/3", lines.row[7]);
+  }
+}
+
+void test_same_values_give_the_same_screen() {
+  TEST_ASSERT_TRUE(sameScreen(build(sampleData()), build(sampleData())));
+}
+
+void test_same_screen_detects_a_one_minute_change() {
+  StatusData a = sampleData();
+  StatusData b = sampleData();
+  b.wibMinute = a.wibMinute + 1;
+  TEST_ASSERT_FALSE(sameScreen(build(a), build(b)));
+}
+
+void test_same_screen_detects_a_change_on_another_page() {
+  StatusData a = sampleData();
+  StatusData b = sampleData();
+  a.page = 1;
+  b.page = 1;
+  b.luxTenths = a.luxTenths + 10;  // 123 lx becomes 124 lx
+  TEST_ASSERT_FALSE(sameScreen(build(a), build(b)));
+}
+
+void test_pages_are_different_screens() {
+  StatusData a = sampleData();
+  StatusData b = sampleData();
+  b.page = 1;
+  TEST_ASSERT_FALSE(sameScreen(build(a), build(b)));
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_screen_is_21_columns_by_8_rows_with_3_pages);
+  RUN_TEST(test_every_line_of_every_page_fits_21_characters);
+  RUN_TEST(test_every_line_of_every_page_fits_21_characters_with_maximum_values);
+  RUN_TEST(test_every_line_fits_21_characters_with_a_long_notice);
+  RUN_TEST(test_every_line_fits_21_characters_with_nothing_known);
+  RUN_TEST(test_longest_home_target_line_uses_exactly_21_characters);
+  RUN_TEST(test_sensors_page_moving_and_still_lines_fit_with_maximum_values);
+  RUN_TEST(test_home_line_0_is_exactly_the_name_and_the_wib_time);
+  RUN_TEST(test_home_line_0_shows_dashes_when_the_time_is_not_known);
+  RUN_TEST(test_home_shows_temperature_humidity_and_radar);
+  RUN_TEST(test_home_shows_dashes_when_the_room_sensor_has_no_value);
+  RUN_TEST(test_home_shows_that_the_radar_has_no_recent_report);
+  RUN_TEST(test_home_shows_none_when_the_radar_sees_no_target);
+  RUN_TEST(test_home_says_the_ac_is_not_controlled_yet);
+  RUN_TEST(test_home_footer_is_page_1_of_3);
+  RUN_TEST(test_home_lines_that_are_not_used_are_empty);
+  RUN_TEST(test_sensors_page_lines);
+  RUN_TEST(test_sensors_page_shows_the_radar_out_pin_as_low_and_unknown);
+  RUN_TEST(test_sensors_page_says_so_when_the_radar_has_no_data);
+  RUN_TEST(test_sensors_page_shows_dashes_for_missing_light_and_probe);
+  RUN_TEST(test_sensors_page_shows_a_question_mark_without_a_room_sensor_name);
+  RUN_TEST(test_system_page_lines);
+  RUN_TEST(test_system_page_with_all_five_errors_fits_on_two_lines);
+  RUN_TEST(test_system_page_with_one_error_names_it);
+  RUN_TEST(test_system_page_with_two_errors_lists_them_in_bit_order);
+  RUN_TEST(test_system_page_shows_question_marks_for_missing_texts);
+  RUN_TEST(test_sensor_error_names);
+  RUN_TEST(test_error_bits_match_the_error_names);
+  RUN_TEST(test_notice_wraps_over_the_last_two_lines);
+  RUN_TEST(test_notice_replaces_the_footer_and_the_line_above_it);
+  RUN_TEST(test_notice_covers_the_last_two_lines_of_every_page);
+  RUN_TEST(test_notice_does_not_touch_line_5);
+  RUN_TEST(test_notice_longer_than_two_lines_is_cut);
+  RUN_TEST(test_word_longer_than_the_screen_is_cut_to_21_characters);
+  RUN_TEST(test_page_number_out_of_range_gives_page_1);
+  RUN_TEST(test_same_values_give_the_same_screen);
+  RUN_TEST(test_same_screen_detects_a_one_minute_change);
+  RUN_TEST(test_same_screen_detects_a_change_on_another_page);
+  RUN_TEST(test_pages_are_different_screens);
+  return UNITY_END();
+}

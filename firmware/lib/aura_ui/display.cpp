@@ -1,3 +1,6 @@
+// Device-only file: skipped by the native unit-test build (pio test -e native).
+#ifdef ARDUINO
+
 #include "display.h"
 
 #include <Adafruit_SSD1306.h>
@@ -76,3 +79,5 @@ bool Display::draw(const StatusData &data) {
   haveLast_ = true;
   return true;
 }
+
+#endif  // ARDUINO

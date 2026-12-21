@@ -1,3 +1,6 @@
+// Device-only file: skipped by the native unit-test build (pio test -e native).
+#ifdef ARDUINO
+
 #include "dht22_sensor.h"
 
 namespace {
@@ -47,3 +50,5 @@ TempHumidityReading Dht22Sensor::read() {
 const char *Dht22Sensor::name() const { return "DHT22"; }
 
 uint32_t Dht22Sensor::minReadIntervalMs() const { return kMinReadIntervalMs; }
+
+#endif  // ARDUINO
