@@ -1,0 +1,64 @@
+// Formats values for the screen and the serial log as fixed-width text. Plain C++
+// with no Arduino or library headers, so it can be unit-tested on a computer.
+//
+// Everything is integer math: the caller gives temperatures in tenths of a
+// degree, and so on. The output is exact (no float rounding in printf) and is
+// the same on every platform.
+//
+// Every function writes into out (size bytes, with the terminating zero) and
+// always writes a terminated string, cut short if the buffer is too small.
+// kStatusTextSize is enough for all of them. Values that are valid and invalid
+// have the same width, so a screen line does not jump when a sensor fails; short
+// values are padded with spaces on the left.
+
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+constexpr size_t kStatusTextSize = 16;
+
+constexpr size_t kTemperatureTextWidth = 5;  // "27.4C", "--.-C"
+constexpr size_t kHumidityTextWidth = 4;     // " 65%", "100%", " --%"
+constexpr size_t kLuxTextWidth = 8;          // "65535 lx", "   -- lx"
+constexpr size_t kProbeTextWidth = 5;        // "12.3C", "   --"
+constexpr size_t kTimeTextWidth = 5;         // "14:32", "--:--"
+
+// What is shown for a temperature in tenths of a degree: -9.9 to 99.9 C. Outside
+// this a sensor value is not believable in a bedroom, and is shown as missing.
+// (The room sensor tracker already rejects anything outside -10 to 60 C.)
+constexpr int32_t kMinShownTenthsC = -99;
+constexpr int32_t kMaxShownTenthsC = 999;
+
+// "27.4C" for 274; "--.-C" when not valid or out of range.
+void formatTemperature(char *out, size_t size, bool valid, int32_t tenthsC);
+
+// "65%" for 65 (padded to " 65%"); "--%" when not valid or not in 0 to 100.
+void formatHumidity(char *out, size_t size, bool valid, int32_t percent);
+
+// Light in lux from tenths of a lux: "3.4 lx" below 10 lux (one decimal, because
+// the screen switches at 5 and 15 lux), else the whole number, "123 lx", at most
+// 99999. "-- lx" when not valid or negative.
+void formatLux(char *out, size_t size, bool valid, int32_t tenthsLux);
+
+// The DS18B20 probe at the AC outlet: like the temperature, "12.3C", but "--"
+// when there is no value (the probe is optional).
+void formatProbe(char *out, size_t size, bool valid, int32_t tenthsC);
+
+// The radar's raw target state, not a presence decision. targetState is the
+// radar's own code: 0 none, 1 moving, 2 still, 3 moving and still.
+//   none:   "none"
+//   moving: "moving 1.2m" (the moving target's distance)
+//   still:  "still 0.8m" (the still target's distance)
+//   both:   "both 1.0m" (the detection distance)
+// "radar ?" when stale is true (no recent report) or the state code is unknown.
+// Distances are given in cm and shown in metres with one decimal, rounded.
+// Not padded: the text is at most 13 characters.
+void formatRadar(char *out, size_t size, bool stale, uint8_t targetState,
+                 uint16_t movingCm, uint16_t stillCm, uint16_t detectionCm);
+
+// "14:32" for hour 14, minute 32; "--:--" when not valid or out of range.
+void formatTime(char *out, size_t size, bool valid, uint8_t hour, uint8_t minute);
+
+// Days, hours, and minutes: "3d 04:12". Not padded.
+void formatUptime(char *out, size_t size, uint32_t seconds);
