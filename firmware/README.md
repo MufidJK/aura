@@ -422,8 +422,8 @@ Part D of the wiring guide (all blocks running together for 30 minutes) is done 
 **What it does not do yet:**
 
 - **No AC control.** It sends no IR and decides nothing about the AC. IRremoteESP8266 is not even part of this environment, and GPIO5 (the IR transmitter) is set LOW at the very first line of `setup()` and never written again.
-- **No presence decision.** The screen shows the radar's raw target state (`none`, `moving`, `still`, `both`), not "occupied" or "empty". The presence logic is the next change, reviewed by Raden.
-- **No WiFi, Bluetooth, MQTT, OTA, or NTP**, and nothing is written to flash. Settings (quiet mode) are kept in RAM and are lost at reset.
+- **Nothing acts on the room state.** The application decides it (see [Presence](#presence)), but there is no automation, no AC controller, and no safety gate yet. They come in the next change.
+- **No WiFi, Bluetooth, MQTT, OTA, or NTP**, and nothing is written to flash. Settings (quiet mode, the presence timeout) are kept in RAM and are lost at reset.
 
 ### Build and upload
 
@@ -462,7 +462,7 @@ The OLED has three pages. Button 2 (or the `page` command) goes to the next one,
 
 | Page | Shows |
 |---|---|
-| 1, home | Time (WIB), room temperature and humidity, the radar's target state and distance, and `AC not controlled yet` |
+| 1, home | Time (WIB), room temperature and humidity, the radar's target state and distance, the room state (`Room  occupied`), and `AC not controlled yet` |
 | 2, sensors | Light (lux), probe temperature, the radar's distances and energies and its OUT pin, and the room sensor name (DHT22 or SHT31) |
 | 3, system | Firmware version, uptime, free heap, reset reason, and the sensors that are in error |
 
@@ -470,7 +470,7 @@ A value that is not available shows as `--`, and a radar without recent reports 
 
 ### Serial log and commands
 
-One status line appears every 10 seconds: uptime, temperature, humidity, lux, radar state, probe, time, screen on or off, free heap and its minimum since boot, and the longest pass of the main loop since the last line. A warning line appears when one pass of the main loop takes more than 150 ms, with the steps that took the time.
+One status line appears every 10 seconds: uptime, temperature, humidity, lux, radar state, room state (`room ...`), probe, time, screen on or off, free heap and its minimum since boot, and the longest pass of the main loop since the last line. A warning line appears when one pass of the main loop takes more than 150 ms, with the steps that took the time.
 
 Type a command and press **Enter**:
 
@@ -481,8 +481,50 @@ Type a command and press **Enter**:
 | `time YYYY-MM-DD HH:MM:SS` | Sets the clock, in WIB. |
 | `quiet on`, `quiet off` | Mutes the short and error beeps (the long-press beep still sounds). Lost at reset. |
 | `page` | Next screen page. |
+| `presence timeout` | Shows the empty-room timeout. |
+| `presence timeout <minutes>` | Sets the empty-room timeout, from 1 to 120 whole minutes. Kept in RAM only: **lost at reset**, back to 15 minutes. For tests. |
 
 The program watches itself: if the main loop ever stops for more than 5 seconds (the core's loop watchdog), the device restarts, and the reset reason then says `task watchdog`.
+
+### Presence
+
+The application turns the radar data into the **room state**: `unknown`, `occupied`, `leaving`, or `empty`. The rules are written at the top of [lib/aura_presence/presence.h](lib/aura_presence/presence.h) and in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md), section 6. They are **Proposed, for Raden's review** (SR-06), and this change is not merged before he approves it.
+
+In short:
+
+- A target counts if the radar's UART data says so **or** the radar's OUT pin is HIGH. Any doubt goes towards `occupied`.
+- After boot the state is `unknown`. It becomes `occupied` when a target is seen, or `empty` after the full timeout without one.
+- `occupied` becomes `leaving` as soon as no target is seen. `leaving` only means "the empty-room timer is running": it does nothing to the AC.
+- `leaving` becomes `empty` when no target was seen for the full timeout **since the last time one was seen**. A target that comes back in time brings `occupied` again, so a very still sleeper that the radar loses for a few minutes is not "empty".
+- `empty` becomes `occupied` at once when a target is seen.
+- The timeout is **15 minutes** (PRD FR-08, SR-06). It runs in the firmware. The radar's own "no one" duration is not changed by the firmware.
+- If the radar UART stops sending, only the OUT pin is used, and the screen and the log add `OUT`.
+
+What you see:
+
+| Where | Text |
+|---|---|
+| Screen, page 1, line 5 | `Room  occupied`, `Room  leaving 14m` (minutes left, rounded up), `Room  empty`, `Room  unknown`. `OUT` is added when only the OUT pin is used, for example `Room  leaving 14m OUT`. |
+| Status line (every 10 s) | `room occupied` after the `target` field |
+| Every change, in the log | `presence: occupied -> leaving (source: radar UART) \| 2026-12-22 14:32:05 WIB \| up 1234 s`. The source can be `OUT pin only, radar UART stale`. The WIB time is left out if the clock is not set. |
+| `status` | A `presence:` part: the state, the time left until empty, the timeout, the source, the time since the last target, whether a target was ever seen, and the number of changes since boot |
+
+The room state is **not used for anything yet**: the AC is not controlled, and the home page still says `AC not controlled yet`.
+
+#### Tuesday presence test
+
+This is acceptance test 4 of the PRD (section 10) with a short timeout. Run `aura` ([Build and upload](#build-and-upload)), put the radar where it will be used, and type `presence timeout 2`, then press **Enter**: the room now counts as empty after **2 minutes** instead of 15.
+
+1. **Walk in.** The state becomes `occupied`. (It starts as `unknown` after a reset.)
+2. **Sit still at the desk for 2 minutes.** It stays `occupied`.
+3. **Lie still on the bed for 2 minutes.** It stays `occupied`.
+4. **Leave the room.** The state becomes `leaving`, and the screen counts down from `2m`. After 2 minutes it becomes `empty`.
+5. **Come back.** It becomes `occupied` at once.
+6. **At the end,** type `presence timeout 15` or press the reset button, so that the default is back.
+
+**Write down every `leaving` that appears while someone was in the room**: the time (the log line has it) and what the person was doing. This is what Raden needs to judge whether 15 minutes is the right default. Also write down any `occupied` that appears with nobody in the room (fan, AC swing, curtain, or a loose OUT wire).
+
+The radar's own "no one" duration is not changed by the firmware (see block 5): note it with the other results.
 
 ## Part D: all blocks together
 
@@ -555,6 +597,7 @@ firmware/
     aura_input/                      button debounce and long press
     aura_light/                      BH1750 light sensor
     aura_outlet_probe/               DS18B20 probe at the AC outlet
+    aura_presence/                   presence logic: occupied, leaving, empty, and the timeout
     aura_radar/                      radar parser, commands, and UART link
     aura_temperature/                temperature and humidity sensor library
     aura_ui/                         screen on/off rules, screen text, and the OLED display

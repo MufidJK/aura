@@ -10,6 +10,11 @@ constexpr uint8_t kRadarNone = 0;
 constexpr uint8_t kRadarMoving = 1;
 constexpr uint8_t kRadarStill = 2;
 constexpr uint8_t kRadarBoth = 3;
+// The numbers of PresenceState in lib/aura_presence/presence.h (a test pins them).
+constexpr uint8_t kPresenceUnknown = 0;
+constexpr uint8_t kPresenceOccupied = 1;
+constexpr uint8_t kPresenceLeaving = 2;
+constexpr uint8_t kPresenceEmpty = 3;
 
 // Copies text into out, with spaces on the left up to width. Always terminated.
 void putRightAligned(char *out, size_t size, const char *text, size_t width) {
@@ -127,6 +132,33 @@ void formatRadar(char *out, size_t size, bool stale, uint8_t targetState,
     // Centimetres to tenths of a metre, rounded half up.
     const unsigned tenthsM = (static_cast<unsigned>(distanceCm) + 5) / 10;
     snprintf(text, sizeof(text), "%s %u.%um", name, tenthsM / 10, tenthsM % 10);
+  }
+  putText(out, size, text);
+}
+
+void formatPresence(char *out, size_t size, uint8_t state, uint32_t secondsLeft, bool degraded) {
+  const char *suffix = degraded ? " OUT" : "";
+  char text[32];
+  switch (state) {
+    case kPresenceUnknown:
+      snprintf(text, sizeof(text), "unknown%s", suffix);
+      break;
+    case kPresenceOccupied:
+      snprintf(text, sizeof(text), "occupied%s", suffix);
+      break;
+    case kPresenceLeaving: {
+      // Rounded up, without the "+ 59" that would overflow near UINT32_MAX.
+      uint32_t minutes = secondsLeft / 60 + (secondsLeft % 60 != 0 ? 1 : 0);
+      if (minutes < 1) minutes = 1;
+      snprintf(text, sizeof(text), "leaving %lum%s", static_cast<unsigned long>(minutes), suffix);
+      break;
+    }
+    case kPresenceEmpty:
+      snprintf(text, sizeof(text), "empty%s", suffix);
+      break;
+    default:
+      snprintf(text, sizeof(text), "?%s", suffix);
+      break;
   }
   putText(out, size, text);
 }

@@ -44,6 +44,9 @@ StatusData sampleData() {
   d.radarDetectionCm = 100;
   d.radarOutKnown = true;
   d.radarOutHigh = true;
+  d.presenceState = 1;  // occupied
+  d.presenceSecondsLeft = 0;
+  d.presenceDegraded = false;
   d.firmwareVersion = "0.1.0";
   d.uptimeSeconds = 274320;  // 3d 04:12
   d.freeHeapBytes = 200000;
@@ -69,6 +72,9 @@ StatusData maxData() {
   d.radarStillCm = 65535;
   d.radarStillEnergy = 255;
   d.radarDetectionCm = 65535;
+  d.presenceState = 2;  // leaving, the longest presence text
+  d.presenceSecondsLeft = UINT32_MAX;
+  d.presenceDegraded = true;
   d.firmwareVersion = "A-FIRMWARE-VERSION-THAT-IS-MUCH-TOO-LONG";
   d.uptimeSeconds = UINT32_MAX;
   d.freeHeapBytes = UINT32_MAX;
@@ -204,9 +210,76 @@ void test_home_footer_is_page_1_of_3() {
 }
 
 void test_home_lines_that_are_not_used_are_empty() {
+  // Line 5 used to be empty here: it now shows the room state (see below).
   const ScreenLines lines = build(sampleData());
   TEST_ASSERT_EQUAL_STRING("", lines.row[1]);
-  TEST_ASSERT_EQUAL_STRING("", lines.row[5]);
+}
+
+void test_home_line_5_shows_the_room_state() {
+  const ScreenLines lines = build(sampleData());
+  TEST_ASSERT_EQUAL_STRING("Room  occupied", lines.row[5]);
+}
+
+void test_home_line_5_for_each_presence_state() {
+  StatusData d = sampleData();
+  d.presenceState = 0;
+  TEST_ASSERT_EQUAL_STRING("Room  unknown", build(d).row[5]);
+  d.presenceState = 1;
+  TEST_ASSERT_EQUAL_STRING("Room  occupied", build(d).row[5]);
+  d.presenceState = 2;
+  d.presenceSecondsLeft = 840;
+  TEST_ASSERT_EQUAL_STRING("Room  leaving 14m", build(d).row[5]);
+  d.presenceState = 3;
+  TEST_ASSERT_EQUAL_STRING("Room  empty", build(d).row[5]);
+}
+
+void test_home_line_5_for_an_invalid_presence_state_is_a_question_mark() {
+  StatusData d = sampleData();
+  d.presenceState = 9;
+  TEST_ASSERT_EQUAL_STRING("Room  ?", build(d).row[5]);
+}
+
+void test_home_line_5_shows_out_when_the_radar_uart_is_lost() {
+  StatusData d = sampleData();
+  d.presenceState = 2;
+  d.presenceSecondsLeft = 840;
+  d.presenceDegraded = true;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("Room  leaving 14m OUT", lines.row[5]);
+  TEST_ASSERT_EQUAL_UINT32(21, strlen(lines.row[5]));  // the whole width, still fits
+}
+
+void test_home_line_5_longest_text_is_cut_to_21_characters() {
+  // "leaving 120m OUT" is one character too long for the line after "Room  ".
+  StatusData d = sampleData();
+  d.presenceState = 2;
+  d.presenceSecondsLeft = 7200;
+  d.presenceDegraded = true;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("Room  leaving 120m OU", lines.row[5]);
+  TEST_ASSERT_EQUAL_UINT32(21, strlen(lines.row[5]));
+}
+
+void test_home_keeps_the_target_line_and_the_ac_line_with_the_room_state() {
+  StatusData d = sampleData();
+  d.presenceState = 2;
+  d.presenceSecondsLeft = 840;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("Target: moving 1.2m", lines.row[4]);
+  TEST_ASSERT_EQUAL_STRING("AC not controlled yet", lines.row[6]);
+}
+
+void test_the_room_state_is_not_shown_on_the_other_pages() {
+  for (uint8_t page = 1; page < kPageCount; page++) {
+    StatusData a = sampleData();
+    StatusData b = sampleData();
+    a.page = page;
+    b.page = page;
+    b.presenceState = 3;
+    b.presenceSecondsLeft = 840;
+    b.presenceDegraded = true;
+    TEST_ASSERT_TRUE(sameScreen(build(a), build(b)));
+  }
 }
 
 // --- Page 2: sensors ---------------------------------------------------------
@@ -374,6 +447,12 @@ void test_notice_does_not_touch_line_5() {
   TEST_ASSERT_EQUAL_STRING("In error: room", build(d).row[5]);
 }
 
+void test_notice_does_not_touch_the_room_state_on_the_home_page() {
+  StatusData d = sampleData();
+  d.notice = "Short notice";
+  TEST_ASSERT_EQUAL_STRING("Room  occupied", build(d).row[5]);
+}
+
 void test_notice_longer_than_two_lines_is_cut() {
   StatusData d = sampleData();
   d.notice = "one two three four five six seven eight nine ten eleven twelve thirteen";
@@ -422,6 +501,14 @@ void test_same_screen_detects_a_change_on_another_page() {
   TEST_ASSERT_FALSE(sameScreen(build(a), build(b)));
 }
 
+void test_same_screen_detects_a_change_of_the_room_state() {
+  StatusData a = sampleData();
+  StatusData b = sampleData();
+  b.presenceState = 2;
+  b.presenceSecondsLeft = 840;
+  TEST_ASSERT_FALSE(sameScreen(build(a), build(b)));
+}
+
 void test_pages_are_different_screens() {
   StatusData a = sampleData();
   StatusData b = sampleData();
@@ -447,6 +534,13 @@ int main() {
   RUN_TEST(test_home_says_the_ac_is_not_controlled_yet);
   RUN_TEST(test_home_footer_is_page_1_of_3);
   RUN_TEST(test_home_lines_that_are_not_used_are_empty);
+  RUN_TEST(test_home_line_5_shows_the_room_state);
+  RUN_TEST(test_home_line_5_for_each_presence_state);
+  RUN_TEST(test_home_line_5_for_an_invalid_presence_state_is_a_question_mark);
+  RUN_TEST(test_home_line_5_shows_out_when_the_radar_uart_is_lost);
+  RUN_TEST(test_home_line_5_longest_text_is_cut_to_21_characters);
+  RUN_TEST(test_home_keeps_the_target_line_and_the_ac_line_with_the_room_state);
+  RUN_TEST(test_the_room_state_is_not_shown_on_the_other_pages);
   RUN_TEST(test_sensors_page_lines);
   RUN_TEST(test_sensors_page_shows_the_radar_out_pin_as_low_and_unknown);
   RUN_TEST(test_sensors_page_says_so_when_the_radar_has_no_data);
@@ -463,12 +557,14 @@ int main() {
   RUN_TEST(test_notice_replaces_the_footer_and_the_line_above_it);
   RUN_TEST(test_notice_covers_the_last_two_lines_of_every_page);
   RUN_TEST(test_notice_does_not_touch_line_5);
+  RUN_TEST(test_notice_does_not_touch_the_room_state_on_the_home_page);
   RUN_TEST(test_notice_longer_than_two_lines_is_cut);
   RUN_TEST(test_word_longer_than_the_screen_is_cut_to_21_characters);
   RUN_TEST(test_page_number_out_of_range_gives_page_1);
   RUN_TEST(test_same_values_give_the_same_screen);
   RUN_TEST(test_same_screen_detects_a_one_minute_change);
   RUN_TEST(test_same_screen_detects_a_change_on_another_page);
+  RUN_TEST(test_same_screen_detects_a_change_of_the_room_state);
   RUN_TEST(test_pages_are_different_screens);
   return UNITY_END();
 }

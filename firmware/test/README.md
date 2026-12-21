@@ -15,6 +15,7 @@ Only code that is pure C++ (no Arduino, no pins, no `millis()` call inside it). 
 | `test_ld2410_parser` | `lib/aura_radar/ld2410_*` | Radar frames, ACKs and commands, bad frames and how they are counted |
 | `test_line_reader` | `src/app/line_reader` | Serial input lines, overflow, line endings |
 | `test_power_guard` | `src/hwtest/block6_ir/power_guard` | The 3-minute rule and `force` |
+| `test_presence` | `lib/aura_presence/presence` | The room state (`unknown`, `occupied`, `leaving`, `empty`): the empty-room timeout to the millisecond, a short radar dropout, the two sources (UART and OUT pin), a changed timeout, the `millis()` wrap |
 | `test_screen_pages` | `lib/aura_ui/screen_pages` | Text of each screen page, line cutting |
 | `test_screen_power` | `lib/aura_ui/screen_power` | When the screen goes on and off |
 | `test_status_text` | `lib/aura_ui/status_text` | Fixed-width text of temperature, humidity, light, and other values for the screen and serial log |

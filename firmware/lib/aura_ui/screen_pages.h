@@ -4,7 +4,8 @@
 // drawing itself is in display.h.
 //
 // Page 1, home:    time (WIB), room temperature and humidity, the radar's raw
-//                  target state, and "AC not controlled yet".
+//                  target state, the room state ("Room  occupied"), and
+//                  "AC not controlled yet".
 // Page 2, sensors: light, probe temperature, radar distances and energies, and
 //                  the name of the room sensor.
 // Page 3, system:  firmware version, uptime, free heap, reset reason, and the
@@ -64,6 +65,13 @@ struct StatusData {
   uint16_t radarDetectionCm;
   bool radarOutKnown;
   bool radarOutHigh;
+
+  // The room state (lib/aura_presence), as plain values: the numeric
+  // PresenceState, the seconds left until it counts as empty (used in "leaving"
+  // only), and whether only the radar's OUT pin is in use. See formatPresence().
+  uint8_t presenceState;
+  uint32_t presenceSecondsLeft;
+  bool presenceDegraded;
 
   const char *firmwareVersion;
   uint32_t uptimeSeconds;

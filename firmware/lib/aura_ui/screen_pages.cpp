@@ -58,16 +58,22 @@ void buildHome(const StatusData &data, ScreenLines &lines) {
   char temperature[kStatusTextSize];
   char humidity[kStatusTextSize];
   char radar[kStatusTextSize];
+  char presence[kStatusTextSize];
   formatTime(time, sizeof(time), data.timeValid, data.wibHour, data.wibMinute);
   formatTemperature(temperature, sizeof(temperature), data.roomValid, data.temperatureTenthsC);
   formatHumidity(humidity, sizeof(humidity), data.roomValid, data.humidityPct);
   formatRadar(radar, sizeof(radar), data.radarStale, data.radarTargetState,
               data.radarMovingCm, data.radarStillCm, data.radarDetectionCm);
+  formatPresence(presence, sizeof(presence), data.presenceState, data.presenceSecondsLeft,
+                 data.presenceDegraded);
 
   setRow(lines, 0, "AURA        %s WIB", time);
   setRow(lines, 2, "Temp  %s", temperature);
   setRow(lines, 3, "Humid %s", humidity);
   setRow(lines, 4, "Target: %s", radar);
+  // "Room  " is 6 characters, so the text has 15: the longest one, "leaving 120m OUT",
+  // is already cut to 15 by formatPresence().
+  setRow(lines, 5, "Room  %s", presence);
   // 21 characters: the whole width.
   setRow(lines, 6, "AC not controlled yet");
 }

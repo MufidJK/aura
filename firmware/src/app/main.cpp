@@ -8,18 +8,21 @@
 // - It sends no IR and decides nothing about the AC. IRremoteESP8266 is not even
 //   linked. GPIO5 (the IR transmitter) is set LOW as the very first thing in
 //   setup() and never written again (SR-07). GPIO6 is not used.
-// - It makes no presence decision (Occupied / Leaving / Empty). The screen shows
-//   the radar's raw target state only. Presence logic is the next change, and
-//   Raden reviews it.
+// - It decides the room state (Unknown / Occupied / Leaving / Empty, with the
+//   empty-room timeout of SR-06) and shows it on the screen and in the serial
+//   log, but nothing acts on it: no automation, no AC controller, no safety gate.
+//   The rules are in lib/aura_presence/presence.h (Proposed, for Raden's review).
 // - It uses no WiFi, Bluetooth, MQTT, OTA, or NTP, and writes nothing to flash.
-//   Settings (quiet mode, the clock aside) live in RAM and are lost at reset.
+//   Settings (quiet mode, the presence timeout, the clock aside) live in RAM and
+//   are lost at reset.
 //
 // Run from the firmware/ folder:
 //   pio run -e aura -t upload
 //   pio device monitor
 //
 // Commands typed in the serial monitor, then Enter: help, status,
-// time YYYY-MM-DD HH:MM:SS (WIB), quiet on, quiet off, page.
+// time YYYY-MM-DD HH:MM:SS (WIB), quiet on, quiet off, page,
+// presence timeout [minutes].
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -40,6 +43,7 @@
 #include "light_sensor.h"
 #include "line_reader.h"
 #include "outlet_probe.h"
+#include "presence.h"
 #include "radar_link.h"
 #include "screen_pages.h"
 #include "screen_power.h"
@@ -89,6 +93,7 @@ Button button2(kLongPressMs);  // long press: WiFi setup, later
 BeepPlayer beeper;
 Buzzer buzzer;
 RadarLink radar;
+PresenceTracker presence(kPresenceEmptyTimeoutMs);
 OutletProbe probe;
 LightSensor light;
 Clock rtcClock;
@@ -233,6 +238,49 @@ void printWibAndUtc(uint32_t utcSeconds) {
   Serial.print(" UTC");
 }
 
+// "14 min 05 s", from milliseconds (rounded down to whole seconds).
+void printMinutesSeconds(uint32_t ms) {
+  const uint32_t seconds = ms / 1000;
+  Serial.printf("%lu min %02lu s", static_cast<unsigned long>(seconds / 60),
+                static_cast<unsigned long>(seconds % 60));
+}
+
+// ---------------------------------------------------------------- Presence
+
+// What the radar sends to the presence logic (rule 1 and 2 of presence.h).
+PresenceInput presenceInput() {
+  PresenceInput input;
+  input.uartFresh = !radar.stale();
+  input.uartTarget = radar.hasReport() && radar.report().hasTarget();
+  input.outHigh = digitalRead(kPinRadarOut) == HIGH;
+  return input;
+}
+
+// One line at every change of the room state, with the WIB time if the clock is
+// set (it is read once per second, so it can be up to a second old) and the uptime.
+void printPresenceChange(PresenceState before, PresenceState after) {
+  Serial.printf("presence: %s -> %s (source: %s)", presenceStateText(before),
+                presenceStateText(after),
+                presence.degraded() ? "OUT pin only, radar UART stale" : "radar UART");
+  if (clockReading.valid) {
+    Serial.print(" | ");
+    printCivil(civilFromUnix(wibFromUtc(clockReading.utcSeconds)));
+    Serial.print(" WIB");
+  }
+  Serial.printf(" | up %lu s\n", static_cast<unsigned long>(uptimeSeconds()));
+}
+
+void updatePresence(uint32_t now) {
+  const PresenceState before = presence.state();
+  if (presence.update(presenceInput(), now)) printPresenceChange(before, presence.state());
+}
+
+// Seconds left until the room counts as empty, rounded up.
+uint32_t presenceSecondsLeft(uint32_t now) {
+  const uint32_t ms = presence.msUntilEmpty(now);
+  return ms / 1000 + (ms % 1000 != 0 ? 1 : 0);
+}
+
 // ---------------------------------------------------------------- Status data
 
 StatusData collectStatus() {
@@ -273,6 +321,10 @@ StatusData collectStatus() {
   data.radarOutKnown = true;
   data.radarOutHigh = digitalRead(kPinRadarOut) == HIGH;
 
+  data.presenceState = static_cast<uint8_t>(presence.state());
+  data.presenceSecondsLeft = presenceSecondsLeft(millis());
+  data.presenceDegraded = presence.degraded();
+
   data.firmwareVersion = kFirmwareVersion;
   data.uptimeSeconds = uptimeSeconds();
   data.freeHeapBytes = ESP.getFreeHeap();
@@ -294,6 +346,11 @@ void printHelp() {
   Serial.println("  quiet on                    mute short and error beeps (lost at reset)");
   Serial.println("  quiet off                   all beeps again");
   Serial.println("  page                        next screen page");
+  Serial.printf("  presence timeout            show the empty-room timeout (default %lu minutes)\n",
+                static_cast<unsigned long>(kPresenceEmptyTimeoutMs / 60000UL));
+  Serial.printf("  presence timeout <minutes>  set it, %lu to %lu whole minutes, for tests (lost at reset)\n",
+                static_cast<unsigned long>(kPresenceTimeoutMinMinutes),
+                static_cast<unsigned long>(kPresenceTimeoutMaxMinutes));
 }
 
 // One line every kStatusLineIntervalMs.
@@ -304,6 +361,7 @@ void printStatusLine() {
   char lux[kStatusTextSize];
   char radarText[kStatusTextSize];
   char probeText[kStatusTextSize];
+  char roomText[kStatusTextSize];
   char time[kStatusTextSize];
   formatTemperature(temperature, sizeof(temperature), data.roomValid, data.temperatureTenthsC);
   formatHumidity(humidity, sizeof(humidity), data.roomValid, data.humidityPct);
@@ -311,14 +369,16 @@ void printStatusLine() {
   formatRadar(radarText, sizeof(radarText), data.radarStale, data.radarTargetState,
               data.radarMovingCm, data.radarStillCm, data.radarDetectionCm);
   formatProbe(probeText, sizeof(probeText), data.probeValid, data.probeTenthsC);
+  formatPresence(roomText, sizeof(roomText), data.presenceState, data.presenceSecondsLeft,
+                 data.presenceDegraded);
   formatTime(time, sizeof(time), data.timeValid, data.wibHour, data.wibMinute);
 
   const uint32_t longestUs = health.takeLongestSinceLastTakeUs();
   Serial.printf(
-      "[up %lu s] temp %s | hum %s | lux %s | target %s | probe %s | time %s WIB | screen %s | "
-      "heap %lu, min %lu | longest loop %lu.%lu ms\n",
+      "[up %lu s] temp %s | hum %s | lux %s | target %s | room %s | probe %s | time %s WIB | "
+      "screen %s | heap %lu, min %lu | longest loop %lu.%lu ms\n",
       static_cast<unsigned long>(data.uptimeSeconds), trimmed(temperature), trimmed(humidity),
-      trimmed(lux), radarText, trimmed(probeText), trimmed(time),
+      trimmed(lux), radarText, roomText, trimmed(probeText), trimmed(time),
       screenPower.screenOn() ? "on" : "off", static_cast<unsigned long>(data.freeHeapBytes),
       static_cast<unsigned long>(ESP.getMinFreeHeap()),
       static_cast<unsigned long>(longestUs / 1000),
@@ -407,6 +467,25 @@ void printStatusReport() {
                   report.stillDistanceCm, report.stillEnergy, report.detectionDistanceCm);
   }
 
+  // Rules: lib/aura_presence/presence.h. Nothing acts on this state yet.
+  Serial.printf("presence: %s\n", presenceStateText(presence.state()));
+  if (presence.state() == PresenceState::Unknown || presence.state() == PresenceState::Leaving) {
+    Serial.print("  empty in: ");
+    printMinutesSeconds(presence.msUntilEmpty(now));
+    Serial.println();
+  }
+  Serial.printf("  empty-room timeout: %lu min (default %lu min, RAM only)\n",
+                static_cast<unsigned long>(presence.emptyTimeoutMs() / 60000UL),
+                static_cast<unsigned long>(kPresenceEmptyTimeoutMs / 60000UL));
+  Serial.printf("  source: %s\n", presence.degraded() ? "OUT pin only (radar UART stale)"
+                                                       : "radar UART (and OUT pin)");
+  Serial.print("  since the last target: ");
+  printMinutesSeconds(presence.msSinceTarget(now));
+  Serial.println(presence.everSawTarget() ? "" : " (no target yet: counted from boot)");
+  Serial.printf("  target seen since boot: %s, state changes since boot: %lu\n",
+                presence.everSawTarget() ? "yes" : "no",
+                static_cast<unsigned long>(presence.changeCount()));
+
   const ProbeCounters &probeCounters = probe.counters();
   Serial.printf("probe (DS18B20, optional): %s\n", probeStatusText());
   Serial.printf("  good reads: %lu, no presence pulse: %lu, failures in a row: %lu\n",
@@ -462,6 +541,61 @@ void handleTimeCommand(const char *line) {
   }
 }
 
+// True if text is only digits (at least one) and the value is at most 99999. A
+// bigger number is "not understood" too, and it keeps the arithmetic from overflowing.
+bool parseWholeNumber(const char *text, uint32_t &value) {
+  if (*text == '\0') return false;
+  uint32_t result = 0;
+  for (; *text != '\0'; text++) {
+    if (*text < '0' || *text > '9') return false;
+    result = result * 10 + static_cast<uint32_t>(*text - '0');
+    if (result > 99999) return false;
+  }
+  value = result;
+  return true;
+}
+
+void printPresenceTimeout() {
+  Serial.printf("Empty-room timeout: %lu minutes (default %lu; kept in RAM only, lost at reset).\n",
+                static_cast<unsigned long>(presence.emptyTimeoutMs() / 60000UL),
+                static_cast<unsigned long>(kPresenceEmptyTimeoutMs / 60000UL));
+}
+
+void printPresenceUsage() {
+  Serial.printf("Usage: presence timeout [minutes], a whole number from %lu to %lu.\n",
+                static_cast<unsigned long>(kPresenceTimeoutMinMinutes),
+                static_cast<unsigned long>(kPresenceTimeoutMaxMinutes));
+}
+
+// "presence timeout" shows the empty-room timeout, "presence timeout <minutes>"
+// sets it. Only for tests: RAM only, back to the default at reset.
+void handlePresenceCommand(const char *line) {
+  const char *rest = line + strlen("presence");
+  while (*rest == ' ') rest++;
+  if (strncmp(rest, "timeout", 7) != 0 || (rest[7] != '\0' && rest[7] != ' ')) {
+    printPresenceUsage();
+    return;
+  }
+  const char *argument = rest + 7;
+  while (*argument == ' ') argument++;
+  if (*argument == '\0') {
+    printPresenceTimeout();
+    return;
+  }
+  uint32_t minutes = 0;
+  if (!parseWholeNumber(argument, minutes) || minutes < kPresenceTimeoutMinMinutes ||
+      minutes > kPresenceTimeoutMaxMinutes) {
+    printPresenceUsage();
+    return;
+  }
+  presence.setEmptyTimeoutMs(minutes * 60000UL);
+  Serial.printf("Empty-room timeout set to %lu minute%s. Kept in RAM only: lost at reset.\n",
+                static_cast<unsigned long>(minutes), minutes == 1 ? "" : "s");
+  if (presence.state() == PresenceState::Leaving || presence.state() == PresenceState::Unknown) {
+    Serial.println("It applies to the timer that is already running.");
+  }
+}
+
 void handleCommand(const char *rawLine, bool tooLong) {
   if (tooLong) {
     Serial.println("That line is too long. Type help for the commands.");
@@ -488,6 +622,8 @@ void handleCommand(const char *rawLine, bool tooLong) {
     Serial.printf("Quiet mode %s (kept in RAM only, lost at reset).\n", beeper.quiet() ? "on" : "off");
   } else if (strncmp(line, "time", 4) == 0 && (line[4] == '\0' || line[4] == ' ')) {
     handleTimeCommand(line);
+  } else if (strncmp(line, "presence", 8) == 0 && (line[8] == '\0' || line[8] == ' ')) {
+    handlePresenceCommand(line);
   } else {
     Serial.println("Not understood. Type help for the commands.");
   }
@@ -646,6 +782,8 @@ void printBootInfo() {
   Serial.printf("Reset reason: %s\n", resetReasonText(esp_reset_reason()));
   Serial.println("settings: RAM only in this version");
   Serial.println("This version reads and shows only: it sends no IR and makes no decision about the AC.");
+  Serial.printf("Presence: decides the room state only, nothing acts on it. Empty-room timeout %lu minutes.\n",
+                static_cast<unsigned long>(kPresenceEmptyTimeoutMs / 60000UL));
   if (!buzzerReady) Serial.println("ERROR: the buzzer PWM could not be set up");
 }
 
@@ -721,7 +859,8 @@ void setup() {
                 static_cast<unsigned long>(roomReadIntervalMs));
 
   startRadar();
-  pinMode(kPinRadarOut, INPUT);  // cross-check only; HIGH = present
+  pinMode(kPinRadarOut, INPUT);  // plain input, no pull resistor; HIGH = present
+  presence.begin(millis());      // after the radar has started: the empty-room timer starts here
   probe.begin();
   pinMode(kPinButton1, INPUT_PULLUP);
   pinMode(kPinButton2, INPUT_PULLUP);
@@ -761,6 +900,8 @@ void loop() {
   }
 
   uint32_t now = millis();
+  // Cheap (a few comparisons), so it has no health step of its own.
+  updatePresence(now);
   {
     ScopedStep step(Step::Buttons);
     pollButtons(now);
