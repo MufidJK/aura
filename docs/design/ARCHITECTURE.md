@@ -146,18 +146,18 @@ flowchart TB
 
 | Module | Responsibility |
 |---|---|
-| `config` | Pin map, timeouts, sensor selection. One place to change hardware choices. |
+| `config` | Pin map, timeouts, sensor selection. One place to change hardware choices. Code: `firmware/src/app/app_config.h`. |
 | `sensors/temperature` | Common interface: `read() -> {ok, temperatureC, humidityPct, error}`, plus a tracker that marks the sensor in error (SR-02). Implementations: DHT22 (minimum 2 s between reads), SHT31 (I2C 0x44). Selected at build time with the `AURA_TEMP_SENSOR` flag in `platformio.ini` (Proposed, 20 Dec 2026). Code: `firmware/lib/aura_temperature/`. |
-| `sensors/light` | BH1750 lux reading. Drives "screen off when dark". |
+| `sensors/light` | BH1750 lux reading. Drives "screen off when dark". Code: `firmware/lib/aura_light/`. |
 | `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. Code: `firmware/lib/aura_radar/` (frame parser and read-only commands; presence logic not yet written). |
-| `sensors/outlet_probe` | DS18B20, non-blocking conversion (about 750 ms at 12-bit). Missing or failed probe is not an error for the rest of the system. |
+| `sensors/outlet_probe` | DS18B20, non-blocking conversion (about 750 ms at 12-bit). Missing or failed probe is not an error for the rest of the system. Code: `firmware/lib/aura_outlet_probe/`. |
 | `presence` | Turns raw radar data into `occupied` / `empty` with the empty-room timeout (default 15 minutes). Owns the rule that a short radar dropout does not mean "empty". |
 | `automation` | Empty-room AC off, schedules using RTC time. Produces requests to the AC controller, never IR directly. |
 | `ac_controller` | Holds the desired and the last-known AC state (power, mode, setpoint, fan). Accepts requests from automation, buttons, network, and the IR receiver (original remote seen). |
 | `safety_gate` | The only path to the IR transmitter. Enforces SR-01 to SR-04 (section 7). |
 | `ir/tx` | Sends AC and other IR codes with a 38 kHz carrier (software timing: IRremoteESP8266 switches the pin and waits, no RMT or LEDC). Keeps GPIO5 LOW when idle. |
 | `ir/rx` | Captures codes for learning, recognizes the original remote, ignores its own transmissions. |
-| `ui` | OLED pages (temperature, presence, AC), screen off when dark, buzzer beeps with quiet mode, buttons with debounce (30 to 50 ms) and long-press detection (button 2, 5 to 10 s). |
+| `ui` | OLED pages (temperature, presence, AC), screen off when dark, buzzer beeps with quiet mode, buttons with debounce (30 to 50 ms) and long-press detection (button 2, 5 to 10 s). Code: `firmware/lib/aura_ui/` (screen), `firmware/lib/aura_input/` (buttons), `firmware/lib/aura_buzzer/` (buzzer). |
 | `net` | WiFi provisioning from a phone, MQTT client with TLS and reconnect backoff, local access when the internet is down, notifications. |
 | `storage` | Settings and learned IR codes in non-volatile flash. |
 | `ota` | Password-protected firmware update over WiFi. |
@@ -254,6 +254,7 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | 5 Radar | Radar frame parser + OUT pin | Moving, still, lying down all "present"; empty when everyone leaves; OUT matches UART |
 | 6 IR | IR receive dump, learn, and replay; QC-only "GPIO5 HIGH 2 s" mode | Remote codes printed; replayed code makes the AC react. QC mode never in release builds |
 | 7 Inputs | Buttons, buzzer, DS18B20 | Debounced presses; long press on button 2; buzzer sound; DS18B20 read without blocking, device works with probe unplugged |
+| All blocks | `aura` application skeleton | Part D: 30 minutes without reboot, all sensors read, no blocking warnings |
 
 ## 12. Open decisions
 

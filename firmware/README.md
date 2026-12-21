@@ -413,7 +413,93 @@ The line says `MORE THAN 2 C` when the probe and the DHT22 differ by more than t
 
 A, B, and C are all true. The program does not judge this: there is no `BLOCK 7 RESULT` line. Without a probe, skip C, except check 6.
 
-Part D of the wiring guide (all blocks running together for 30 minutes) needs a program that runs every block at once. It is not part of this test.
+Part D of the wiring guide (all blocks running together for 30 minutes) is done with the application program, not with this test: see [Part D: all blocks together](#part-d-all-blocks-together).
+
+## The application (`aura`)
+
+`aura` is the first version of the real AURA firmware (version `0.1.0-dev`, in `src/app/`). It is a **skeleton**: it reads every sensor together, shows the values on the OLED and in the serial log, and runs the two buttons and the buzzer.
+
+**What it does not do yet:**
+
+- **No AC control.** It sends no IR and decides nothing about the AC. IRremoteESP8266 is not even part of this environment, and GPIO5 (the IR transmitter) is set LOW at the very first line of `setup()` and never written again.
+- **No presence decision.** The screen shows the radar's raw target state (`none`, `moving`, `still`, `both`), not "occupied" or "empty". The presence logic is the next change, reviewed by Raden.
+- **No WiFi, Bluetooth, MQTT, OTA, or NTP**, and nothing is written to flash. Settings (quiet mode) are kept in RAM and are lost at reset.
+
+### Build and upload
+
+Wire the modules of blocks 2 to 7 as in the wiring guide (the pins are in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md), section 4), and check that `AURA_BUZZER_TYPE` in [platformio.ini](platformio.ini) matches your buzzer (see the block 7 section). Then:
+
+```text
+pio run -e aura -t upload
+pio device monitor
+```
+
+Unplug the DC adapter before you plug in USB. Every module is optional for the program to run: a missing OLED, BH1750, RTC, or probe is reported and the rest keeps working.
+
+### Set the clock on first use
+
+The application **never sets the clock from the build time**: a wrong time that looks right is worse than no time. If the RTC has lost power (a new battery, or the first run), the screen shows `--:--` and the serial log says `clock not set: type time YYYY-MM-DD HH:MM:SS (WIB)`. Type, in the serial monitor, in WIB:
+
+```text
+time 2026-12-22 14:30:00
+```
+
+The monitor answers `Time set:` with the time in WIB and UTC. The clock keeps UTC and the screen shows WIB. The format and the years (2024 to 2099) are checked; a day that does not exist, such as 30 February, is refused.
+
+### Buttons
+
+| Button | Press | Does |
+|---|---|---|
+| 1 (GPIO10) | Any press | Short beep, wakes the screen, and shows `AC control: coming in a later version` for 3 seconds. Nothing else: it does not touch the AC. |
+| 2 (GPIO11) | Short press | Next screen page, and wakes the screen. |
+| 2 (GPIO11) | Hold 5 seconds | Two beeps, and shows `WiFi setup: coming in a later version` for 3 seconds. |
+
+A button that is already pressed at power-up is reported (`was pressed at start`) and ignored until it has been let go.
+
+### Screen
+
+The OLED has three pages. Button 2 (or the `page` command) goes to the next one, and the screen goes back to page 1 after 30 seconds without a button press.
+
+| Page | Shows |
+|---|---|
+| 1, home | Time (WIB), room temperature and humidity, the radar's target state and distance, and `AC not controlled yet` |
+| 2, sensors | Light (lux), probe temperature, the radar's distances and energies and its OUT pin, and the room sensor name (DHT22 or SHT31) |
+| 3, system | Firmware version, uptime, free heap, reset reason, and the sensors that are in error |
+
+A value that is not available shows as `--`, and a radar without recent reports shows `radar ?`. The screen switches **off** when the room is dark (less than 5 lux for 10 seconds; it comes back above 15 lux), and any button press wakes it for 30 seconds. If the light sensor is in error, the screen stays on.
+
+### Serial log and commands
+
+One status line appears every 10 seconds: uptime, temperature, humidity, lux, radar state, probe, time, screen on or off, free heap and its minimum since boot, and the longest pass of the main loop since the last line. A warning line appears when one pass of the main loop takes more than 150 ms, with the steps that took the time.
+
+Type a command and press **Enter**:
+
+| Command | Does |
+|---|---|
+| `help` | Lists the commands. |
+| `status` | Everything: versions, uptime, reset reason, heap, loop times, the I2C devices found at boot, and the counters and errors of every sensor. |
+| `time YYYY-MM-DD HH:MM:SS` | Sets the clock, in WIB. |
+| `quiet on`, `quiet off` | Mutes the short and error beeps (the long-press beep still sounds). Lost at reset. |
+| `page` | Next screen page. |
+
+The program watches itself: if the main loop ever stops for more than 5 seconds (the core's loop watchdog), the device restarts, and the reset reason then says `task watchdog`.
+
+## Part D: all blocks together
+
+Part D of the wiring guide: every block runs at once for 30 minutes. It uses the `aura` application, and passes when all of this is true:
+
+1. All modules of blocks 2 to 7 are wired, and `aura` is uploaded (with `AURA_BUZZER_TYPE` set for your buzzer).
+2. The device runs for **30 minutes** and the uptime keeps counting, with no reboot. After 30 minutes `status` still says `reset reason: power-on`.
+3. The boot report found **all three I2C devices**: `OLED 0x3C`, `BH1750 0x23`, and `RTC 0x68` are `found`.
+4. **No sensor is in error**: `status` says `sensors in error: none`. (A probe that is not fitted is not an error.)
+5. The **minimum free heap does not keep falling**: compare the `min` figure of the status lines after 5 minutes and after 30 minutes. It may drop a little during the first minutes, and then stays flat.
+6. **No `WARNING: slow loop` lines**, except while a person is typing or reading in the serial monitor.
+
+Notes:
+
+- At boot the radar query (`radar: asking for its firmware version`) is **expected to be slow**: it waits for the radar's answers, and for up to about 4 seconds if the radar does not answer. The loop watchdog starts only after it.
+- Redrawing the OLED sends 1024 bytes at 100 kHz and blocks the loop for roughly 100 ms (an estimate; it has not been measured yet). The limit for the warning is 150 ms, just above that estimate. Write down the longest pass that `status` shows after the 30 minutes and tell Mufid: it decides the final limit. If `WARNING: slow loop ... display redraw` appears, the redraw is slower than estimated; that is a value to report, not a fault of the hardware.
+- Press button 1 and button 2 now and then, cover the light sensor for 15 seconds (the screen goes off), and uncover it. Everything must keep working.
 
 ## Swapping DHT22 for SHT31
 
@@ -426,7 +512,7 @@ The other parts of the firmware do not change (see [lib/aura_temperature](lib/au
 
 ## Libraries
 
-Used by `test-block3`, `test-block4`, `test-block6`, and `test-block7`. Versions are pinned in `platformio.ini` and upgraded only in their own PR.
+Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (every library below except IRremoteESP8266, which only `test-block6` uses). Versions are pinned in `platformio.ini` and upgraded only in their own PR.
 
 | Library | Version | License | Used for |
 |---|---|---|---|
@@ -447,11 +533,15 @@ firmware/
   platformio.ini                     build settings and environments
   lib/
     aura_buzzer/                     beep patterns and buzzer driver
+    aura_clock/                      DS3231 clock (UTC) and the time command (WIB)
     aura_input/                      button debounce and long press
+    aura_light/                      BH1750 light sensor
     aura_outlet_probe/               DS18B20 probe at the AC outlet
     aura_radar/                      radar parser, commands, and UART link
     aura_temperature/                temperature and humidity sensor library
+    aura_ui/                         screen on/off rules, screen text, and the OLED display
   src/
+    app/                             the application (environment `aura`)
     hwtest/
       block2_board_check/main.cpp    test program for block 2
       block3_i2c/                    test program for block 3
@@ -461,4 +551,4 @@ firmware/
       block7_inputs/                 test program for block 7
 ```
 
-Each new test program goes in its own folder under `src/hwtest/`. The application code (`src/app/` or similar) comes later.
+Each new test program goes in its own folder under `src/hwtest/`. The application is in `src/app/`.
