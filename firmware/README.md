@@ -351,8 +351,9 @@ The type is not decided yet (open decision 9 in [ARCHITECTURE.md](../docs/design
 | Passive piezo | The ohm meter across its two pins shows no reading, or a very high value | GPIO12, through **220 Ohm**, to the piezo; the other leg to GND | `AURA_BUZZER_PASSIVE_PIEZO` (default) |
 | Magnetic buzzer | The ohm meter shows about **10 to 50 Ohm** | **Do not connect it to the GPIO.** Ask Raden | none |
 | Active module that sounds when its input is LOW | A small module with its own power pins and an input pin | VCC to **3V3** (never 5V), GND to GND, input to GPIO12 | `AURA_BUZZER_ACTIVE_LOW` |
+| Blue 3-pin module (pins GND, I/O, VCC) with a transistor; it sounds while I/O is LOW, and it is not known yet whether its buzzer is active or passive | Connect I/O to GND with VCC on 3V3. **A steady sound = active module. Only a click or nothing = passive module.** | VCC to **3V3** (never 5V), GND to GND, I/O to GPIO12 | Active: `AURA_BUZZER_ACTIVE_LOW`. Passive: `AURA_BUZZER_PASSIVE_MODULE_LOW` |
 
-To switch, change the one `AURA_BUZZER_TYPE` line in [platformio.ini](platformio.ini), for example to `-DAURA_BUZZER_TYPE=AURA_BUZZER_ACTIVE_LOW`, and upload again. **The build must match the buzzer:** the passive build on an active module beeps all the time.
+To switch, change the one `AURA_BUZZER_TYPE` line in [platformio.ini](platformio.ini), for example to `-DAURA_BUZZER_TYPE=AURA_BUZZER_ACTIVE_LOW`, and upload again. **The build must match the buzzer. A bare-piezo build on a module keeps the module switched on; a module build on a bare piezo stays silent.**
 
 ### A. Checks with the power off
 
@@ -376,13 +377,13 @@ pio device monitor
 4. Hold button 2: after 5 seconds, **while you still hold it**, the monitor says `LONG PRESS` and the buzzer beeps **twice**, once only.
 5. `beep`, `confirm`, and `error` give one, two, and three beeps.
 6. After `quiet on`, button 1 is silent, and a long press on button 2 still beeps. Then type `quiet off`.
-7. Passive piezo only: try `tone 2500`, `tone 3000`, and other values, and note which is loudest.
+7. Passive buzzer only (piezo or passive module): try `tone 2500`, `tone 3000`, and other values, and note which is loudest.
 
 | Command | Does |
 |---|---|
 | `status` | Press counts, stuck buttons, buzzer type, quiet mode, probe counters. |
 | `beep`, `confirm`, `error` | Plays the pattern. |
-| `tone <hz>` | Passive piezo only: a tone of 200 to 5000 Hz for 1 second. |
+| `tone <hz>` | Passive buzzer only (piezo or passive module): a tone of 200 to 5000 Hz for 1 second. |
 | `quiet on`, `quiet off` | Quiet mode, kept until reset. |
 | `scan` | Searches the 1-Wire bus again. |
 | `help` | Lists the commands. |

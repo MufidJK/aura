@@ -44,6 +44,8 @@ constexpr size_t kCommandBufferSize = 32;
 
 #if AURA_BUZZER_TYPE == AURA_BUZZER_PASSIVE_PIEZO
 constexpr const char *kBuzzerTypeText = "passive piezo (PWM tone, idle LOW)";
+#elif AURA_BUZZER_TYPE == AURA_BUZZER_PASSIVE_MODULE_LOW
+constexpr const char *kBuzzerTypeText = "passive module (PWM tone, sounds when LOW, idle HIGH)";
 #else
 constexpr const char *kBuzzerTypeText = "active module (sounds when LOW, idle HIGH)";
 #endif
@@ -74,10 +76,13 @@ void printChecklist() {
   Serial.println("  [ ] Buzzer type checked with the ohm meter first:");
   Serial.println("        piezo: no reading or very high;");
   Serial.println("        magnetic: about 10 to 50 Ohm, do NOT connect it to the GPIO.");
-  Serial.println("  [ ] An active module goes to 3V3, never 5V.");
+  Serial.println("  [ ] A buzzer module goes to 3V3, never 5V.");
+  Serial.println("  [ ] Blue 3-pin module: connect I/O to GND with VCC on 3V3. A steady sound = active module");
+  Serial.println("      (AURA_BUZZER_ACTIVE_LOW). Only a click or nothing = passive module (AURA_BUZZER_PASSIVE_MODULE_LOW).");
   Serial.println("  [ ] DS18B20 goes to 3V3; DATA to VCC reads about 4 to 5 kOhm with the power off.");
   Serial.println("  [ ] Do not mix up 4.7 kOhm (yellow-violet-red) and 470 Ohm (yellow-violet-brown).");
-  Serial.println("Upload the build that matches your buzzer: the passive build on an active module beeps all the time.");
+  Serial.println("Upload the build that matches your buzzer: a bare-piezo build on a module keeps the module switched on;");
+  Serial.println("a module build on a bare piezo stays silent.");
 }
 
 void printHelp() {
@@ -86,7 +91,7 @@ void printHelp() {
   Serial.println("  beep         one short beep");
   Serial.println("  confirm      two beeps (long press accepted)");
   Serial.println("  error        three beeps");
-  Serial.printf("  tone <hz>    passive piezo only: %lu to %lu Hz for 1 s\n",
+  Serial.printf("  tone <hz>    passive buzzer only: %lu to %lu Hz for 1 s\n",
                 static_cast<unsigned long>(kMinTestToneHz),
                 static_cast<unsigned long>(kMaxTestToneHz));
   Serial.println("  quiet on     mute short and error beeps (lost at reset)");
@@ -240,7 +245,7 @@ void printStatus() {
 }
 
 void testTone(const char *text) {
-#if AURA_BUZZER_TYPE == AURA_BUZZER_PASSIVE_PIEZO
+#if AURA_BUZZER_TYPE == AURA_BUZZER_PASSIVE_PIEZO || AURA_BUZZER_TYPE == AURA_BUZZER_PASSIVE_MODULE_LOW
   char *end = nullptr;
   const unsigned long hz = strtoul(text, &end, 10);
   beeper.stop();
@@ -253,7 +258,7 @@ void testTone(const char *text) {
   Serial.printf("Tone: %lu Hz for 1 s\n", hz);
 #else
   (void)text;
-  Serial.println("tone needs the passive piezo build: an active module makes its own tone.");
+  Serial.println("tone needs a passive build (piezo or module): an active module makes its own tone.");
 #endif
 }
 
@@ -341,7 +346,7 @@ void readSerialCommands() {
 
 void setup() {
   // First of all: GPIO12 at the buzzer's idle level (LOW for the passive piezo,
-  // HIGH for the active module), so that nothing beeps at boot while the rest
+  // HIGH for the two module types), so that nothing beeps at boot while the rest
   // starts.
   const bool buzzerReady = buzzer.begin();
 

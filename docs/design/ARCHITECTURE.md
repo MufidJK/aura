@@ -267,7 +267,7 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | 6 | OTA method | Local OTA with a password, or download from a server. | Mufid |
 | 7 | Notification sender | Device sends directly, or a server does. | Mufid |
 | 8 | History storage | On the device or in Supabase. | Mufid |
-| 9 | Buzzer type | Passive piezo (PWM) or active module (sounds when LOW). Firmware supports both until decided. Firmware: one build flag `AURA_BUZZER_TYPE` in `firmware/platformio.ini`; passive piezo until Raden decides (Proposed). | Raden |
+| 9 | Buzzer type | Passive piezo (PWM), active module (sounds when LOW), or passive module (sounds when LOW, needs PWM). Firmware supports all three until decided. Firmware: one build flag `AURA_BUZZER_TYPE` in `firmware/platformio.ini`, with the values `AURA_BUZZER_PASSIVE_PIEZO` (1), `AURA_BUZZER_ACTIVE_LOW` (2), and `AURA_BUZZER_PASSIVE_MODULE_LOW` (3); passive piezo until Raden decides (Proposed). | Raden |
 | 10 | Held "on" request after the 3-minute wait | Send automatically, or require the user to ask again. | Team |
 | 11 | Boot grace period length | Time after boot before automation may act. | Team |
 | 12 | "Too hot" threshold, energy estimate method | Needed for notifications and history. | Team |
