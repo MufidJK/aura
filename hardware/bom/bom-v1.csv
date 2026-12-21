@@ -19,7 +19,7 @@ E04,Clock and power,DC extension cable,"5.5 x 2.1 mm male-female, or red-black t
 E05,Clock and power,DC-005 PCB or panel DC jack,,,,,,missing,optional,
 F01,Passives,Resistor,"56 Ω, 1/4 W",20,,,Eazyfast,ordered,required,One per IR LED (3 used).
 F02,Passives,Resistor,10 kΩ,,,,,in-stock,required,
-F03,Passives,Resistor,220 Ω,,,,,in-stock,required,"Temporary substitutes: transistor base uses 2 x 220 Ω in series (440 Ω) instead of 470 Ω; IR LEDs may use 220 Ω for close-range tests only, final version uses 56 Ω."
+F03,Passives,Resistor,220 Ω,,,,,in-stock,required,"Transistor base: 1 x 220 Ω (changed from 470 Ω on 20 Dec 2026 so the 3 IR LEDs get enough base current). IR LEDs: 220 Ω for desk tests on USB only; the final version uses 56 Ω (F01)."
 F04,Passives,Electrolytic capacitor,470 µF 25V,,,,,in-stock,required,Used on the 5V input.
 F05,Passives,Electrolytic capacitor,10 µF 25V,,,,,in-stock,required,Used near the radar and IR receiver.
 F06,Passives,Ceramic capacitor,100 nF (code 104),,,,,in-stock,required,One near each module.
