@@ -82,6 +82,28 @@ constexpr size_t kAcLineSize = 22;
 // A power value outside 0 to 2 shows "AC ?". Not padded, at most 19 characters.
 void formatAcLine(char *out, size_t size, bool learning, uint8_t power, bool autoEnabled);
 
+// Buffer size for formatNetLine(): "net: off (no secrets)" is 21 characters.
+constexpr size_t kNetLineSize = 22;
+
+// What the network line needs to know (lib/aura_net decides these, this library does
+// not include it).
+struct NetStatus {
+  bool wifiStored;      // a WiFi login is stored (the setup was done)
+  bool wifiUp;          // the WiFi is connected and has an IP address
+  bool mqttConfigured;  // secrets.h was present at build time
+  bool mqttUp;          // the broker connection is up
+};
+
+// The network line of the home page, in this order of priority:
+//   WiFi not connected, nothing stored:  "net: no setup"
+//   WiFi not connected, login stored:    "net: no wifi"
+//   WiFi up, no secrets.h at build time: "net: off (no secrets)"
+//   WiFi up, broker connected:           "net: online"
+//   WiFi up, broker not connected:       "net: wifi, no mqtt"
+// A connected WiFi wins over "no setup", and an MQTT state is never shown without
+// WiFi. Not padded, at most 21 characters.
+void formatNetLine(char *out, size_t size, const NetStatus &status);
+
 // "14:32" for hour 14, minute 32; "--:--" when not valid or out of range.
 void formatTime(char *out, size_t size, bool valid, uint8_t hour, uint8_t minute);
 

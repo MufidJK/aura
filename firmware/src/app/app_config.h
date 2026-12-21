@@ -23,7 +23,7 @@
 // ---------------------------------------------------------------- Version
 
 // Proposed. The 0.1 line is the development line of the application: sensors, screen,
-// buttons, presence, and now AC control through the safety gate.
+// buttons, presence, AC control through the safety gate, and now WiFi, NTP, and MQTT.
 constexpr char kFirmwareVersion[] = "0.1.0-dev";
 
 // ---------------------------------------------------------------- Pin map
@@ -44,7 +44,7 @@ constexpr uint8_t kPinIrTransmit = 5;
 constexpr uint8_t kPinIrReceive = 6;    // IR receiver OUT, active LOW, read by lib/aura_ir
 constexpr uint8_t kPinOutletProbe = 7;  // DS18B20 data, 4.7 kOhm pull-up
 constexpr uint8_t kPinButton1 = 10;     // AC on/off, to GND, internal pull-up, active LOW
-constexpr uint8_t kPinButton2 = 11;     // WiFi reset / mode, to GND, internal pull-up, active LOW
+constexpr uint8_t kPinButton2 = 11;     // WiFi setup (long press) and next page, to GND, internal pull-up, active LOW
 constexpr uint8_t kPinBuzzer = 12;      // type decided by Raden (open decision 9)
 constexpr uint8_t kPinRtcInt = 13;      // RTC SQW/INT, optional, not used in this version
 
@@ -125,8 +125,7 @@ constexpr uint32_t kDisplayRedrawIntervalMs = 1000;
 // Proposed: one status line on the serial log this often.
 constexpr uint32_t kStatusLineIntervalMs = 10000;
 
-// Proposed: how long a notice (the result of an AC command, "WiFi setup: coming in a
-// later version") stays on the screen.
+// Proposed: how long a notice (the result of an AC command) stays on the screen.
 constexpr uint32_t kNoticeMs = 3000;
 
 // Proposed: how long "ac learn on" and "ac learn off" listen for the remote.
@@ -164,9 +163,3 @@ static_assert(kPresenceTimeoutMinMinutes * 60UL * 1000UL >= kPresenceMinTimeoutM
 // Screen power (dark, wake) is in lib/aura_ui/screen_power.h. Button debounce and
 // the 5 s long press are in lib/aura_input/button.h. Beep lengths are in
 // lib/aura_buzzer/beep_player.h.
-
-// ---------------------------------------------------------------- Messages
-
-// Exactly what the screen and the serial log show. Wrapped over two lines of 21
-// characters on the screen.
-constexpr char kNoticeWifiSetup[] = "WiFi setup: coming in a later version";

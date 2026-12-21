@@ -45,7 +45,9 @@
 //
 // 6. A manual OFF is always allowed (SR-05), from the button and from serial: only
 //    rules 1 and 2 apply to it. No boot grace, no presence condition, no compressor
-//    rest.
+//    rest. A command from the network (AcSource::Network, MQTT) is a manual source
+//    too: rules 1, 2, and 3 apply to it, rules 4 and 5 do not, and its OFF is always
+//    allowed. Only AcSource::Automation gets rules 4 and 5.
 //
 // 7. Otherwise                                                    -> Send
 // ======================================================================================

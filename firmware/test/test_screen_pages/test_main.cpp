@@ -286,10 +286,198 @@ void test_home_footer_is_page_1_of_3() {
   TEST_ASSERT_EQUAL_STRING("page 1/3", build(sampleData()).row[7]);
 }
 
-void test_home_lines_that_are_not_used_are_empty() {
-  // Line 5 used to be empty here: it now shows the room state (see below).
+void test_home_line_1_shows_the_network_line() {
+  // Line 1 used to be empty here: it now shows the network state (see below).
   const ScreenLines lines = build(sampleData());
-  TEST_ASSERT_EQUAL_STRING("", lines.row[1]);
+  TEST_ASSERT_EQUAL_STRING("net: no setup", lines.row[1]);
+  TEST_ASSERT_EQUAL_STRING("page 1/3", lines.row[7]);
+}
+
+void test_home_line_1_for_each_network_state() {
+  StatusData d = sampleData();
+  d.net = {true, true, true, true};
+  TEST_ASSERT_EQUAL_STRING("net: online", build(d).row[1]);
+  d.net = {true, true, true, false};
+  TEST_ASSERT_EQUAL_STRING("net: wifi, no mqtt", build(d).row[1]);
+  d.net = {true, false, true, false};
+  TEST_ASSERT_EQUAL_STRING("net: no wifi", build(d).row[1]);
+  d.net = {false, false, true, false};
+  TEST_ASSERT_EQUAL_STRING("net: no setup", build(d).row[1]);
+  d.net = {true, true, false, false};
+  TEST_ASSERT_EQUAL_STRING("net: off (no secrets)", build(d).row[1]);
+}
+
+void test_home_keeps_the_other_lines_with_the_network_line() {
+  StatusData d = sampleData();
+  d.net = {true, true, true, true};
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("AURA        14:32 WIB", lines.row[0]);
+  TEST_ASSERT_EQUAL_STRING("Temp  27.4C", lines.row[2]);
+  TEST_ASSERT_EQUAL_STRING("Target: moving 1.2m", lines.row[4]);
+  TEST_ASSERT_EQUAL_STRING("Room  occupied", lines.row[5]);
+  TEST_ASSERT_EQUAL_STRING("page 1/3", lines.row[7]);
+}
+
+void test_the_network_line_is_only_on_the_home_page() {
+  for (uint8_t page = 1; page < kPageCount; page++) {
+    StatusData d = sampleData();
+    d.page = page;
+    d.net = {true, true, true, true};
+    const ScreenLines lines = build(d);
+    for (size_t row = 0; row < kScreenRows; row++) {
+      TEST_ASSERT_NULL(strstr(lines.row[row], "net:"));
+    }
+  }
+}
+
+void test_a_notice_does_not_cover_the_network_line() {
+  StatusData d = sampleData();
+  d.net = {true, true, true, true};
+  d.notice = "Short notice";
+  TEST_ASSERT_EQUAL_STRING("net: online", build(d).row[1]);
+}
+
+void test_same_screen_detects_a_change_of_the_network_state() {
+  StatusData d = sampleData();
+  d.net = {true, true, true, false};
+  const ScreenLines before = build(d);
+  d.net = {true, true, true, true};
+  TEST_ASSERT_FALSE(sameScreen(before, build(d)));
+}
+
+void test_every_line_fits_with_every_network_state() {
+  for (int mask = 0; mask < 16; mask++) {
+    StatusData d = maxData();
+    d.net = {(mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0};
+    assertEveryLineFits(build(d), "every network state");
+  }
+}
+
+// --- The setup page -------------------------------------------------------------
+
+StatusData setupData() {
+  StatusData d = sampleData();
+  d.setupActive = true;
+  d.setupApName = "AURA-Setup-A1B2";
+  d.setupPassword = "k3mP9QwT2z";
+  d.setupSecondsLeft = 300;
+  return d;
+}
+
+void test_setup_page_shows_the_hotspot_the_password_and_where_to_go() {
+  const ScreenLines lines = build(setupData());
+  TEST_ASSERT_EQUAL_STRING("WIFI SETUP", lines.row[0]);
+  TEST_ASSERT_EQUAL_STRING("Join this WiFi:", lines.row[1]);
+  TEST_ASSERT_EQUAL_STRING("AURA-Setup-A1B2", lines.row[2]);
+  TEST_ASSERT_EQUAL_STRING("Pass: k3mP9QwT2z", lines.row[3]);
+  TEST_ASSERT_EQUAL_STRING("Open the page on your", lines.row[4]);
+  TEST_ASSERT_EQUAL_STRING("phone: 192.168.4.1", lines.row[5]);
+  TEST_ASSERT_EQUAL_STRING("Closes in 5 min", lines.row[6]);
+  TEST_ASSERT_EQUAL_STRING("Hold btn 2: cancel", lines.row[7]);
+}
+
+void test_setup_page_address_is_the_one_of_the_hotspot() {
+  TEST_ASSERT_EQUAL_STRING("192.168.4.1", kSetupPageAddress);
+}
+
+void test_setup_page_replaces_every_page() {
+  for (uint8_t page = 0; page < kPageCount; page++) {
+    StatusData d = setupData();
+    d.page = page;
+    const ScreenLines lines = build(d);
+    TEST_ASSERT_EQUAL_STRING("WIFI SETUP", lines.row[0]);
+    for (size_t row = 0; row < kScreenRows; row++) {
+      // The footer is "page N/M"; the setup text itself says "Open the page on".
+      TEST_ASSERT_FALSE(strncmp(lines.row[row], "page ", 5) == 0);
+      TEST_ASSERT_NULL(strstr(lines.row[row], "WIB"));
+    }
+  }
+}
+
+void test_setup_page_is_not_covered_by_a_notice() {
+  StatusData d = setupData();
+  d.notice = "AC off: sent";
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("Pass: k3mP9QwT2z", lines.row[3]);
+  TEST_ASSERT_EQUAL_STRING("Hold btn 2: cancel", lines.row[7]);
+  for (size_t row = 0; row < kScreenRows; row++) {
+    TEST_ASSERT_NULL(strstr(lines.row[row], "AC off"));
+  }
+}
+
+void test_setup_page_minutes_left_are_rounded_up() {
+  StatusData d = setupData();
+  d.setupSecondsLeft = 241;
+  TEST_ASSERT_EQUAL_STRING("Closes in 5 min", build(d).row[6]);
+  d.setupSecondsLeft = 240;
+  TEST_ASSERT_EQUAL_STRING("Closes in 4 min", build(d).row[6]);
+  d.setupSecondsLeft = 61;
+  TEST_ASSERT_EQUAL_STRING("Closes in 2 min", build(d).row[6]);
+  d.setupSecondsLeft = 60;
+  TEST_ASSERT_EQUAL_STRING("Closes in 1 min", build(d).row[6]);
+  d.setupSecondsLeft = 1;
+  TEST_ASSERT_EQUAL_STRING("Closes in 1 min", build(d).row[6]);
+}
+
+void test_setup_page_with_no_time_left_says_closing() {
+  StatusData d = setupData();
+  d.setupSecondsLeft = 0;
+  TEST_ASSERT_EQUAL_STRING("Closing...", build(d).row[6]);
+}
+
+void test_setup_page_huge_time_left_does_not_overflow() {
+  StatusData d = setupData();
+  d.setupSecondsLeft = UINT32_MAX;
+  const ScreenLines lines = build(d);
+  assertEveryLineFits(lines, "huge seconds");
+  // ceil(4294967295 / 60) = 71582789 minutes: 22 characters, cut to the 21 of the screen.
+  TEST_ASSERT_EQUAL_STRING("Closes in 71582789 mi", lines.row[6]);
+}
+
+void test_setup_page_without_a_name_or_password_shows_question_marks() {
+  StatusData d = setupData();
+  d.setupApName = nullptr;
+  d.setupPassword = nullptr;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("?", lines.row[2]);
+  TEST_ASSERT_EQUAL_STRING("Pass: ?", lines.row[3]);
+}
+
+void test_setup_page_lines_fit_with_texts_that_are_too_long() {
+  StatusData d = setupData();
+  d.setupApName = "AN-ACCESS-POINT-NAME-THAT-IS-MUCH-TOO-LONG";
+  d.setupPassword = "A-PASSWORD-THAT-IS-MUCH-TOO-LONG";
+  assertEveryLineFits(build(d), "long setup texts");
+}
+
+void test_setup_page_changes_the_screen_once_a_minute_not_every_second() {
+  StatusData d = setupData();
+  d.setupSecondsLeft = 299;
+  const ScreenLines a = build(d);
+  d.setupSecondsLeft = 250;
+  TEST_ASSERT_TRUE(sameScreen(a, build(d)));
+  d.setupSecondsLeft = 240;
+  TEST_ASSERT_FALSE(sameScreen(a, build(d)));
+}
+
+void test_the_setup_page_is_a_different_screen_than_the_home_page() {
+  StatusData d = sampleData();
+  const ScreenLines home = build(d);
+  d.setupActive = true;
+  d.setupApName = "AURA-Setup-A1B2";
+  d.setupPassword = "k3mP9QwT2z";
+  d.setupSecondsLeft = 300;
+  TEST_ASSERT_FALSE(sameScreen(home, build(d)));
+}
+
+void test_the_setup_page_is_not_built_when_setup_is_not_active() {
+  StatusData d = setupData();
+  d.setupActive = false;
+  const ScreenLines lines = build(d);
+  TEST_ASSERT_EQUAL_STRING("AURA        14:32 WIB", lines.row[0]);
+  for (size_t row = 0; row < kScreenRows; row++) {
+    TEST_ASSERT_NULL(strstr(lines.row[row], "k3mP9QwT2z"));
+  }
 }
 
 void test_home_line_5_shows_the_room_state() {
@@ -617,7 +805,25 @@ int main() {
   RUN_TEST(test_same_screen_detects_a_change_of_the_ac_power);
   RUN_TEST(test_every_home_line_fits_with_every_ac_state);
   RUN_TEST(test_home_footer_is_page_1_of_3);
-  RUN_TEST(test_home_lines_that_are_not_used_are_empty);
+  RUN_TEST(test_home_line_1_shows_the_network_line);
+  RUN_TEST(test_home_line_1_for_each_network_state);
+  RUN_TEST(test_home_keeps_the_other_lines_with_the_network_line);
+  RUN_TEST(test_the_network_line_is_only_on_the_home_page);
+  RUN_TEST(test_a_notice_does_not_cover_the_network_line);
+  RUN_TEST(test_same_screen_detects_a_change_of_the_network_state);
+  RUN_TEST(test_every_line_fits_with_every_network_state);
+  RUN_TEST(test_setup_page_shows_the_hotspot_the_password_and_where_to_go);
+  RUN_TEST(test_setup_page_address_is_the_one_of_the_hotspot);
+  RUN_TEST(test_setup_page_replaces_every_page);
+  RUN_TEST(test_setup_page_is_not_covered_by_a_notice);
+  RUN_TEST(test_setup_page_minutes_left_are_rounded_up);
+  RUN_TEST(test_setup_page_with_no_time_left_says_closing);
+  RUN_TEST(test_setup_page_huge_time_left_does_not_overflow);
+  RUN_TEST(test_setup_page_without_a_name_or_password_shows_question_marks);
+  RUN_TEST(test_setup_page_lines_fit_with_texts_that_are_too_long);
+  RUN_TEST(test_setup_page_changes_the_screen_once_a_minute_not_every_second);
+  RUN_TEST(test_the_setup_page_is_a_different_screen_than_the_home_page);
+  RUN_TEST(test_the_setup_page_is_not_built_when_setup_is_not_active);
   RUN_TEST(test_home_line_5_shows_the_room_state);
   RUN_TEST(test_home_line_5_for_each_presence_state);
   RUN_TEST(test_home_line_5_for_an_invalid_presence_state_is_a_question_mark);

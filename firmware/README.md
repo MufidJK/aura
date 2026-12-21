@@ -423,7 +423,7 @@ Part D of the wiring guide (all blocks running together for 30 minutes) is done 
 
 - **No stored IR codes.** The codes learned from the AC remote live in RAM and are lost at reset: learn them again after every reset. The next change stores them in flash.
 - **Nothing beyond on and off.** No temperature, mode, or fan control (it only replays the two learned codes), no schedules, and no other IR devices.
-- **No WiFi, Bluetooth, MQTT, OTA, or NTP**, and nothing is written to flash. Settings (quiet mode, the presence timeout, auto on/off) are kept in RAM and are lost at reset.
+- **No Bluetooth, no OTA, and no web page of its own** (local access when the internet is down is still an open decision). WiFi, NTP, and MQTT are in (see [WiFi and MQTT](#wifi-and-mqtt)). Only the WiFi login and the device ID are written to flash. Settings (quiet mode, the presence timeout, auto on/off) are kept in RAM and are lost at reset.
 - **No AC command at boot** (SR-04). GPIO5 (the IR transmitter) is set LOW at the very first line of `setup()`, and the build stops with an error if the QC-only LED test flag `AURA_IR_QC_MODE` is ever set for it (SR-07).
 
 ### Build and upload
@@ -453,7 +453,7 @@ The monitor answers `Time set:` with the time in WIB and UTC. The clock keeps UT
 |---|---|---|
 | 1 (GPIO10) | Short press | Wakes the screen and toggles the AC **through the safety gate**: if the AC is known to be on, or its state is unknown, it asks for OFF (always allowed); if it is known to be off, it asks for ON (refused for 3 minutes after an OFF or after boot). Two beeps if the code was sent, three if it was refused, and a 3-second notice on the screen. |
 | 2 (GPIO11) | Short press | Next screen page, and wakes the screen. |
-| 2 (GPIO11) | Hold 5 seconds | Two beeps, and shows `WiFi setup: coming in a later version` for 3 seconds. |
+| 2 (GPIO11) | Hold 5 seconds | Two beeps, and opens the WiFi setup hotspot (the screen shows the setup page). Holding it again while the hotspot is open closes it. See [WiFi and MQTT](#wifi-and-mqtt). |
 
 A button that is already pressed at power-up is reported (`was pressed at start`) and ignored until it has been let go.
 
@@ -463,11 +463,11 @@ The OLED has three pages. Button 2 (or the `page` command) goes to the next one,
 
 | Page | Shows |
 |---|---|
-| 1, home | Time (WIB), room temperature and humidity, the radar's target state and distance, the room state (`Room  occupied`), and the AC line (`AC on   auto on`, `AC off  auto off`, `AC ?    auto on`, or `AC learn: press btn` while a code is being learned) |
+| 1, home | Time (WIB), the network line (`net: online`, see [WiFi and MQTT](#wifi-and-mqtt)), room temperature and humidity, the radar's target state and distance, the room state (`Room  occupied`), and the AC line (`AC on   auto on`, `AC off  auto off`, `AC ?    auto on`, or `AC learn: press btn` while a code is being learned) |
 | 2, sensors | Light (lux), probe temperature, the radar's distances and energies and its OUT pin, and the room sensor name (DHT22 or SHT31) |
 | 3, system | Firmware version, uptime, free heap, reset reason, and the sensors that are in error |
 
-A value that is not available shows as `--`, and a radar without recent reports shows `radar ?`. The screen switches **off** when the room is dark (less than 5 lux for 10 seconds; it comes back above 15 lux), and any button press wakes it for 30 seconds. If the light sensor is in error, the screen stays on.
+While the WiFi setup hotspot is open, the **whole screen** is the setup page instead (see [WiFi and MQTT](#wifi-and-mqtt)). A value that is not available shows as `--`, and a radar without recent reports shows `radar ?`. The screen switches **off** when the room is dark (less than 5 lux for 10 seconds; it comes back above 15 lux), and any button press wakes it for 30 seconds. If the light sensor is in error, the screen stays on.
 
 ### Serial log and commands
 
@@ -490,6 +490,8 @@ Type a command and press **Enter**:
 | `ac codes` | Shows what is learned: protocol, bits, the power state the code says, and whether the OFF code is a real off. |
 | `ac forget` | Forgets both learned codes. |
 | `auto on`, `auto off` | Empty-room auto-off on or off (default on). Kept in RAM only: lost at reset. |
+| `wifi`, `wifi setup`, `wifi forget yes` | The WiFi state (never the password), the setup hotspot, and erasing the stored login. See [WiFi and MQTT](#wifi-and-mqtt). |
+| `mqtt` | The MQTT state: on or off, connected, broker, counters, last error. |
 
 The program watches itself: if the main loop ever stops for more than 5 seconds (the core's loop watchdog), the device restarts, and the reset reason then says `task watchdog`.
 
@@ -595,6 +597,94 @@ This test sends IR to a real AC, and the safety rules are Raden's. **Do not run 
 
 At the end, type `presence timeout 15` or press the reset button. **Tell the testers to write down:** the protocol name of the AC, any wrong `heard` state, and the longest loop after a send (the `slow loop` line).
 
+## WiFi and MQTT
+
+The application connects to your WiFi, corrects the clock from the internet (NTP), and talks to a **HiveMQ Cloud** broker over TLS, following [SCHEMA.md](../docs/specs/SCHEMA.md) (v0.2, Proposed). **All of it is optional: the device does everything else (sensors, screen, buttons, presence, auto-off, the AC) with no WiFi, no internet, and no broker.** Nothing in the main loop waits for the network.
+
+> **Not tested on a board yet.** This part was written and built, not uploaded. The test list below is for the first run on hardware, and **a command that comes over MQTT can switch the AC: it is not merged before Raden approves it** (it goes through the same safety gate as the button).
+
+### 1. Make `secrets.h` (the broker login)
+
+The MQTT login is in a file that is **not in the repository** (this repository is public). Without it the firmware still builds and runs, with MQTT off.
+
+1. Make a free HiveMQ Cloud cluster (hivemq.com, "HiveMQ Cloud", the free plan). Open the cluster. On its overview page you see the **host name** (for example `0123456789abcdef.s1.eu.hivemq.cloud`) and the **TLS port** (`8883`).
+2. In the cluster's **Access Management**, add a **device credential**: a user name and a password, with permission to publish and subscribe. (The dashboard will need its own credential later. Do not reuse this one.)
+3. Copy the example and fill in the four values (in `firmware/src/app/`):
+
+   ```text
+   copy src\app\secrets.example.h src\app\secrets.h
+   ```
+
+   `MQTT_HOST`, `MQTT_PORT`, `MQTT_USER`, `MQTT_PASSWORD`. The example holds fake values.
+4. Build and upload. The boot log says `MQTT: on, broker <your host>`. Without the file it says `MQTT: OFF: src/app/secrets.h was not found`, and `status` says so too.
+
+`secrets.h` is listed in `.gitignore`: `git status` must **not** show it. Never paste its content in a chat, an issue, or a commit. If it ever leaks, change the credential in HiveMQ Cloud.
+
+The broker's certificate is checked on every connection, against the root certificate **ISRG Root X1** that is in [lib/aura_net/hivemq_root_ca.h](lib/aura_net/hivemq_root_ca.h) (public, valid until June 2035). There is no way to turn the check off.
+
+### 2. Set up the WiFi from a phone
+
+The WiFi name and password are typed on a phone, never in code.
+
+- **First boot**, with no WiFi stored: the setup hotspot opens by itself.
+- **Later**: hold **button 2 for 5 seconds** (two beeps), or type `wifi setup`. Holding it again while the hotspot is open closes it.
+
+The whole screen then shows the setup page: the hotspot name (`AURA-Setup-` and the last two bytes of the MAC address, for example `AURA-Setup-A1B2`), a **new random password of 10 characters**, and `phone: 192.168.4.1`. The password is shown **only on the OLED**: it is not in the serial log, and it changes every time. (The screen stays on while the hotspot is open, even in a dark room.)
+
+1. On the phone, join the WiFi `AURA-Setup-XXXX` with the password from the screen. The phone may say "no internet": stay connected.
+2. Open the phone's browser and type `http://192.168.4.1`. (The page does not open by itself.)
+3. Tap **Configure WiFi**, pick your network (**2.4 GHz** only), type its password, check the **Device ID** (the default is `aura-01`; 3 to 24 characters: `a` to `z`, `0` to `9`, `-`, starting with a letter; give each device its own), and tap **Save**.
+4. The hotspot closes right away and the device connects. The screen's second line tells the state (below).
+
+The hotspot also closes by itself **5 minutes** after it opened or after the last phone joined it. The WiFi password is kept by the WiFi stack in the flash, and is never shown again or logged. The **Device ID** is kept in the flash too. If you change it after MQTT has already started, it is used after the next restart.
+
+**Safety of the page:** the hotspot is WPA2 with a random password, and it is open only while you set up. The page has no firmware upload, erase, or restart button (the library has them; the firmware answers 403 on those addresses).
+
+### 3. The network line on the screen
+
+The second line of page 1:
+
+| Line | Means |
+|---|---|
+| `net: online` | WiFi is up and the broker is connected |
+| `net: wifi, no mqtt` | WiFi is up, the broker is not connected (yet) |
+| `net: no wifi` | A WiFi is stored, but the device is not connected to it |
+| `net: no setup` | No WiFi is stored: do the setup above |
+| `net: off (no secrets)` | WiFi is up, but this build has no `secrets.h`: MQTT is off |
+
+### 4. Commands
+
+| Command | Does |
+|---|---|
+| `wifi` | The network name (never the password), the IP address, the signal, the reason of the last disconnect, and whether the hotspot is open. |
+| `wifi setup` | Opens the setup hotspot (the password is on the screen). |
+| `wifi forget yes` | Erases the stored WiFi login and the device ID. Without `yes` it only explains. |
+| `mqtt` | On or off (and why), connected or not, the broker host, the device ID, the last error, and the counters: sent, received, dropped, publish failures, connects. |
+| `status` | Has the same network lines. |
+
+### 5. What works without the network
+
+Everything except the network itself: the sensors, the screen, the buttons, the room state and the empty-room auto-off, learning and sending IR codes, and the serial commands. The clock is the RTC. While MQTT is down nothing is stored for later: the dashboard simply sees the device as offline, and the device sends its state again when it reconnects. A command sent while the device is offline is **not** acted on afterwards.
+
+### 6. Team test list (first run on the board)
+
+Mark each line, and write down anything that is different.
+
+- [ ] **Build without `secrets.h`** (no file): boot says `MQTT: OFF`; `mqtt` and `status` say so; everything else works.
+- [ ] **Setup from a phone**, first boot, no WiFi stored: the hotspot opens by itself; the name matches the last two bytes of the MAC address; the password is on the screen **and not in the serial log** (read the whole log); you can join, open `192.168.4.1`, save, and the screen goes to `net: online` (or `wifi, no mqtt` without a broker).
+- [ ] **Hold button 2 for 5 s** opens the hotspot; holding it again closes it; leaving it alone closes it after 5 minutes (the screen counts the minutes).
+- [ ] **A wrong WiFi password**: `wifi` says the reason (wrong password, or the router refused), the screen says `net: no wifi`, and the buttons, presence, and screen keep working. `wifi setup` again fixes it.
+- [ ] **Router off, then on**: the screen goes to `net: no wifi` and nothing else changes; when the router is back, the device reconnects **by itself**, and MQTT after it (about 10 seconds or more later). Write down how long it took.
+- [ ] **Wrong broker login** (a wrong password in `secrets.h`): `mqtt` says `broker refused the login`, the screen says `net: wifi, no mqtt`, and the device works as usual.
+- [ ] **`ac_set` on during the 3-minute rest**: turn the AC off (button or `ac off`), then at once send `{"v":1,"id":"t1","type":"ac_set","power":"on"}` on `aura/<id>/cmd` (for example from the HiveMQ web client). The answer on `cmd/result` must be `ok: false`, `reason: compressor_wait`, and a `retry_after_s` that is about the time left; no IR is sent. After the wait, the same command must work (`ok: true`) and the AC turns on.
+- [ ] **`ac_set` off** (`{"v":1,"id":"t2","type":"ac_set","power":"off"}`) works at once, also during the rest, and `{"v":1,"id":"t3","type":"ping"}` answers `ok: true`.
+- [ ] **A retained `cmd` is ignored**: publish a command **with the retain flag**, then press reset. The log must say `ignored a retained message on cmd`, and the AC must not change. Then clear it (publish an empty retained message on that topic).
+- [ ] **Unplug and plug in** the power: the device reconnects to the WiFi and to MQTT by itself, with no setup, and sends a `boot` event once. (The retained `status` turns `offline` by itself, about 90 seconds after an unplug.)
+- [ ] **NTP**: type a wrong `time ...`, then press reset. Within about a minute after the WiFi is up, the log must say `ntp: RTC corrected (drift)`, and the clock must be right. (The time server is asked again about once an hour, not more often.)
+- [ ] **`config`**: publish `{"v":1,"empty_off":false,"empty_timeout_s":600,"quiet_mode":true}` (retained) on `aura/<id>/config`. The log says `config applied`, `config/current` shows the new values, and `auto off`, the timeout, and quiet mode follow. After a reset they come back from the retained message.
+- [ ] **`wifi forget yes`**, then reset: the hotspot opens by itself.
+- [ ] **The loop stays fast**: no `WARNING: slow loop` line that names `network` (while the hotspot page is opened on the phone as well). Write down the longest loop and the minimum free heap in `status` after 30 minutes, and again after one setup.
+
 ## Part D: all blocks together
 
 Part D of the wiring guide: every block runs at once for 30 minutes. It uses the `aura` application, and passes when all of this is true:
@@ -641,7 +731,7 @@ What is tested and how to add a test: [test/README.md](test/README.md).
 
 ## Libraries
 
-Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (every library below except IRremoteESP8266, which only `test-block6` and `aura` use). Versions are pinned in `platformio.ini` and upgraded only in their own PR.
+Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (every library below except IRremoteESP8266, which only `test-block6` and `aura` use, and WiFiManager and ArduinoJson, which only `aura` uses; ArduinoJson is also used by the host unit tests). Versions are pinned in `platformio.ini` and upgraded only in their own PR.
 
 | Library | Version | License | Used for |
 |---|---|---|---|
@@ -654,6 +744,10 @@ Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (
 | Adafruit SHT31 Library | 2.2.2 | BSD (3-clause) | SHT31 temperature and humidity sensor |
 | OneWireNg (pstolarz) | 0.14.2 | BSD (2-clause) | 1-Wire bus for the DS18B20 probe |
 | IRremoteESP8266 (crankyoldgit) | 2.9.0 | LGPL-2.1 (used unmodified as a dependency, downloaded at build time, not copied into this repo) | IR receive and send, including air conditioner protocols |
+| WiFiManager (tzapu) | 2.0.17 | MIT | The WiFi setup hotspot and its web page |
+| ArduinoJson (bblanchon) | 7.4.3 | MIT | The JSON of the MQTT messages |
+
+The MQTT client is not a library of this list: it is `esp-mqtt` (`mqtt_client.h`, Apache-2.0), which is part of the Arduino core 3.3.13.
 
 ## Folder layout
 
@@ -667,6 +761,7 @@ firmware/
     aura_input/                      button debounce and long press
     aura_ir/                         IR code capture, learning, and send (IRremoteESP8266; device only)
     aura_light/                      BH1750 light sensor
+    aura_net/                        WiFi, setup hotspot, NTP, and MQTT (device only), and the message code: topics, JSON, parsers (plain C++, unit-tested)
     aura_outlet_probe/               DS18B20 probe at the AC outlet
     aura_presence/                   presence logic: occupied, leaving, empty, and the timeout
     aura_radar/                      radar parser, commands, and UART link

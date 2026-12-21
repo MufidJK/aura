@@ -158,7 +158,7 @@ flowchart TB
 | `ir/tx` | Sends AC and other IR codes with a 38 kHz carrier (software timing: IRremoteESP8266 switches the pin and waits, no RMT or LEDC). Keeps GPIO5 LOW when idle. Code: `firmware/lib/aura_ir/` (`AcIr::send()`, called only by `requestAc()`). |
 | `ir/rx` | Captures codes for learning, recognizes the original remote, ignores its own transmissions. Code: `firmware/lib/aura_ir/` (`AcIr::poll()`, which pauses the receiver during a send and for 500 ms after it). |
 | `ui` | OLED pages (temperature, presence, AC), screen off when dark, buzzer beeps with quiet mode, buttons with debounce (30 to 50 ms) and long-press detection (button 2, 5 to 10 s). Code: `firmware/lib/aura_ui/` (screen), `firmware/lib/aura_input/` (buttons), `firmware/lib/aura_buzzer/` (buzzer). |
-| `net` | WiFi provisioning from a phone, MQTT client with TLS and reconnect backoff, local access when the internet is down, notifications. |
+| `net` | WiFi provisioning from a phone, MQTT client with TLS and reconnect backoff, local access when the internet is down, notifications. Code so far: `firmware/lib/aura_net/` (WiFi, setup portal, NTP, MQTT client, and the pure message code that is unit-tested) and the network step in `firmware/src/app/main.cpp`. Local access and notifications come later. |
 | `storage` | Settings and learned IR codes in non-volatile flash. |
 | `ota` | Password-protected firmware update over WiFi. |
 | `log` | Serial log over USB, optional remote log over WiFi. |
@@ -240,9 +240,9 @@ The empty-room automation (PRD FR-08) only asks for OFF, and only when the room 
 | Path | Used for | Status |
 |---|---|---|
 | WiFi provisioning from a phone | First setup and button 2 reset. Credentials are stored on the device, never in code. | Decided (17 Dec); method Open |
-| MQTT over TLS to a broker | Telemetry, state, commands, events. Topics in [SCHEMA.md](../specs/SCHEMA.md). | Decided (15 Dec) |
+| MQTT over TLS to a broker | Telemetry, state, commands, events. Topics in [SCHEMA.md](../specs/SCHEMA.md). Implemented with esp-mqtt, clean session, retained cmd ignored. | Decided (15 Dec) |
 | Local access on home WiFi | Control and monitoring when the internet is down. | Decided (16 Dec); method Open |
-| NTP | Correct the RTC when online. | Proposed |
+| NTP | Correct the RTC when online: set it if it is not set or is off by more than 2 s. Implemented in `firmware/lib/aura_net/` (21 Dec 2026). | Proposed |
 | Notifications (for example Telegram) | AC on while the room is empty, room too hot. | Decided as Should (17 Dec); sender Open |
 | OTA | Firmware update over WiFi with a password. | Decided (safety notes H) |
 
@@ -279,8 +279,8 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | 1 | Firmware toolchain | **Decided (20 Dec 2026):** PlatformIO with the Arduino framework, on the pioarduino platform. See [firmware/README.md](../../firmware/README.md). | Mufid |
 | 2 | IR library | **Decided (20 Dec 2026):** IRremoteESP8266 (LGPL-2.1, used unmodified as a dependency). | Mufid |
 | 3 | Local access method on home WiFi | For example an HTTP/WebSocket API on the device, or a broker on the home network. | Mufid |
-| 4 | Hosted MQTT broker | Must support TLS and username/password. | Mufid |
-| 5 | WiFi provisioning method | For example a setup access point with a web page, or Bluetooth. | Mufid |
+| 4 | Hosted MQTT broker | **Decided (21 Dec 2026):** HiveMQ Cloud, free plan (Jeka, Raden, Faiz). | Mufid |
+| 5 | WiFi provisioning method | **Decided (21 Dec 2026):** setup hotspot with a web page (WiFiManager), started by button 2 or at first boot; WPA2 with a random password shown only on the OLED; 5-minute timeout (Jeka). | Mufid |
 | 6 | OTA method | Local OTA with a password, or download from a server. | Mufid |
 | 7 | Notification sender | Device sends directly, or a server does. | Mufid |
 | 8 | History storage | On the device or in Supabase. | Mufid |

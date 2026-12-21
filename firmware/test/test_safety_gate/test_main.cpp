@@ -86,6 +86,8 @@ void test_source_text() {
   TEST_ASSERT_EQUAL_STRING("button", acSourceText(AcSource::Button));
   TEST_ASSERT_EQUAL_STRING("serial", acSourceText(AcSource::Serial));
   TEST_ASSERT_EQUAL_STRING("automation", acSourceText(AcSource::Automation));
+  // SCHEMA.md ac.source: a command that came over MQTT is "app".
+  TEST_ASSERT_EQUAL_STRING("app", acSourceText(AcSource::Network));
   TEST_ASSERT_EQUAL_STRING("?", acSourceText(static_cast<AcSource>(9)));
 }
 
@@ -486,6 +488,108 @@ void test_a_manual_off_is_not_held_back_by_the_compressor_rest() {
                  gate.check(AcCommand::Off, AcSource::Button, goodContext(kLate + 2000)).verdict);
 }
 
+// --- Source Network (an AC command from MQTT): treated like a manual source ---------
+// It is not the automation: rules 1, 2, and 3 apply, rules 4 and 5 do not, and a
+// manual OFF is always allowed (rule 6).
+
+void test_network_on_after_the_rest_is_sent() {
+  SafetyGate gate = bootedGate();
+  ASSERT_VERDICT(GateVerdict::Send,
+                 gate.check(AcCommand::On, AcSource::Network, goodContext(kLate)).verdict);
+}
+
+void test_network_on_within_the_boot_rest_is_refused_with_the_exact_wait() {
+  SafetyGate gate = bootedGate();
+  const GateDecision decision =
+      gate.check(AcCommand::On, AcSource::Network, goodContext(kBoot + 5000));
+  ASSERT_VERDICT(GateVerdict::RefusedCompressorRest, decision.verdict);
+  TEST_ASSERT_EQUAL_UINT32(kCompressorRestMs - 5000, decision.waitMs);
+}
+
+void test_network_on_after_an_off_that_was_sent_is_refused_until_the_rest_is_over() {
+  SafetyGate gate = bootedGate();
+  gate.recordSent(AcCommand::Off, kLate);
+  const GateDecision early =
+      gate.check(AcCommand::On, AcSource::Network, goodContext(kLate + 3000));
+  ASSERT_VERDICT(GateVerdict::RefusedCompressorRest, early.verdict);
+  TEST_ASSERT_EQUAL_UINT32(kCompressorRestMs - 3000, early.waitMs);
+  // Exactly at the end of the rest it is allowed.
+  ASSERT_VERDICT(GateVerdict::Send,
+                 gate.check(AcCommand::On, AcSource::Network,
+                            goodContext(kLate + kCompressorRestMs)).verdict);
+}
+
+void test_network_without_a_code_is_refused_for_no_code() {
+  SafetyGate gate = bootedGate();
+  GateContext context = goodContext(kLate);
+  context.onCodeLearned = false;
+  context.offCodeLearned = false;
+  ASSERT_VERDICT(GateVerdict::RefusedNoCode,
+                 gate.check(AcCommand::On, AcSource::Network, context).verdict);
+  ASSERT_VERDICT(GateVerdict::RefusedNoCode,
+                 gate.check(AcCommand::Off, AcSource::Network, context).verdict);
+}
+
+void test_a_network_command_right_after_another_send_is_too_fast() {
+  SafetyGate gate = bootedGate();
+  gate.recordSent(AcCommand::Off, kLate);
+  const GateDecision decision =
+      gate.check(AcCommand::Off, AcSource::Network, goodContext(kLate + 500));
+  ASSERT_VERDICT(GateVerdict::RefusedTooFast, decision.verdict);
+  TEST_ASSERT_EQUAL_UINT32(kMinSendGapMs - 500, decision.waitMs);
+}
+
+void test_a_network_off_is_allowed_during_the_boot_grace() {
+  SafetyGate gate = bootedGate();
+  ASSERT_VERDICT(GateVerdict::Send,
+                 gate.check(AcCommand::Off, AcSource::Network, goodContext(kBoot + 1)).verdict);
+}
+
+void test_a_network_off_is_allowed_with_presence_unknown_degraded_radar_error_or_a_toggle_code() {
+  SafetyGate gate = bootedGate();
+  GateContext context = goodContext(kBoot + 1);
+  context.presenceUnknown = true;
+  context.presenceDegraded = true;
+  context.radarError = true;
+  context.offCodeIsRealOff = false;
+  ASSERT_VERDICT(GateVerdict::Send, gate.check(AcCommand::Off, AcSource::Network, context).verdict);
+}
+
+void test_a_network_off_is_not_held_back_by_the_compressor_rest() {
+  SafetyGate gate = bootedGate();
+  gate.recordSent(AcCommand::Off, kLate);
+  ASSERT_VERDICT(GateVerdict::Send,
+                 gate.check(AcCommand::Off, AcSource::Network, goodContext(kLate + 2000)).verdict);
+}
+
+void test_a_network_on_ignores_presence_radar_and_the_off_code() {
+  SafetyGate gate = bootedGate();
+  GateContext context = goodContext(kLate);
+  context.presenceUnknown = true;
+  context.presenceDegraded = true;
+  context.radarError = true;
+  context.offCodeIsRealOff = false;
+  ASSERT_VERDICT(GateVerdict::Send, gate.check(AcCommand::On, AcSource::Network, context).verdict);
+}
+
+void test_network_gives_the_same_verdict_as_the_button_in_every_case() {
+  // The gate must not treat the network any differently from a manual source.
+  const AcCommand commands[] = {AcCommand::On, AcCommand::Off};
+  const uint32_t times[] = {kBoot + 1, kBoot + 5000, kLate, kLate + 1000};
+  for (const AcCommand command : commands) {
+    for (const uint32_t time : times) {
+      SafetyGate a = bootedGate();
+      SafetyGate b = bootedGate();
+      a.recordSent(AcCommand::Off, kLate);
+      b.recordSent(AcCommand::Off, kLate);
+      const GateDecision viaNetwork = a.check(command, AcSource::Network, goodContext(time));
+      const GateDecision viaButton = b.check(command, AcSource::Button, goodContext(time));
+      ASSERT_VERDICT(viaButton.verdict, viaNetwork.verdict);
+      TEST_ASSERT_EQUAL_UINT32(viaButton.waitMs, viaNetwork.waitMs);
+    }
+  }
+}
+
 // --- Known power -------------------------------------------------------------
 
 void test_the_known_power_is_unknown_after_begin_and_comes_from_boot() {
@@ -711,6 +815,16 @@ int main() {
   RUN_TEST(test_a_manual_off_is_allowed_during_the_boot_grace);
   RUN_TEST(test_a_manual_off_is_allowed_with_presence_unknown_degraded_radar_error_or_a_toggle_code);
   RUN_TEST(test_a_manual_off_is_not_held_back_by_the_compressor_rest);
+  RUN_TEST(test_network_on_after_the_rest_is_sent);
+  RUN_TEST(test_network_on_within_the_boot_rest_is_refused_with_the_exact_wait);
+  RUN_TEST(test_network_on_after_an_off_that_was_sent_is_refused_until_the_rest_is_over);
+  RUN_TEST(test_network_without_a_code_is_refused_for_no_code);
+  RUN_TEST(test_a_network_command_right_after_another_send_is_too_fast);
+  RUN_TEST(test_a_network_off_is_allowed_during_the_boot_grace);
+  RUN_TEST(test_a_network_off_is_allowed_with_presence_unknown_degraded_radar_error_or_a_toggle_code);
+  RUN_TEST(test_a_network_off_is_not_held_back_by_the_compressor_rest);
+  RUN_TEST(test_a_network_on_ignores_presence_radar_and_the_off_code);
+  RUN_TEST(test_network_gives_the_same_verdict_as_the_button_in_every_case);
   RUN_TEST(test_the_known_power_is_unknown_after_begin_and_comes_from_boot);
   RUN_TEST(test_the_known_power_follows_what_was_sent);
   RUN_TEST(test_the_known_power_follows_what_was_heard);

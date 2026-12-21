@@ -68,6 +68,9 @@ void buildHome(const StatusData &data, ScreenLines &lines) {
                  data.presenceDegraded);
 
   setRow(lines, 0, "AURA        %s WIB", time);
+  char net[kNetLineSize];
+  formatNetLine(net, sizeof(net), data.net);
+  setRow(lines, 1, "%s", net);
   setRow(lines, 2, "Temp  %s", temperature);
   setRow(lines, 3, "Humid %s", humidity);
   setRow(lines, 4, "Target: %s", radar);
@@ -126,6 +129,25 @@ void buildSystem(const StatusData &data, ScreenLines &lines) {
   wrapInto(lines, 5, 6, errors);
 }
 
+// The whole screen while the setup hotspot is open.
+void buildSetup(const StatusData &data, ScreenLines &lines) {
+  // Rounded up, without the "+ 59" that would overflow near UINT32_MAX.
+  const uint32_t minutes = data.setupSecondsLeft / 60 + (data.setupSecondsLeft % 60 != 0 ? 1 : 0);
+
+  setRow(lines, 0, "WIFI SETUP");
+  setRow(lines, 1, "Join this WiFi:");
+  setRow(lines, 2, "%s", textOrQuestionMark(data.setupApName));
+  setRow(lines, 3, "Pass: %s", textOrQuestionMark(data.setupPassword));
+  setRow(lines, 4, "Open the page on your");
+  setRow(lines, 5, "phone: %s", kSetupPageAddress);
+  if (minutes == 0) {
+    setRow(lines, 6, "Closing...");
+  } else {
+    setRow(lines, 6, "Closes in %lu min", static_cast<unsigned long>(minutes));
+  }
+  setRow(lines, kFooterRow, "Hold btn 2: cancel");
+}
+
 }  // namespace
 
 const char *sensorErrorName(uint8_t bit) {
@@ -141,6 +163,10 @@ const char *sensorErrorName(uint8_t bit) {
 
 void buildScreen(const StatusData &data, ScreenLines &lines) {
   clearLines(lines);
+  if (data.setupActive) {
+    buildSetup(data, lines);
+    return;
+  }
   const uint8_t page = data.page < kPageCount ? data.page : 0;
   switch (page) {
     case 1:
