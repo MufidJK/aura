@@ -1,5 +1,7 @@
 # Firmware checks: host unit tests and a build of every device environment.
-# Runs only when something under firmware/ (or this file) changes.
+# On a push it runs only when something under firmware/ (or this file) changes.
+# On a pull request to main it always runs, so the required check
+# "firmware-ok" also shows up on pull requests that change only docs.
 # No secrets, no uploads, no deploys: read-only and build/test only.
 name: firmware
 
@@ -13,9 +15,6 @@ on:
   pull_request:
     branches:
       - main
-    paths:
-      - "firmware/**"
-      - ".github/workflows/firmware.yml"
 
 permissions:
   contents: read
@@ -90,3 +89,19 @@ jobs:
       - name: Build ${{ matrix.env }}
         working-directory: firmware
         run: pio run -e ${{ matrix.env }}
+
+  # One check for branch protection: fails if any job above failed or was
+  # cancelled. Set "firmware-ok" as the required status check on main.
+  firmware-ok:
+    name: firmware-ok
+    if: always()
+    needs:
+      - unit-tests
+      - build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if a firmware check failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - name: All firmware checks passed
+        run: echo "unit-tests and every build passed"

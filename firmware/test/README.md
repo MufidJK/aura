@@ -57,7 +57,7 @@ A passing run ends with a table where every folder says `PASSED`. A failing test
 
 ## Automatic run on GitHub
 
-GitHub Actions runs `pio test -e native` on every push and pull request that changes something in `firmware/`. It also builds every device environment (`aura`, `test-block2` to `test-block7`). See [../../.github/workflows/firmware.yml](../../.github/workflows/firmware.yml). A pull request must show a green `firmware` check before it is reviewed.
+GitHub Actions runs `pio test -e native` on every push that changes something in `firmware/`, and on every pull request to `main`. It also builds every device environment (`aura`, `test-block2` to `test-block7`). See [../../.github/workflows/firmware.yml](../../.github/workflows/firmware.yml). A pull request must show a green `firmware-ok` check before it can be merged.
 
 ## Adding a test
 

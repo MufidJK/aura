@@ -512,10 +512,11 @@ The other parts of the firmware do not change (see [lib/aura_temperature](lib/au
 
 ## Automatic checks
 
-GitHub runs the workflow `firmware` ([.github/workflows/firmware.yml](../.github/workflows/firmware.yml)) on every push, and on every pull request to `main`, that changes something in `firmware/`. It has two parts:
+GitHub runs the workflow `firmware` ([.github/workflows/firmware.yml](../.github/workflows/firmware.yml)) on every push that changes something in `firmware/`, and on every pull request to `main`. It has three parts:
 
 - **unit-tests:** runs the host unit tests (`pio test -e native`).
 - **build:** builds every device environment (`aura` and `test-block2` to `test-block7`), one job each. Nothing is uploaded to a board.
+- **firmware-ok:** passes only when all jobs above passed. This is the check that a pull request needs before it can be merged.
 
 How to read the result on a pull request: at the bottom of the PR page, the `firmware` check shows a green check mark when all jobs passed, and a red cross when one failed. Click **Details** next to a red job and open the failing step to see the error. Fix it, commit on the same branch, and the check runs again. The check does not replace a test on the real board.
 
