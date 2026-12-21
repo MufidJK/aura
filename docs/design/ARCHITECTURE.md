@@ -155,7 +155,7 @@ flowchart TB
 | `automation` | Empty-room AC off, schedules using RTC time. Produces requests to the AC controller, never IR directly. |
 | `ac_controller` | Holds the desired and the last-known AC state (power, mode, setpoint, fan). Accepts requests from automation, buttons, network, and the IR receiver (original remote seen). |
 | `safety_gate` | The only path to the IR transmitter. Enforces SR-01 to SR-04 (section 7). |
-| `ir/tx` | Sends AC and other IR codes with a 38 kHz carrier (RMT peripheral on ESP32-S3). Keeps GPIO5 LOW when idle. |
+| `ir/tx` | Sends AC and other IR codes with a 38 kHz carrier (software timing: IRremoteESP8266 switches the pin and waits, no RMT or LEDC). Keeps GPIO5 LOW when idle. |
 | `ir/rx` | Captures codes for learning, recognizes the original remote, ignores its own transmissions. |
 | `ui` | OLED pages (temperature, presence, AC), screen off when dark, buzzer beeps with quiet mode, buttons with debounce (30 to 50 ms) and long-press detection (button 2, 5 to 10 s). |
 | `net` | WiFi provisioning from a phone, MQTT client with TLS and reconnect backoff, local access when the internet is down, notifications. |
@@ -260,7 +260,7 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | # | Decision | Notes | Owner |
 |---|---|---|---|
 | 1 | Firmware toolchain | **Decided (20 Dec 2026):** PlatformIO with the Arduino framework, on the pioarduino platform. See [firmware/README.md](../../firmware/README.md). | Mufid |
-| 2 | IR library | Must support ESP32-S3 and the team's AC brands. | Mufid |
+| 2 | IR library | **Decided (20 Dec 2026):** IRremoteESP8266 (LGPL-2.1, used unmodified as a dependency). | Mufid |
 | 3 | Local access method on home WiFi | For example an HTTP/WebSocket API on the device, or a broker on the home network. | Mufid |
 | 4 | Hosted MQTT broker | Must support TLS and username/password. | Mufid |
 | 5 | WiFi provisioning method | For example a setup access point with a web page, or Bluetooth. | Mufid |
