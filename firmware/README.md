@@ -44,7 +44,7 @@ The hardware is assembled one block at a time. Each block gets a small test prog
 | 4 Temperature | Temperature reading | `test-block4` |
 | 5 Radar | Radar frame parser and OUT pin | `test-block5` |
 | 6 IR | IR receive, learn, and replay | `test-block6` |
-| 7 Inputs | Buttons, buzzer, DS18B20 | not written yet |
+| 7 Inputs | Buttons, buzzer, DS18B20 | `test-block7` |
 
 To run one environment, use the buttons in the bar at the bottom of the editor or type the commands. To get a terminal where `pio` works, click the **New Terminal** button (terminal icon) in that bar.
 
@@ -323,6 +323,98 @@ Learned codes are kept in RAM only: **they are lost at reset** or upload. At mos
 
 The block passes when A, B, C, and D are all true. The program does not judge this: there is no `BLOCK 6 RESULT` line.
 
+## Block 7 pass criteria
+
+Block 7 is two push buttons, a buzzer, and the optional DS18B20 temperature probe for the air outlet of the AC. The test program prints every button event, beeps, and shows the probe next to the DHT22. It only reports: it sends nothing to the AC, changes no WiFi setting, and stores nothing.
+
+| Part | Goes to |
+|---|---|
+| Button 1 (AC on/off by hand) | **GPIO10** and **GND** |
+| Button 2 (WiFi reset or mode, long press) | **GPIO11** and **GND** |
+| Buzzer | **GPIO12**, see the table below |
+| DS18B20 red wire (VCC) | **3V3** |
+| DS18B20 GND wire | **GND** |
+| DS18B20 DATA wire | **GPIO7**, with a **4.7 kOhm** pull-up to 3V3 (on the kit board) |
+
+Warnings:
+
+- **No wire from a button to 3V3 or 5V.** The ESP32 pulls the pin up itself: not pressed reads HIGH, pressed reads LOW.
+- **4-leg buttons: use diagonal legs.** A wrong pair of legs reads as pressed all the time.
+- **Do not mix up 4.7 kOhm** (yellow-violet-red) **and 470 Ohm** (yellow-violet-brown).
+
+### The buzzer type
+
+The type is not decided yet (open decision 9 in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md), Raden). Find out which one you have **before you wire it**, with USB unplugged:
+
+| Your buzzer | How to tell | Wiring | Build flag |
+|---|---|---|---|
+| Passive piezo | The ohm meter across its two pins shows no reading, or a very high value | GPIO12, through **220 Ohm**, to the piezo; the other leg to GND | `AURA_BUZZER_PASSIVE_PIEZO` (default) |
+| Magnetic buzzer | The ohm meter shows about **10 to 50 Ohm** | **Do not connect it to the GPIO.** Ask Raden | none |
+| Active module that sounds when its input is LOW | A small module with its own power pins and an input pin | VCC to **3V3** (never 5V), GND to GND, input to GPIO12 | `AURA_BUZZER_ACTIVE_LOW` |
+| Blue 3-pin module (pins GND, I/O, VCC) with a transistor; it sounds while I/O is LOW, and it is not known yet whether its buzzer is active or passive | Connect I/O to GND with VCC on 3V3. **A steady sound = active module. Only a click or nothing = passive module.** | VCC to **3V3** (never 5V), GND to GND, I/O to GPIO12 | Active: `AURA_BUZZER_ACTIVE_LOW`. Passive: `AURA_BUZZER_PASSIVE_MODULE_LOW` |
+
+To switch, change the one `AURA_BUZZER_TYPE` line in [platformio.ini](platformio.ini), for example to `-DAURA_BUZZER_TYPE=AURA_BUZZER_ACTIVE_LOW`, and upload again. **The build must match the buzzer. A bare-piezo build on a module keeps the module switched on; a module build on a bare piezo stays silent.**
+
+### A. Checks with the power off
+
+**Unplug USB before every change.** Compare with the team wiring guide, block 7.
+
+1. Each button is between its GPIO and GND, on diagonal legs.
+2. The buzzer type is checked with the ohm meter, and the build flag matches it.
+3. The DS18B20 is on 3V3, not 5V.
+4. The pull-up is there: the meter between DATA and the red VCC wire reads **about 4 to 5 kOhm**.
+
+### B. Buttons and buzzer
+
+```text
+pio run -e test-block7 -t upload
+pio device monitor
+```
+
+1. **No beep** at power-up or after the **RST** button, and no `stuck pressed at start` message.
+2. Press button 1 ten times: the count goes up by exactly ten, with **one short beep** each time.
+3. Press button 2 shortly: it is printed, with no beep.
+4. Hold button 2: after 5 seconds, **while you still hold it**, the monitor says `LONG PRESS` and the buzzer beeps **twice**, once only.
+5. `beep`, `confirm`, and `error` give one, two, and three beeps.
+6. After `quiet on`, button 1 is silent, and a long press on button 2 still beeps. Then type `quiet off`.
+7. Passive buzzer only (piezo or passive module): try `tone 2500`, `tone 3000`, and other values, and note which is loudest.
+
+| Command | Does |
+|---|---|
+| `status` | Press counts, stuck buttons, buzzer type, quiet mode, probe counters. |
+| `beep`, `confirm`, `error` | Plays the pattern. |
+| `tone <hz>` | Passive buzzer only (piezo or passive module): a tone of 200 to 5000 Hz for 1 second. |
+| `quiet on`, `quiet off` | Quiet mode, kept until reset. |
+| `scan` | Searches the 1-Wire bus again. |
+| `help` | Lists the commands. |
+
+### C. DS18B20 probe
+
+The probe is optional. A value line appears every 5 seconds.
+
+1. At the start, the monitor shows **one** device with family code `0x28` and `external power`. For `PARASITE power`, check that the red VCC wire goes to 3V3.
+2. In the room, the probe is **within 2 C** of the DHT22 (leave them side by side for a few minutes).
+3. **Hold the probe** in your hand: the value rises.
+4. Put **only the metal tip** in a glass of cold water: the value falls.
+5. Hold it at the **AC air outlet** while the AC cools: the value is much lower than in the room.
+6. With USB unplugged, remove the probe, then plug USB in again: the monitor says `not connected`, and the buttons and the buzzer still work.
+
+The line says `MORE THAN 2 C` when the probe and the DHT22 differ by more than that. This is expected during checks 3 to 5.
+
+**At the AC:**
+
+- Keep the probe **outside the vent grille**.
+- **Do not open the AC** and **do not touch any AC wiring**.
+- Keep the probe and its cable away from the drain water.
+- Keep the cable tidy, so nobody can trip over it or pull it.
+- The AC runs on mains power: ask Raden to check the placement (QC) before the probe stays there.
+
+### The block passes when
+
+A, B, and C are all true. The program does not judge this: there is no `BLOCK 7 RESULT` line. Without a probe, skip C, except check 6.
+
+Part D of the wiring guide (all blocks running together for 30 minutes) needs a program that runs every block at once. It is not part of this test.
+
 ## Swapping DHT22 for SHT31
 
 The other parts of the firmware do not change (see [lib/aura_temperature](lib/aura_temperature/README.md)).
@@ -334,7 +426,7 @@ The other parts of the firmware do not change (see [lib/aura_temperature](lib/au
 
 ## Libraries
 
-Used by `test-block3`, `test-block4`, and `test-block6`. Versions are pinned in `platformio.ini` and upgraded only in their own PR.
+Used by `test-block3`, `test-block4`, `test-block6`, and `test-block7`. Versions are pinned in `platformio.ini` and upgraded only in their own PR.
 
 | Library | Version | License | Used for |
 |---|---|---|---|
@@ -345,6 +437,7 @@ Used by `test-block3`, `test-block4`, and `test-block6`. Versions are pinned in 
 | BH1750 (claws) | 1.3.0 | MIT | Light sensor |
 | DHTNEW (Rob Tillaart) | 0.5.5 | MIT | DHT22 temperature and humidity sensor |
 | Adafruit SHT31 Library | 2.2.2 | BSD (3-clause) | SHT31 temperature and humidity sensor |
+| OneWireNg (pstolarz) | 0.14.2 | BSD (2-clause) | 1-Wire bus for the DS18B20 probe |
 | IRremoteESP8266 (crankyoldgit) | 2.9.0 | LGPL-2.1 (used unmodified as a dependency, downloaded at build time, not copied into this repo) | IR receive and send, including air conditioner protocols |
 
 ## Folder layout
@@ -353,6 +446,9 @@ Used by `test-block3`, `test-block4`, and `test-block6`. Versions are pinned in 
 firmware/
   platformio.ini                     build settings and environments
   lib/
+    aura_buzzer/                     beep patterns and buzzer driver
+    aura_input/                      button debounce and long press
+    aura_outlet_probe/               DS18B20 probe at the AC outlet
     aura_radar/                      radar parser, commands, and UART link
     aura_temperature/                temperature and humidity sensor library
   src/
@@ -362,6 +458,7 @@ firmware/
       block4_temperature/main.cpp    test program for block 4
       block5_radar/main.cpp          test program for block 5
       block6_ir/                     test program for block 6
+      block7_inputs/                 test program for block 7
 ```
 
 Each new test program goes in its own folder under `src/hwtest/`. The application code (`src/app/` or similar) comes later.
