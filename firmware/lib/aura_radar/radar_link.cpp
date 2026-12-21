@@ -1,3 +1,6 @@
+// Device-only file: skipped by the native unit-test build (pio test -e native).
+#ifdef ARDUINO
+
 #include "radar_link.h"
 
 #include "ld2410_commands.h"
@@ -82,3 +85,5 @@ RadarInfo RadarLink::readInfo() {
   info.endStep = sendAndWait(command, length, kRadarCmdEndConfig);
   return info;
 }
+
+#endif  // ARDUINO

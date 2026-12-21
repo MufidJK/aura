@@ -1,3 +1,6 @@
+// Device-only file: skipped by the native unit-test build (pio test -e native).
+#ifdef ARDUINO
+
 #include "light_sensor.h"
 
 #include <Arduino.h>
@@ -58,3 +61,5 @@ LightStatus LightSensor::status() const {
   if (consecutiveFailures_ >= kLightErrorFailureCount) return LightStatus::Error;
   return hasValue_ ? LightStatus::Ok : LightStatus::Waiting;
 }
+
+#endif  // ARDUINO

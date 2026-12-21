@@ -1,3 +1,6 @@
+// Device-only file: skipped by the native unit-test build (pio test -e native).
+#ifdef ARDUINO
+
 #include "outlet_probe.h"
 
 #include <Arduino.h>
@@ -129,3 +132,5 @@ void OutletProbe::scan(Print &out) {
                   ? "  external power"
                   : "  PARASITE power: check that the red VCC wire goes to 3V3");
 }
+
+#endif  // ARDUINO

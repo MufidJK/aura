@@ -112,6 +112,8 @@ git push -u origin mufid/read-mmwave-sensor
 
 Open GitHub, click **Compare & pull request**, fill in the template, then ask Mufid or Raden for a review.
 
+Wait for the `firmware` check to be green before asking for a review.
+
 ### 5. Review and merge
 
 - The reviewer leaves comments or approves.

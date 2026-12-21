@@ -1,3 +1,6 @@
+// Device-only file: skipped by the native unit-test build (pio test -e native).
+#ifdef ARDUINO
+
 #include "clock.h"
 
 #include <RTClib.h>
@@ -79,3 +82,5 @@ ClockStatus Clock::status() const {
   if (consecutiveFailures_ >= kClockErrorFailureCount) return ClockStatus::Error;
   return timeSet_ ? ClockStatus::Ok : ClockStatus::NotSet;
 }
+
+#endif  // ARDUINO

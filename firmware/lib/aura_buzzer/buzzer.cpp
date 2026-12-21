@@ -1,3 +1,6 @@
+// Device-only file: skipped by the native unit-test build (pio test -e native).
+#ifdef ARDUINO
+
 #include "buzzer.h"
 
 #include <Arduino.h>
@@ -127,3 +130,5 @@ bool Buzzer::testTone(uint32_t hz, uint32_t ms, uint32_t nowMs) {
   return false;
 #endif
 }
+
+#endif  // ARDUINO
