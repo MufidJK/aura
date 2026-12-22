@@ -1,6 +1,6 @@
 # aura_radar
 
-Reads the HLK-LD2410C radar for AURA: a parser for what the radar sends, the few commands the firmware may send, and the UART link. It is made for the test programs and, later, the application. It does **not** decide whether the room is empty: that presence logic is not written yet (see [ARCHITECTURE.md](../../../docs/design/ARCHITECTURE.md), section 6).
+Reads the HLK-LD2410C radar for AURA: a parser for what the radar sends, the few commands the firmware may send, and the UART link. It is made for the test programs and, later, the application. It does **not** decide whether the room is empty: that presence logic is in [`aura_presence`](../aura_presence/presence.h) (see [ARCHITECTURE.md](../../../docs/design/ARCHITECTURE.md), section 6).
 
 ## Files
 

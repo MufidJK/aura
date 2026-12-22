@@ -26,6 +26,10 @@ void AcIr::startLearning(AcCommand slot, uint32_t nowMs) {
   learnStartMs_ = nowMs;
 }
 
+void AcIr::restoreCode(AcCommand slot, const IrCode &code) {
+  (slot == AcCommand::On ? on_ : off_) = code;
+}
+
 void AcIr::forget() {
   learning_ = false;
   irCodeClear(on_);

@@ -1,6 +1,6 @@
 // The device ID, kept in flash (Preferences, namespace "aura", key "device_id").
-// This and the WiFi login (kept by the WiFi stack in its own NVS area) are the only
-// things this version writes to flash. Arduino only: the file is empty on the computer.
+// The WiFi login is kept by the WiFi stack in its own NVS area, and the learned AC codes
+// by lib/aura_ir_store in theirs. Arduino only: the file is empty on the computer.
 //
 // The ID is the second level of every MQTT topic (aura/<id>/...) and the MQTT client
 // ID. It is not a secret.

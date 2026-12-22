@@ -5,8 +5,9 @@
 // transmitter, and the only thing that may call it is requestAc() in
 // src/app/main.cpp, after the safety gate (lib/aura_ac/safety_gate.h) said Send.
 //
-// Two slots only, ON and OFF, kept in RAM: they are lost at reset, and learned
-// again with the serial commands until a later version stores them in flash.
+// Two slots only, ON and OFF. This library works on its copy in RAM and knows nothing
+// about flash: the application saves a learned code with lib/aura_ir_store, and puts it
+// back with restoreCode() at boot.
 //
 // SR-07, the IR pin. IRsend (not inverted) drives GPIO5 HIGH only inside mark(), and
 // its mark(), space() and sendRaw() all end with ledOff(), which writes the pin LOW
@@ -113,6 +114,9 @@ class AcIr {
   bool offCodeIsRealOff() const { return off_.used && isRealOff(off_.power); }
   // Both slots are learned and are the same message.
   bool codesAreTheSame() const { return irCodesSame(on_, off_); }
+  // Puts a code that was learned before (loaded from flash) in its slot. Sends nothing.
+  // The caller has checked the code (lib/aura_ir_store). An unused code empties the slot.
+  void restoreCode(AcCommand slot, const IrCode &code);
   // Empties both slots and stops learning.
   void forget();
 
