@@ -1,0 +1,26 @@
+const LOCALE = 'id-ID'
+
+const oneDecimal = new Intl.NumberFormat(LOCALE, {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
+const whole = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 })
+// No time zone is given, so these use the one of the viewer.
+const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' })
+const day = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' })
+
+export const formatTemperature = (celsius: number): string => oneDecimal.format(celsius)
+export const formatWhole = (value: number): string => whole.format(value)
+export const formatDistance = (centimetres: number): string =>
+  `${oneDecimal.format(centimetres / 100)} m`
+
+/** Only the time for today, and also the date for any other day. */
+export function formatMoment(at: number, now: number): string {
+  const time = clock.format(at)
+  const isToday = new Date(at).toDateString() === new Date(now).toDateString()
+  return isToday ? time : `${day.format(at)} ${time}`
+}
+
+export function formatCountdown(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}

@@ -1,0 +1,147 @@
+# AURA Dashboard: Visual Design
+
+| | |
+|---|---|
+| Status | **Proposed.** Mockups shown to the team on 22 December 2026. |
+| Owner | Mufid |
+| Behaviour | [docs/design/DASHBOARD.md](../docs/design/DASHBOARD.md) |
+
+This file holds the design direction: colors, type, layout, states, and words. It is data for the person or agent who builds the UI. What the parts do is in DASHBOARD.md.
+
+## 1. Direction
+
+**A quiet instrument for one room.** People open it for a few seconds, often in bed and in the dark, to answer two questions: *how is my room?* and *is the AC on?* The number they came for is the largest thing on the screen. The one thing they can do, the AC button, is the only raised surface.
+
+**The part that belongs only to AURA: the distance line.** The radar knows how far away a person is. The dashboard draws that as a line from the device to 6 m with a dot where the person is. No camera, and it is visible that there is no camera.
+
+| Dial (1 to 3) | Value | Why |
+|---|---|---|
+| Energy | 1 | Used at night, must not shout. |
+| Rhythm | 2 | One huge number, then calm rows. Not a grid of equal cards. |
+| Motion | 1 | Only the dot moves, and state changes fade in 150 ms. |
+
+## 2. Color
+
+One accent, petrol, from the cool side of the thing AURA controls. Amber only means "wait", red only means "broken or offline". Color never carries a meaning alone: there is always a word or an icon with it.
+
+The theme follows the system setting. There is no theme switch in version 1.
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `background` | `#E9EFF0` | `#0D191D` | Page |
+| `surface` | `#FBFDFD` | `#15262B` | AC panel, login form, inputs |
+| `foreground` | `#12262B` | `#E7F0F1` | Text and numbers |
+| `muted-foreground` | `#4C6167` | `#9FB4B9` | Labels, last known values |
+| `border` | `#C3D0D3` | `#2B4148` | Lines between sections (decoration only) |
+| `control` | `#6F858B` | `#6D878E` | Outline of buttons and inputs, distance line |
+| `primary` | `#0B5E66` | `#7CCFD4` | Main button, dot, online, active tab |
+| `on-primary` | `#FFFFFF` | `#06252A` | Text on `primary` |
+| `warning` / `warning-surface` | `#8A4B00` / `#FBEBD3` | `#F2B45C` / `#33260F` | Compressor wait, sensor error |
+| `danger` / `danger-surface` | `#A3231B` / `#FBE3E0` | `#FF9C93` / `#3A1917` | Offline, login refused |
+
+Contrast was calculated for both themes: every text pair above is at least 5.6:1 (WCAG AA needs 4.5:1), and `control` is at least 3.3:1 on both backgrounds (AA needs 3:1).
+
+## 3. Type
+
+**Plus Jakarta Sans** (variable, OFL-1.1), from `@fontsource-variable/plus-jakarta-sans`, served from our own files. It was drawn for the city of Jakarta, its wide open digits stay readable from a distance, and one family is enough.
+
+| Role | Phone | Laptop (from 900 px) | Weight |
+|---|---|---|---|
+| Temperature | 76 px, line height 1, letter spacing -0.045em | 132 px | 650 |
+| Other readings | 24 px | 32 px | 650 |
+| AC state | 20 px | 20 px | 700 |
+| Section title | 18 px | 18 px | 700 |
+| Text and labels | 14 px minimum | 14 px | 500 |
+| Button | 16 px | 16 px | 650 |
+
+All numbers use `font-variant-numeric: tabular-nums`, so a countdown does not shake. Inputs use at least 16 px, so iPhones do not zoom in.
+
+## 4. Layout
+
+Phone (one column, 20 px side margin):
+
+```text
+AURA  aura-01                 Online
+------------------------------------
+Suhu kamar
+29,5 °C
+Kelembapan        Cahaya
+78%               120 lux
++----------------------------------+
+| AC mati                          |
+| Dimatikan lewat remote AC, 09.52 |
+| [          Nyalakan AC         ] |
++----------------------------------+
+------------------------------------
+Ada orang
+Diam, 1,8 m dari alat
+|-----|--o--|-----|-----|-----|----|
+Alat       2 m         4 m       6 m
+------------------------------------
+Kejadian terakhir
+09.52  AC dimatikan lewat remote AC
+------------------------------------
+     Kamar            Pengaturan
+```
+
+- **From 900 px:** two columns. Left: readings and the distance line. Right: AC panel and events. The navigation moves into the header.
+- Sections are separated by a line and space. **Only the AC panel is a card.** No card inside a card, no icon in a tinted box.
+- Radius: 18 px for the AC panel, 12 px for buttons, inputs, and banners. No shadow, no gradient, no glow, no blur.
+- No sideways scrolling from 320 px. Keep the safe areas of phones free.
+- The navigation shows only pages that exist. Until Settings is built there is no navigation bar, and "Keluar" (log out) is in the header.
+- There is no logo. The name is set in type. Do not invent a logo.
+
+## 5. States
+
+| Situation | What the screen does |
+|---|---|
+| Connected, first telemetry not here yet | Fixed-size placeholder for each value and "Menunggu data dari alat, paling lama 30 detik". Never `0`. |
+| Live | Normal colors. |
+| No telemetry for 90 s | Values in `muted-foreground`, and "Data terakhir 09.12". |
+| Device offline | Red "Offline" with icon, a banner with the time of the last data, values muted, AC button off. |
+| Broker connection lost | Banner "Koneksi terputus, mencoba lagi", values muted, AC button off. |
+| One sensor failed | Only that value changes to "Sensor bermasalah" with a warning icon. |
+| Presence unknown | "Keberadaan orang belum diketahui", without the distance line. |
+| Radar has no distance | The text without the distance line. |
+| AC state unknown | "Status AC belum diketahui". |
+| Compressor wait (part 2) | Dashed button "Bisa dinyalakan 2:14 lagi" and the reason under it. |
+| Command waiting (part 2) | Button shows "Mengirim", keeps its size, cannot be pressed twice. |
+| Settings not confirmed (part 2) | The control shows "Menyimpan" until `config/current` answers. |
+
+The distance line: 0 to 6 m (`cm / 600`), and a dot beyond 6 m stays at the end. A moving person has a filled dot, a still person too; the text says which one. It is hidden from screen readers, because the sentence above it says the same.
+
+## 6. Interaction
+
+- Touch targets at least 44 x 44 px. The AC button is 52 px high and as wide as its panel.
+- Visible focus: 3 px outline in `primary` with 2 px distance. Everything works with the keyboard, in reading order.
+- `cursor: pointer` on controls, `not-allowed` when disabled. Hover, pressed, and disabled look different, not only in color (a disabled button has a dashed outline).
+- Under `prefers-reduced-motion`, nothing moves.
+- Status changes (online, offline, command result) go to one polite live region. Readings are not announced on every update.
+- Zoom is never blocked. `<html lang="id">`, one `h1`, real `button`, `label`, and landmark elements.
+
+## 7. Words
+
+UI text is **Indonesian** (the only part of the repository that is not English), in one file, so English can be added later. Plain words, no exclamation marks, no em dashes, sentence case. Decimal comma and `09.41` time format through `Intl` with `id-ID`, in the time zone of the viewer.
+
+| Say | Not |
+|---|---|
+| Nyalakan AC / Matikan AC | Submit, OK, ON/OFF |
+| Email atau kata sandi salah | Error 5, Connection refused |
+| Broker tidak bisa dihubungi. Cek apakah laptop dan HP ada di WiFi yang sama. | Network error |
+| Jeda 3 menit untuk melindungi kompresor AC. | compressor_wait |
+| Status dari perintah terakhir, belum dipastikan sensor. | confirmed: false |
+
+A message says what happened and what to do next.
+
+## 8. Icons
+
+Lucide, 20 px, next to a word, from the `lucide-react` package. Used where the shape helps to scan: connection, power, clock, warning, navigation. Reason for this set: it comes with shadcn/ui and covers what we need, so there is no second icon library. No emoji as icons.
+
+## 9. Components
+
+shadcn/ui (Radix) for behaviour and accessibility, restyled with the tokens above. The default shadcn look (grey, thin borders, small radius everywhere) is not the AURA look.
+
+## 10. How this was made
+
+- `ui-ux-pro-max` was asked for a smart home dashboard. Taken: Plus Jakarta Sans, status with text and icon, time of the last update and a stale state, touch sizes. **Not taken:** glass effects, the dark slate and green palette, and the landing page sections.
+- `antislop` is the filter: every visual choice above has its reason written down.
