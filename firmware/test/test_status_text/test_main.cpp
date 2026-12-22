@@ -478,14 +478,67 @@ void test_net_line_a_connected_broker_is_not_shown_without_wifi() {
 }
 
 void test_net_line_never_needs_more_than_21_characters() {
-  for (int mask = 0; mask < 16; mask++) {
+  for (int mask = 0; mask < 64; mask++) {
     char out[kNetLineSize];
-    formatNetLine(out, sizeof(out), netStatus((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0));
+    NetStatus status = netStatus((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0);
+    status.mqttRefused = (mask & 16) != 0;
+    status.mqttPlain = (mask & 32) != 0;
+    formatNetLine(out, sizeof(out), status);
     TEST_ASSERT_TRUE(strlen(out) > 0);
     TEST_ASSERT_TRUE(strlen(out) <= 21);
     TEST_ASSERT_TRUE(strncmp(out, "net: ", 5) == 0);
   }
   TEST_ASSERT_EQUAL_UINT32(22, kNetLineSize);
+}
+
+void test_net_line_plain_mqtt_connected_shows_the_no_tls_marker() {
+  char out[kNetLineSize];
+  NetStatus status = netStatus(true, true, true, true);
+  status.mqttPlain = true;
+  formatNetLine(out, sizeof(out), status);
+  TEST_ASSERT_EQUAL_STRING("net: mqtt ok (no TLS)", out);
+  TEST_ASSERT_EQUAL_UINT32(21, strlen(out));
+}
+
+void test_net_line_plain_mqtt_not_connected_still_shows_the_no_tls_marker() {
+  char out[kNetLineSize];
+  NetStatus status = netStatus(true, true, true, false);
+  status.mqttPlain = true;
+  formatNetLine(out, sizeof(out), status);
+  TEST_ASSERT_EQUAL_STRING("net: no mqtt (no TLS)", out);
+}
+
+void test_net_line_tls_mqtt_has_no_marker() {
+  char out[kNetLineSize];
+  NetStatus status = netStatus(true, true, true, true);
+  status.mqttPlain = false;
+  formatNetLine(out, sizeof(out), status);
+  TEST_ASSERT_EQUAL_STRING("net: online", out);
+}
+
+void test_net_line_refused_broker_settings_are_shown() {
+  char out[kNetLineSize];
+  NetStatus status = netStatus(true, true, true, false);
+  status.mqttRefused = true;
+  formatNetLine(out, sizeof(out), status);
+  TEST_ASSERT_EQUAL_STRING("net: off (bad config)", out);
+}
+
+void test_net_line_missing_secrets_come_before_refused_settings() {
+  char out[kNetLineSize];
+  NetStatus status = netStatus(true, true, false, false);
+  status.mqttRefused = true;
+  formatNetLine(out, sizeof(out), status);
+  TEST_ASSERT_EQUAL_STRING("net: off (no secrets)", out);
+}
+
+void test_net_line_wifi_problems_come_before_the_plain_marker_and_refusal() {
+  char out[kNetLineSize];
+  NetStatus status = netStatus(true, false, true, true);
+  status.mqttPlain = true;
+  status.mqttRefused = true;
+  formatNetLine(out, sizeof(out), status);
+  TEST_ASSERT_EQUAL_STRING("net: no wifi", out);
 }
 
 void test_net_line_is_cut_in_a_short_buffer_and_terminated() {
@@ -602,6 +655,12 @@ int main() {
   RUN_TEST(test_net_line_a_wifi_that_is_up_without_a_stored_login_counts_as_stored);
   RUN_TEST(test_net_line_a_connected_broker_is_not_shown_without_wifi);
   RUN_TEST(test_net_line_never_needs_more_than_21_characters);
+  RUN_TEST(test_net_line_plain_mqtt_connected_shows_the_no_tls_marker);
+  RUN_TEST(test_net_line_plain_mqtt_not_connected_still_shows_the_no_tls_marker);
+  RUN_TEST(test_net_line_tls_mqtt_has_no_marker);
+  RUN_TEST(test_net_line_refused_broker_settings_are_shown);
+  RUN_TEST(test_net_line_missing_secrets_come_before_refused_settings);
+  RUN_TEST(test_net_line_wifi_problems_come_before_the_plain_marker_and_refusal);
   RUN_TEST(test_net_line_is_cut_in_a_short_buffer_and_terminated);
   RUN_TEST(test_net_line_in_a_buffer_of_one_byte_gets_an_empty_string);
   RUN_TEST(test_net_line_with_no_buffer_or_a_size_of_zero_is_survived);

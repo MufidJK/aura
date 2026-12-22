@@ -95,7 +95,7 @@ These come from the team safety notes (section G "device logic" and H "data secu
 | SR-07 | The IR transmitter pin (GPIO5) is LOW by default and returns to LOW on error or restart. It must never stay HIGH. The "HIGH for 2 seconds" QC test mode must not exist in release firmware. |
 | SR-08 | The device runs on 5V only. Nothing in AURA connects to 220V mains. Anything that would touch 220V must be reviewed by Raden first. |
 | SR-09 | Secrets (WiFi password, MQTT credentials, OTA password, API tokens) live only in `secrets.h` or `.env`, which are never committed. The repository is public. |
-| SR-10 | The MQTT broker connection must use a username and password and an encrypted connection (TLS). |
+| SR-10 | The MQTT broker connection must use a username and password and an encrypted connection (TLS). Exception (decided 21 Dec 2026, Raden): TLS may be off only for a LAN test broker (a private IPv4 address or a `.local` name); it is always required for a hosted broker. |
 | SR-11 | OTA updates must require a password. |
 | SR-12 | After radar setup with the phone app, the radar's Bluetooth is turned off or protected with a password, so nearby people cannot change its settings. |
 

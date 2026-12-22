@@ -103,6 +103,15 @@
 #if !defined(MQTT_HOST) || !defined(MQTT_USER) || !defined(MQTT_PASSWORD)
 #error "secrets.h must define MQTT_HOST, MQTT_USER, and MQTT_PASSWORD (see secrets.example.h)"
 #endif
+// Optional: MQTT_TLS (1, the default, or 0 for a LAN test broker) and MQTT_CA_PEM (a
+// root certificate for a local TLS broker). Whether the combination is allowed is
+// decided at boot by checkBrokerConfig() (lib/aura_net/broker_config.h).
+#ifndef MQTT_TLS
+#define MQTT_TLS 1
+#endif
+#if MQTT_TLS != 0 && MQTT_TLS != 1
+#error "MQTT_TLS must be 1 (the default) or 0 (see secrets.example.h)"
+#endif
 #else
 #define AURA_HAS_SECRETS 0
 #endif
@@ -196,6 +205,14 @@ uint32_t roomReadIntervalMs = kRoomReadIntervalMs;
 
 // Network (see the Network section below).
 constexpr bool kSecretsPresent = AURA_HAS_SECRETS != 0;
+#if AURA_HAS_SECRETS
+constexpr bool kMqttTls = MQTT_TLS != 0;
+#ifdef MQTT_CA_PEM
+constexpr const char *kMqttCaPem = MQTT_CA_PEM;
+#else
+constexpr const char *kMqttCaPem = nullptr;  // the embedded roots (broker_root_ca.h)
+#endif
+#endif
 NetSettings netSettings;
 WifiService wifi;
 SetupPortal portal;
@@ -1119,8 +1136,14 @@ void printMqttStatus() {
     Serial.println("  Copy src/app/secrets.example.h to src/app/secrets.h, fill it in, and build again.");
     return;
   }
+  if (mqtt.configCheck() != BrokerCheck::Ok) {
+    Serial.printf("mqtt: OFF: broker settings refused: %s\n", brokerCheckText(mqtt.configCheck()));
+    Serial.println("  Fix MQTT_HOST, MQTT_PORT, MQTT_TLS, or MQTT_CA_PEM in src/app/secrets.h and build again.");
+    return;
+  }
   Serial.printf("mqtt: enabled, broker %s, device ID %s (%s)\n", mqtt.host(), netSettings.deviceId(),
                 netSettings.stored() ? "set up on the phone" : "default");
+  if (!mqtt.tls()) Serial.println("  MQTT: WARNING: no TLS (LAN test broker only)");
   Serial.printf("  connection: %s\n", mqtt.connected() && wifi.up() ? "connected"
                                       : mqtt.started()            ? "not connected (retrying)"
                                                                   : "not started (waiting for WiFi)");
@@ -1187,6 +1210,8 @@ StatusData collectStatus() {
   data.net.wifiUp = wifi.up();
   data.net.mqttConfigured = kSecretsPresent;
   data.net.mqttUp = mqtt.connected();
+  data.net.mqttRefused = mqtt.configCheck() != BrokerCheck::Ok;
+  data.net.mqttPlain = mqtt.enabled() && !mqtt.tls();
   // The only place that reads the hotspot password: it goes to the screen, not the log.
   data.setupActive = portal.active();
   if (data.setupActive) {
@@ -1916,10 +1941,16 @@ void setup() {
   netSettings.load();
   wifi.begin();
 #if AURA_HAS_SECRETS
-  if (mqtt.begin({MQTT_HOST, static_cast<uint16_t>(MQTT_PORT), MQTT_USER, MQTT_PASSWORD})) {
+  if (mqtt.begin({MQTT_HOST, static_cast<uint16_t>(MQTT_PORT), MQTT_USER, MQTT_PASSWORD, kMqttTls,
+                  kMqttCaPem})) {
     mqtt.setDeviceId(netSettings.deviceId());
     Serial.printf("MQTT: on, broker %s, device ID %s. It connects when the WiFi is up.\n", MQTT_HOST,
                   netSettings.deviceId());
+    if (!mqtt.tls()) Serial.println("MQTT: WARNING: no TLS (LAN test broker only)");
+  } else if (mqtt.configCheck() != BrokerCheck::Ok) {
+    // checkBrokerConfig() refused the settings of secrets.h: MQTT stays off.
+    Serial.printf("MQTT: OFF: broker settings refused: %s\n", brokerCheckText(mqtt.configCheck()));
+    Serial.println("  Fix MQTT_HOST, MQTT_PORT, MQTT_TLS, or MQTT_CA_PEM in src/app/secrets.h and build again.");
   } else {
     Serial.println("ERROR: MQTT: the message queue could not be made, so MQTT is off");
   }

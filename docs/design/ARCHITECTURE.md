@@ -44,7 +44,7 @@ flowchart LR
 | Part | What it does | Status |
 |---|---|---|
 | Firmware on ESP32-S3 | Reads sensors, decides, sends IR, drives screen and buttons, talks MQTT. All automation lives here. | Decided (15 Dec) |
-| MQTT broker | Passes messages between the device and the dashboard. Mosquitto on a laptop for tests, a hosted broker later. Username, password, and TLS are required. | Decided (15 Dec); hosted provider Open |
+| MQTT broker | Passes messages between the device and the dashboard. Mosquitto on a laptop for tests (same WiFi, plain MQTT allowed there only, see decision 14), EMQX Cloud Serverless as the hosted broker (decision 4). Username and password are always required; TLS is required for any hosted broker. | Decided (15 Dec); hosted broker decided 21 Dec |
 | Dashboard | Web app for live data and commands, built with Next.js. | Decided (15 Dec) |
 | Supabase | Only if history or login is needed. | Decided as optional (15 Dec) |
 | Local path | The phone must be able to talk to the device over home WiFi, not only through an internet server. | Decided (16 Dec); method Open |
@@ -279,7 +279,7 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | 1 | Firmware toolchain | **Decided (20 Dec 2026):** PlatformIO with the Arduino framework, on the pioarduino platform. See [firmware/README.md](../../firmware/README.md). | Mufid |
 | 2 | IR library | **Decided (20 Dec 2026):** IRremoteESP8266 (LGPL-2.1, used unmodified as a dependency). | Mufid |
 | 3 | Local access method on home WiFi | For example an HTTP/WebSocket API on the device, or a broker on the home network. | Mufid |
-| 4 | Hosted MQTT broker | **Decided (21 Dec 2026):** HiveMQ Cloud, free plan (Jeka, Raden, Faiz). | Mufid |
+| 4 | Hosted MQTT broker | **Decided (21 Dec 2026, Jeka, Raden, Faiz):** EMQX Cloud Serverless, free plan: TLS only (MQTT over TLS on port 8883), username and password, 1 million session minutes and 1 GB of traffic per month, and with a spend limit of 0 the deployment stops when the quota is used up ([port guide](https://docs.emqx.com/en/cloud/latest/deployments/port_guide_serverless.html)). HiveMQ Cloud was dropped because HiveMQ retires its free plan (Serverless) on 31 Dec 2026: no new clusters, and clients cannot connect after that date ([HiveMQ notice](https://docs.hivemq.com/hivemq-cloud/serverless-end-of-life.html)), and the demo is on 5 Jan 2027. | Mufid |
 | 5 | WiFi provisioning method | **Decided (21 Dec 2026):** setup hotspot with a web page (WiFiManager), started by button 2 or at first boot; WPA2 with a random password shown only on the OLED; 5-minute timeout (Jeka). | Mufid |
 | 6 | OTA method | Local OTA with a password, or download from a server. | Mufid |
 | 7 | Notification sender | Device sends directly, or a server does. | Mufid |
@@ -289,6 +289,7 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | 11 | Boot grace period length | Time after boot before automation may act. **Proposed (21 Dec 2026): 2 minutes.** | Team |
 | 12 | "Too hot" threshold, energy estimate method | Needed for notifications and history. | Team |
 | 13 | Presence when the radar UART is lost (OUT pin only, `degraded`) | May automation turn the AC off on a degraded `Empty`, or wait until the UART is back? **Proposed (21 Dec 2026): automation does not turn the AC off on a degraded state.** | Raden |
+| 14 | TLS for a LAN test broker | **Decided (21 Dec 2026, Raden, SR-10):** TLS may be off only for a LAN test broker (Mosquitto on a laptop on the same WiFi); it is required for any hosted broker. TLS is the default. The firmware enforces it: plain MQTT is refused unless the host is a private IPv4 address or a `.local` name. Order of work: test locally with Mosquitto first, then move to EMQX with TLS. | Raden |
 
 ## 13. Sources
 

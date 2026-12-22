@@ -92,14 +92,19 @@ struct NetStatus {
   bool wifiUp;          // the WiFi is connected and has an IP address
   bool mqttConfigured;  // secrets.h was present at build time
   bool mqttUp;          // the broker connection is up
+  bool mqttRefused = false;  // the broker settings were refused (lib/aura_net/broker_config)
+  bool mqttPlain = false;    // MQTT runs without TLS (a LAN test broker)
 };
 
 // The network line of the home page, in this order of priority:
 //   WiFi not connected, nothing stored:  "net: no setup"
 //   WiFi not connected, login stored:    "net: no wifi"
 //   WiFi up, no secrets.h at build time: "net: off (no secrets)"
+//   WiFi up, broker settings refused:    "net: off (bad config)"
 //   WiFi up, broker connected:           "net: online"
 //   WiFi up, broker not connected:       "net: wifi, no mqtt"
+//   The same two with MQTT without TLS:  "net: mqtt ok (no TLS)" (21 characters)
+//                                        "net: no mqtt (no TLS)"
 // A connected WiFi wins over "no setup", and an MQTT state is never shown without
 // WiFi. Not padded, at most 21 characters.
 void formatNetLine(char *out, size_t size, const NetStatus &status);

@@ -1,4 +1,4 @@
-// The MQTT client: ESP-IDF esp-mqtt over TLS (HiveMQ Cloud), clean session, a Last
+// The MQTT client: ESP-IDF esp-mqtt over TLS (EMQX Cloud Serverless), clean session, a Last
 // Will on the status topic, and a queue of incoming messages for loop(). Arduino only:
 // the file is empty on the computer.
 //
@@ -11,8 +11,10 @@
 // Publishing from loop() uses esp_mqtt_client_enqueue(), which hands the message to the
 // client's task and returns: it does not wait for the network.
 //
-// The certificate of the broker is always checked, against the root certificate in
-// hivemq_root_ca.h. Nothing here skips or weakens that check.
+// With TLS (the default) the certificate of the broker is always checked, against the
+// roots in broker_root_ca.h (or the MQTT_CA_PEM of secrets.h). Nothing here skips or
+// weakens that check. Plain MQTT is possible only for a LAN test broker, and only when
+// broker_config.h accepts the settings: otherwise MQTT stays off.
 
 #pragma once
 
@@ -26,16 +28,19 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "mqtt_client.h"
+#include "broker_config.h"
 #include "net_config.h"
 #include "topics.h"
 
-// What the broker credential of HiveMQ Cloud needs. All four come from secrets.h and
-// must stay valid for the life of the program (string literals).
+// What the broker needs. All of it comes from secrets.h and must stay valid for the life
+// of the program (string literals).
 struct MqttCredentials {
-  const char *host;      // "xxxxxxxx.s1.eu.hivemq.cloud"
-  uint16_t port;         // 8883
+  const char *host;      // "xxxxxxxx.xxx.emqxsl.com", or "laptop.local" for a test broker
+  uint16_t port;         // 8883 (TLS) or 1883 (plain, LAN test broker)
   const char *user;
   const char *password;  // never printed
+  bool tls = true;       // false: plain mqtt:// (checkBrokerConfig allows it for a LAN host only)
+  const char *caPem = nullptr;  // MQTT_CA_PEM; nullptr: the embedded roots
 };
 
 // One incoming message, copied by the client's task.
@@ -48,8 +53,10 @@ struct MqttMessage {
 
 class MqttService {
  public:
-  // Keeps the credentials and makes the queue. Starts nothing: the connection is made by
-  // update() when the WiFi is up. False if the queue could not be made.
+  // Checks the broker settings (broker_config.h), keeps the credentials, and makes the
+  // queue. Starts nothing: the connection is made by update() when the WiFi is up. False,
+  // with enabled() false, if the settings were refused (configCheck() says why) or the
+  // queue could not be made.
   bool begin(const MqttCredentials &credentials);
 
   // The ID that names the topics and the client. Call before the first update(); a
@@ -74,6 +81,9 @@ class MqttService {
   bool pop(MqttMessage &message);
 
   const char *host() const { return credentials_.host; }
+  bool tls() const { return credentials_.tls; }
+  // Ok, or why the broker settings were refused. The reason never has a credential.
+  BrokerCheck configCheck() const { return configCheck_; }
   uint32_t sentCount() const { return sent_.load(); }
   uint32_t receivedCount() const { return received_.load(); }
   uint32_t droppedCount() const { return dropped_.load(); }
@@ -92,6 +102,7 @@ class MqttService {
   bool startClient();
 
   MqttCredentials credentials_ = {};
+  BrokerCheck configCheck_ = BrokerCheck::Ok;
   char deviceId_[32] = {};
   bool idChangedAfterStart_ = false;
   char uri_[96] = {};

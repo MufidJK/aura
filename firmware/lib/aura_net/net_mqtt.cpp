@@ -7,11 +7,14 @@
 #include <string.h>
 
 #include "device_id.h"
-#include "hivemq_root_ca.h"
+#include "broker_root_ca.h"
 #include "payloads.h"
 
 bool MqttService::begin(const MqttCredentials &credentials) {
   credentials_ = credentials;
+  configCheck_ = checkBrokerConfig(credentials.host, credentials.port, credentials.tls,
+                                   credentials.caPem != nullptr);
+  if (configCheck_ != BrokerCheck::Ok) return false;  // refused: no queue, so MQTT stays off
   snprintf(deviceId_, sizeof(deviceId_), "%s", kDefaultDeviceId);
   queue_ = xQueueCreate(kMqttQueueLength, sizeof(MqttMessage));
   return queue_ != nullptr;
@@ -33,8 +36,7 @@ void MqttService::update(bool wifiUp) {
 
 bool MqttService::startClient() {
   if (credentials_.host == nullptr || credentials_.user == nullptr || credentials_.password == nullptr ||
-      snprintf(uri_, sizeof(uri_), "mqtts://%s:%u", credentials_.host,
-               static_cast<unsigned>(credentials_.port)) >= static_cast<int>(sizeof(uri_)) ||
+      !buildBrokerUri(uri_, sizeof(uri_), credentials_.host, credentials_.port, credentials_.tls) ||
       !buildTopic(Topic::Status, deviceId_, statusTopic_, sizeof(statusTopic_)) ||
       !buildTopic(Topic::Cmd, deviceId_, cmdTopic_, sizeof(cmdTopic_)) ||
       !buildTopic(Topic::Config, deviceId_, configTopic_, sizeof(configTopic_))) {
@@ -44,11 +46,16 @@ bool MqttService::startClient() {
   snprintf(clientId_, sizeof(clientId_), "%s", deviceId_);
 
   esp_mqtt_client_config_t config = {};
-  config.broker.address.uri = uri_;  // "mqtts://": TLS
-  // The broker's certificate is checked against this root, and its name against the
-  // host. No skip flag is set anywhere: there is no way to turn the check off.
-  config.broker.verification.certificate = kHivemqRootCaPem;
-  config.broker.verification.certificate_len = 0;  // PEM, terminated: the client measures it
+  config.broker.address.uri = uri_;  // "mqtts://": TLS (the default); "mqtt://": LAN test broker
+  if (credentials_.tls) {
+    // The broker's certificate is checked against these roots (two roots in one PEM
+    // string, or the MQTT_CA_PEM of secrets.h), and its name against the host in the URI
+    // (the same name is sent as SNI). No skip flag is set anywhere: there is no way to
+    // turn the check off.
+    config.broker.verification.certificate =
+        credentials_.caPem != nullptr ? credentials_.caPem : kBrokerRootCaPem;
+    config.broker.verification.certificate_len = 0;  // PEM, terminated: the client measures it
+  }
   config.credentials.username = credentials_.user;
   config.credentials.client_id = clientId_;
   config.credentials.authentication.password = credentials_.password;

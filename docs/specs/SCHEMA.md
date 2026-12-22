@@ -9,7 +9,7 @@
 
 This is the contract between the AURA firmware and the dashboard. Both sides are written against this file, so they can be built separately and still work together. What AURA must do is in [PRD.md](PRD.md); how the parts connect is in [ARCHITECTURE.md](../design/ARCHITECTURE.md).
 
-Decided so far (15 December 2026): messages go through an MQTT broker, with username, password, and TLS. Everything else in this file is a proposal.
+Decided so far (15 December 2026): messages go through an MQTT broker, with username, password, and TLS (TLS may be off only for a LAN test broker, decided 21 December 2026; the hosted broker is EMQX Cloud Serverless). Everything else in this file is a proposal.
 
 ## 1. Conventions
 
@@ -255,3 +255,4 @@ If history (PRD FR-17) is stored in Supabase, a server-side job (not the device)
 |---|---|---|
 | 0.1 | 20 Dec 2026 | First draft. |
 | 0.2 | 21 Dec 2026 | Reasons are now `compressor_wait`, `too_fast`, `no_code`, `boot_grace`, `presence_unknown`, `presence_degraded`, `sensor_error`, `off_code_not_real`, `automation_on`, `unsupported`, `invalid` (`unknown_code` removed). Event `cmd_held` removed: a refused command is not held. `cmd_refused` gets `source`, `id`, `retry_after_s`, `field`. `ac.mode`, `ac.setpoint_c`, `ac.fan` are `null` in this version, and an `ac_set` with them is refused as `unsupported`. A retained `cmd` is ignored, and the device uses a clean session. `config`: which fields are applied (in RAM) and which are ignored, `config/current.ignored`, all-or-nothing, 512-byte limit. `cmd/result`: `ok: true` form, no `reason` when ok. |
+| 0.2 | 21 Dec 2026 | Editorial only, the message format is unchanged: the hosted broker is EMQX Cloud Serverless (TLS, username and password), and TLS may be off only for a LAN test broker. |

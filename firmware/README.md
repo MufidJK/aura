@@ -599,7 +599,7 @@ At the end, type `presence timeout 15` or press the reset button. **Tell the tes
 
 ## WiFi and MQTT
 
-The application connects to your WiFi, corrects the clock from the internet (NTP), and talks to a **HiveMQ Cloud** broker over TLS, following [SCHEMA.md](../docs/specs/SCHEMA.md) (v0.2, Proposed). **All of it is optional: the device does everything else (sensors, screen, buttons, presence, auto-off, the AC) with no WiFi, no internet, and no broker.** Nothing in the main loop waits for the network.
+The application connects to your WiFi, corrects the clock from the internet (NTP), and talks to an **EMQX Cloud Serverless** broker over TLS, following [SCHEMA.md](../docs/specs/SCHEMA.md) (v0.2, Proposed). **All of it is optional: the device does everything else (sensors, screen, buttons, presence, auto-off, the AC) with no WiFi, no internet, and no broker.** Nothing in the main loop waits for the network.
 
 > **Not tested on a board yet.** This part was written and built, not uploaded. The test list below is for the first run on hardware, and **a command that comes over MQTT can switch the AC: it is not merged before Raden approves it** (it goes through the same safety gate as the button).
 
@@ -607,21 +607,75 @@ The application connects to your WiFi, corrects the clock from the internet (NTP
 
 The MQTT login is in a file that is **not in the repository** (this repository is public). Without it the firmware still builds and runs, with MQTT off.
 
-1. Make a free HiveMQ Cloud cluster (hivemq.com, "HiveMQ Cloud", the free plan). Open the cluster. On its overview page you see the **host name** (for example `0123456789abcdef.s1.eu.hivemq.cloud`) and the **TLS port** (`8883`).
-2. In the cluster's **Access Management**, add a **device credential**: a user name and a password, with permission to publish and subscribe. (The dashboard will need its own credential later. Do not reuse this one.)
-3. Copy the example and fill in the four values (in `firmware/src/app/`):
+1. Make a free **EMQX Cloud Serverless** deployment ([cloud.emqx.com](https://cloud.emqx.com/), the Serverless edition, free plan). When it asks for the **spend limit**, set it to **0**: then the deployment stops when the free quota (1 million session minutes and 1 GB of traffic per month) is used up, and nothing is ever billed. Wait until the deployment says *Running*.
+2. In the deployment, open **Access Control**, then **Authentication**, and **Add** a user name and a password for the device. (The dashboard will need its own credential later. Do not reuse this one.)
+3. Open the deployment's **Overview** page and copy the **connection address** (the host name, it ends in `emqxsl.com`) and the **port for MQTT over TLS**, `8883`. A Serverless deployment has TLS only: there is no plain port.
+4. Copy the example and fill in the four values (in `firmware/src/app/`):
 
    ```text
    copy src\app\secrets.example.h src\app\secrets.h
    ```
 
-   `MQTT_HOST`, `MQTT_PORT`, `MQTT_USER`, `MQTT_PASSWORD`. The example holds fake values.
-4. Build and upload. The boot log says `MQTT: on, broker <your host>`. Without the file it says `MQTT: OFF: src/app/secrets.h was not found`, and `status` says so too.
+   `MQTT_HOST`, `MQTT_PORT`, `MQTT_USER`, `MQTT_PASSWORD`. The example holds fake values. Changing the broker never needs a code change, only this file.
+5. Build and upload. The boot log says `MQTT: on, broker <your host>`. Without the file it says `MQTT: OFF: src/app/secrets.h was not found`, and `status` says so too.
 
-`secrets.h` is listed in `.gitignore`: `git status` must **not** show it. Never paste its content in a chat, an issue, or a commit. If it ever leaks, change the credential in HiveMQ Cloud.
+`secrets.h` is listed in `.gitignore`: `git status` must **not** show it. Never paste its content in a chat, an issue, or a commit. If it ever leaks, change the credential in EMQX Cloud.
 
-The broker's certificate is checked on every connection, against the root certificate **ISRG Root X1** that is in [lib/aura_net/hivemq_root_ca.h](lib/aura_net/hivemq_root_ca.h) (public, valid until June 2035). There is no way to turn the check off.
+The broker's certificate is checked on every connection, and so is its name (the host of `secrets.h` is also sent as SNI, which EMQX Serverless needs). The trusted roots are **DigiCert Global Root G2** and **DigiCert Global Root CA**, both in [lib/aura_net/broker_root_ca.h](lib/aura_net/broker_root_ca.h) (public; the header lists their dates and SHA-256 fingerprints). EMQX's own CA file is the G2 root. There is no way to turn the check off.
 
+#### Local test broker (Mosquitto on a laptop)
+
+For the team session, the device can talk to **Mosquitto** on a laptop on the same WiFi first, and move to EMQX with TLS once everything is stable (decided 21 Dec 2026, Raden, SR-10). Mosquitto is an external tool, not part of this repository.
+
+> **Warning.** Plain mode (`MQTT_TLS 0`) is for a **home LAN test only**. It sends the user name and password **unencrypted**. Never use it with a cloud broker: the firmware refuses it, because plain MQTT is accepted only for a host that is a private IPv4 address (`10.x.x.x`, `172.16.x.x` to `172.31.x.x`, `192.168.x.x`) or a name that ends in `.local`. With any other host, MQTT stays off, and the boot log, the `mqtt` command, and the screen (`net: off (bad config)`) say why. The final device uses EMQX with TLS.
+
+1. Install **Mosquitto 2.x** for Windows from [mosquitto.org](https://mosquitto.org/download/). Open a terminal in its folder (for example `C:\Program Files\mosquitto`) or a folder of your own for the files below.
+2. Make `mosquitto.conf` with this content (`1883` is for the device, `9001` is WebSocket for the dashboard):
+
+   ```text
+   listener 1883 0.0.0.0
+   listener 9001 0.0.0.0
+   protocol websockets
+   allow_anonymous false
+   password_file passwd.txt
+   ```
+
+   `protocol websockets` sits under the `listener 9001` line, so it applies to that listener only. `allow_anonymous false` and `password_file` are global.
+3. Make the password file with a user (it asks for the password; `-c` creates the file, so use it only the first time):
+
+   ```text
+   mosquitto_passwd -c passwd.txt aura-test
+   ```
+
+4. Start the broker and leave the window open (`-v` shows every connection and message):
+
+   ```text
+   mosquitto -c mosquitto.conf -v
+   ```
+
+5. Allow it through **Windows Firewall**, on the **private network only**: when Windows asks the first time, tick *Private networks* only and untick *Public networks*; or add an inbound rule for `mosquitto.exe` (TCP, ports 1883 and 9001) with the profile **Private** only. Your WiFi must be set as a *Private* network.
+6. Find the laptop's address with `ipconfig` (the *IPv4 Address* of the WiFi adapter, for example `192.168.x.y`). The ESP32 and the laptop must be on the same WiFi, and some guest WiFi networks do not let devices talk to each other.
+7. In `src/app/secrets.h` (never committed):
+
+   ```text
+   #define MQTT_HOST "192.168.x.y"
+   #define MQTT_PORT 1883
+   #define MQTT_USER "aura-test"
+   #define MQTT_PASSWORD "change-me"
+   #define MQTT_TLS 0
+   ```
+
+   Build and upload. The boot log says `MQTT: WARNING: no TLS (LAN test broker only)`, the `mqtt` command says the same, and the screen shows `net: mqtt ok (no TLS)` once connected.
+8. Test from the laptop, in a second terminal (replace `<ip>`, `<user>`, and `<password>`; the device ID is in the `mqtt` command's answer):
+
+   ```text
+   mosquitto_sub -h <ip> -u <user> -P <password> -t "aura/#" -v
+   mosquitto_pub -h <ip> -u <user> -P <password> -t "aura/<id>/cmd" -m "{\"v\":1,\"id\":\"t1\",\"type\":\"ping\"}"
+   ```
+
+   The first command prints every message of the device. After the second, `aura/<id>/cmd/result` shows `ok: true` (the `ping` of [SCHEMA.md](../docs/specs/SCHEMA.md)). In Windows `cmd.exe` use the quoting above; in PowerShell use `-m '{"v":1,"id":"t1","type":"ping"}'`.
+
+A **local broker with TLS** is also possible: set `MQTT_CA_PEM` in `secrets.h` to the PEM of the CA that signed the broker's certificate (see `secrets.example.h`). With TLS on, the device checks the broker's name, and sends it as SNI. **With the host given as an IP address both fail**, so a local TLS broker needs a **name** (for example `<laptop>.local`) that matches its certificate. `MQTT_CA_PEM` is not allowed with `MQTT_TLS 0`.
 ### 2. Set up the WiFi from a phone
 
 The WiFi name and password are typed on a phone, never in code.
@@ -651,6 +705,8 @@ The second line of page 1:
 | `net: no wifi` | A WiFi is stored, but the device is not connected to it |
 | `net: no setup` | No WiFi is stored: do the setup above |
 | `net: off (no secrets)` | WiFi is up, but this build has no `secrets.h`: MQTT is off |
+| `net: off (bad config)` | WiFi is up, but the broker settings of `secrets.h` were refused (for example plain MQTT to a host that is not on the LAN): MQTT is off. The `mqtt` command says why |
+| `net: mqtt ok (no TLS)` | The broker is connected **without TLS** (LAN test broker). `net: no mqtt (no TLS)` is the same, not connected yet |
 
 ### 4. Commands
 
@@ -659,7 +715,7 @@ The second line of page 1:
 | `wifi` | The network name (never the password), the IP address, the signal, the reason of the last disconnect, and whether the hotspot is open. |
 | `wifi setup` | Opens the setup hotspot (the password is on the screen). |
 | `wifi forget yes` | Erases the stored WiFi login and the device ID. Without `yes` it only explains. |
-| `mqtt` | On or off (and why), connected or not, the broker host, the device ID, the last error, and the counters: sent, received, dropped, publish failures, connects. |
+| `mqtt` | On or off (and why, including refused broker settings and a `WARNING: no TLS` line in plain mode), connected or not, the broker host, the device ID, the last error, and the counters: sent, received, dropped, publish failures, connects. |
 | `status` | Has the same network lines. |
 
 ### 5. What works without the network
@@ -676,7 +732,7 @@ Mark each line, and write down anything that is different.
 - [ ] **A wrong WiFi password**: `wifi` says the reason (wrong password, or the router refused), the screen says `net: no wifi`, and the buttons, presence, and screen keep working. `wifi setup` again fixes it.
 - [ ] **Router off, then on**: the screen goes to `net: no wifi` and nothing else changes; when the router is back, the device reconnects **by itself**, and MQTT after it (about 10 seconds or more later). Write down how long it took.
 - [ ] **Wrong broker login** (a wrong password in `secrets.h`): `mqtt` says `broker refused the login`, the screen says `net: wifi, no mqtt`, and the device works as usual.
-- [ ] **`ac_set` on during the 3-minute rest**: turn the AC off (button or `ac off`), then at once send `{"v":1,"id":"t1","type":"ac_set","power":"on"}` on `aura/<id>/cmd` (for example from the HiveMQ web client). The answer on `cmd/result` must be `ok: false`, `reason: compressor_wait`, and a `retry_after_s` that is about the time left; no IR is sent. After the wait, the same command must work (`ok: true`) and the AC turns on.
+- [ ] **`ac_set` on during the 3-minute rest**: turn the AC off (button or `ac off`), then at once send `{"v":1,"id":"t1","type":"ac_set","power":"on"}` on `aura/<id>/cmd` (for example from `mosquitto_pub` or MQTTX). The answer on `cmd/result` must be `ok: false`, `reason: compressor_wait`, and a `retry_after_s` that is about the time left; no IR is sent. After the wait, the same command must work (`ok: true`) and the AC turns on.
 - [ ] **`ac_set` off** (`{"v":1,"id":"t2","type":"ac_set","power":"off"}`) works at once, also during the rest, and `{"v":1,"id":"t3","type":"ping"}` answers `ok: true`.
 - [ ] **A retained `cmd` is ignored**: publish a command **with the retain flag**, then press reset. The log must say `ignored a retained message on cmd`, and the AC must not change. Then clear it (publish an empty retained message on that topic).
 - [ ] **Unplug and plug in** the power: the device reconnects to the WiFi and to MQTT by itself, with no setup, and sends a `boot` event once. (The retained `status` turns `offline` by itself, about 90 seconds after an unplug.)

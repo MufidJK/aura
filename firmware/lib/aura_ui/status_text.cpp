@@ -188,8 +188,12 @@ void formatNetLine(char *out, size_t size, const NetStatus &status) {
     text = status.wifiStored ? "net: no wifi" : "net: no setup";
   } else if (!status.mqttConfigured) {
     text = "net: off (no secrets)";
+  } else if (status.mqttRefused) {
+    text = "net: off (bad config)";
   } else if (status.mqttUp) {
-    text = "net: online";
+    text = status.mqttPlain ? "net: mqtt ok (no TLS)" : "net: online";
+  } else if (status.mqttPlain) {
+    text = "net: no mqtt (no TLS)";
   }
   putText(out, size, text);
 }
