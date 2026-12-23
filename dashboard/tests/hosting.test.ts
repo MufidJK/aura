@@ -1,34 +1,33 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { loadConfigFromFile } from 'vite'
+import { build as viteBuild, loadConfigFromFile, type Rolldown } from 'vite'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { securityHeaders } from '../tools/security-headers.ts'
 
 const root = join(import.meta.dirname, '..')
 const read = (path: string) => readFileSync(join(root, path))
 
 afterEach(() => {
   vi.unstubAllEnvs()
-  vi.resetModules()
 })
 
-async function vercelConfig(brokerUrl: string) {
-  vi.stubEnv('VITE_MQTT_URL', brokerUrl)
-  return (await import('../vercel.ts')).config
-}
+const vercel = JSON.parse(read('vercel.json').toString())
+const broker = 'wss://broker.example.com:8084/mqtt'
 
 describe('Vercel', () => {
-  test('every page gets the security headers, with the broker of the project setting', async () => {
-    const { headers } = await vercelConfig('wss://broker.example.com:8084/mqtt')
-    const all = headers.find((rule) => rule.source === '/(.*)')?.headers
-    const policy = all?.find((header) => header.key === 'Content-Security-Policy')?.value
-    expect(policy).toContain("connect-src 'self' wss://broker.example.com:8084;")
-    expect(policy).toContain("frame-ancestors 'none'")
-    expect(all).toContainEqual({ key: 'X-Content-Type-Options', value: 'nosniff' })
+  test('every page gets the same security headers as in the team test, with any wss:// address', () => {
+    const { headers } = vercel.headers.find((rule: { source: string }) => rule.source === '/(.*)')
+    const sent = Object.fromEntries(headers.map(({ key, value }: Record<string, string>) => [key, value]))
+    const expected = securityHeaders(broker)
+    expect(sent).toEqual({
+      ...expected,
+      'Content-Security-Policy': expected['Content-Security-Policy']?.replace('wss://broker.example.com:8084', 'wss:'),
+      'X-Robots-Tag': 'noindex',
+    })
   })
 
-  test('only main goes online', async () => {
-    const { git } = await vercelConfig('')
-    expect(git.deploymentEnabled).toEqual({ '**': false, main: true })
+  test('only main goes online', () => {
+    expect(vercel.git.deploymentEnabled).toEqual({ '**': false, main: true })
   })
 
   const build = () =>
@@ -48,9 +47,19 @@ describe('Vercel', () => {
     vi.stubEnv('VERCEL', '')
     await expect(build()).resolves.toBeTruthy()
     vi.stubEnv('VERCEL', '1')
-    vi.stubEnv('VITE_MQTT_URL', 'wss://broker.example.com:8084/mqtt')
+    vi.stubEnv('VITE_MQTT_URL', broker)
     await expect(build()).resolves.toBeTruthy()
   })
+
+  test('the built page itself allows a connection to the broker only', async () => {
+    vi.stubEnv('VITE_MQTT_URL', broker)
+    const { output } = (await viteBuild({ root, logLevel: 'silent', build: { write: false } })) as Rolldown.RolldownOutput
+    const html = output.find((file) => file.fileName === 'index.html')
+    const source = html?.type === 'asset' ? String(html.source).replaceAll('&#39;', "'") : ''
+    const policy = `<meta http-equiv="Content-Security-Policy" content="connect-src 'self' wss://broker.example.com:8084">`
+    expect(source).toContain(policy)
+    expect(source.indexOf(policy)).toBeLessThan(source.indexOf('<script'))
+  }, 60_000)
 })
 
 describe('installing the page', () => {

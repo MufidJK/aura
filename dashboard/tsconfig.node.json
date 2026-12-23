@@ -21,5 +21,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "vercel.ts", "tools", "tests"]
+  "include": ["vite.config.ts", "tools", "tests"]
 }
