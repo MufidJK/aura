@@ -76,7 +76,10 @@ export function presenceView(state: DeviceState, lost: boolean): PresenceView {
   if (lost || deviceOnline(state) === false) return { kind: 'unknown', radarOk: true }
   if (state.telemetry === null) return { kind: 'waiting' }
   const { presence, radar } = state.telemetry.body
-  if (presence !== 'occupied') return { kind: presence, radarOk: radar.ok }
+  if (presence !== 'occupied') {
+    // Without a working radar, "nobody is there" is a guess.
+    return { kind: radar.ok ? presence : 'unknown', radarOk: radar.ok }
+  }
 
   const none = { kind: presence, radarOk: radar.ok, movement: null, distanceCm: null }
   if (!radar.ok) return none

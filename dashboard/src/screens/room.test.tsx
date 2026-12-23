@@ -171,9 +171,10 @@ describe('presence', () => {
     expect(screen.getByRole('heading', { name: words })).toBeTruthy()
     expect(line()).toBeNull()
   })
-  test('a failed radar is named', () => {
-    show([online, telemetry({ presence: 'unknown', ...radar({ target: null, ok: false }) })])
+  test('a failed radar is named, and the room is not called empty', () => {
+    show([online, telemetry({ presence: 'empty', ...radar({ target: null, ok: false }) })])
     expect(region('Keberadaan orang belum diketahui').getByText('Sensor bermasalah')).toBeTruthy()
+    expect(screen.queryByText('Kamar kosong')).toBeNull()
   })
 })
 
