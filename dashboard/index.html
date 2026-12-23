@@ -4,8 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#e9eff0" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0d191d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#e9eff0" media="(prefers-color-scheme: light)" data-scheme="light" />
+    <meta name="theme-color" content="#0d191d" media="(prefers-color-scheme: dark)" data-scheme="dark" />
+    <!-- Not a module: it has to run before the first paint, or the wrong theme flashes. -->
+    <script src="/theme.js"></script>
     <!-- AURA has no logo yet, so the page asks for no icon. -->
     <link rel="icon" href="data:," />
     <title>AURA</title>

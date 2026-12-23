@@ -1,4 +1,6 @@
-import type { StateMessage, TelemetryMessage } from '../src/contract/messages.ts'
+import type { Reason, StateMessage, TelemetryMessage } from '../src/contract/messages.ts'
+import { isTimeoutAllowed, MAX_OUTGOING_BYTES, type Power, type Settings } from '../src/contract/outgoing.ts'
+import type { CommandTopicKind } from '../src/contract/topics.ts'
 
 export interface Outgoing {
   topic: string
@@ -10,7 +12,16 @@ export interface Outgoing {
 type Presence = TelemetryMessage['presence']
 type Movement = 'moving' | 'still'
 
+interface Refusal {
+  reason: Reason
+  retryAfterS?: number
+}
+
+const DEFAULT_SETTINGS: Settings = { empty_off: true, empty_timeout_s: 900, quiet_mode: false }
+/** Known fields of `config` that this version does not apply. */
+const IGNORED_SETTINGS = ['screen_off_when_dark', 'schedules']
 const COMPRESSOR_REST_MS = 180_000
+const MIN_SEND_GAP_MS = 2_000
 const STATE_INTERVAL_MS = 5_000
 const MAX_DISTANCE_CM = 600
 
@@ -51,6 +62,12 @@ export class DeviceSimulator {
   private restSince: number | null = null
   private lastWait = 0
   private stateSentAt = 0
+  private codesLearned = true
+  private silent = false
+  /** The last infrared code that went out, for the 2 s rule. */
+  private irSentAt: number | null = null
+  private settings = DEFAULT_SETTINGS
+  private ignored: string[] = []
 
   constructor(deviceId: string, random: () => number = Math.random) {
     this.deviceId = deviceId
@@ -70,6 +87,10 @@ export class DeviceSimulator {
     return Math.max(0, Math.ceil((this.restSince + COMPRESSOR_REST_MS - now) / 1000))
   }
 
+  private currentConfig(): Outgoing {
+    return this.message('config/current', { ...this.settings, ignored: this.ignored }, true)
+  }
+
   will(): Outgoing {
     return this.message('status', { online: false }, true)
   }
@@ -83,11 +104,7 @@ export class DeviceSimulator {
     const messages = [
       this.message('status', { online: true, fw: '0.0.0-sim', ts: seconds(now) }, true),
       this.state(now),
-      this.message(
-        'config/current',
-        { empty_off: true, empty_timeout_s: 900, quiet_mode: false, ignored: [] },
-        true,
-      ),
+      this.currentConfig(),
     ]
     if (firstTime) messages.push(this.event('boot', { reset_reason: 'power_on' }, now))
     return messages
@@ -110,8 +127,11 @@ export class DeviceSimulator {
         ts: seconds(now),
         ac,
         compressor_wait_s: this.lastWait,
-        automation: { empty_off: true, empty_timeout_s: 900 },
-        quiet_mode: false,
+        automation: {
+          empty_off: this.settings.empty_off,
+          empty_timeout_s: this.settings.empty_timeout_s,
+        },
+        quiet_mode: this.settings.quiet_mode,
       },
       true,
     )
@@ -153,14 +173,108 @@ export class DeviceSimulator {
     return over || now - this.stateSentAt >= STATE_INTERVAL_MS ? [this.state(now)] : []
   }
 
-  /** The button on the device. An ON during the compressor rest does nothing. */
-  pressAcButton(power: 'on' | 'off', now: number): { messages: Outgoing[]; waitSeconds: number } {
+  /** The rules of the safety gate in the firmware, in the same order. */
+  private refusal(power: Power, now: number): Refusal | null {
+    if (!this.codesLearned) return { reason: 'no_code' }
+    const gap = this.irSentAt === null ? 0 : this.irSentAt + MIN_SEND_GAP_MS - now
+    if (gap > 0) return { reason: 'too_fast', retryAfterS: Math.ceil(gap / 1000) }
     const wait = this.waitSeconds(now)
-    if (power === 'on' && wait > 0) return { messages: [], waitSeconds: wait }
+    if (power === 'on' && wait > 0) return { reason: 'compressor_wait', retryAfterS: wait }
+    return null
+  }
+
+  private switchAc(power: Power, source: 'button' | 'app', now: number): void {
     this.power = power
-    this.source = 'button'
-    this.restSince = power === 'off' ? now : null
-    return { messages: [this.state(now)], waitSeconds: this.lastWait }
+    this.source = source
+    this.irSentAt = now
+    if (power === 'off') this.restSince = now
+  }
+
+  /** The button on the device. When it is refused, the device only shows it on its own screen. */
+  pressAcButton(power: Power, now: number): { messages: Outgoing[]; refused: Reason | null; waitSeconds: number } {
+    const refusal = this.refusal(power, now)
+    if (refusal) return { messages: [], refused: refusal.reason, waitSeconds: refusal.retryAfterS ?? 0 }
+    this.switchAc(power, 'button', now)
+    return { messages: [this.state(now)], refused: null, waitSeconds: this.lastWait }
+  }
+
+  /** A message on `cmd` or `config`, and what the device answers. */
+  receive(kind: CommandTopicKind, payload: Uint8Array, retained: boolean, now: number): Outgoing[] {
+    if (this.silent || payload.byteLength > MAX_OUTGOING_BYTES) return []
+    const fields = readObject(payload)
+    return kind === 'cmd' ? this.receiveCommand(fields, retained, now) : this.receiveConfig(fields, now)
+  }
+
+  private receiveCommand(fields: Fields | null, retained: boolean, now: number): Outgoing[] {
+    // An old command is never acted on, and without a readable id there is nobody to answer.
+    if (retained || !fields) return []
+    const { id, v, type, power } = fields
+    if (typeof id !== 'string' || id.length < 1 || id.length > 32) return []
+
+    const refuse = ({ reason, retryAfterS }: Refusal) => {
+      const retry = retryAfterS === undefined ? {} : { retry_after_s: retryAfterS }
+      return [
+        this.message('cmd/result', { id, ok: false, reason, ...retry }, false),
+        this.event('cmd_refused', { reason, source: 'app', id, ...retry }, now),
+      ]
+    }
+    const accepted = this.message('cmd/result', { id, ok: true }, false)
+
+    if (v !== 1) return refuse({ reason: 'invalid' })
+    if (type === 'ping') return [accepted]
+    if (type === 'ir_send' || type === 'ir_learn') return refuse({ reason: 'unsupported' })
+    if (type !== 'ac_set' || (power !== 'on' && power !== 'off')) return refuse({ reason: 'invalid' })
+    if ('mode' in fields || 'setpoint_c' in fields || 'fan' in fields) return refuse({ reason: 'unsupported' })
+
+    const refusal = this.refusal(power, now)
+    if (refusal) return refuse(refusal)
+    this.switchAc(power, 'app', now)
+    return [accepted, this.state(now)]
+  }
+
+  private receiveConfig(fields: Fields | null, now: number): Outgoing[] {
+    const refuse = (field?: string) => [
+      this.event('cmd_refused', { reason: 'invalid', source: 'app', ...(field && { field }) }, now),
+    ]
+    if (!fields) return refuse()
+    if (fields.v !== 1) return refuse('v')
+    const wanted = { ...this.settings, ...fields }
+    if (typeof wanted.empty_off !== 'boolean') return refuse('empty_off')
+    if (typeof wanted.empty_timeout_s !== 'number') return refuse('empty_timeout_s')
+    if ('empty_timeout_s' in fields && !isTimeoutAllowed(wanted.empty_timeout_s)) return refuse('empty_timeout_s')
+    if (typeof wanted.quiet_mode !== 'boolean') return refuse('quiet_mode')
+
+    const { empty_off, empty_timeout_s, quiet_mode } = wanted
+    this.ignored = IGNORED_SETTINGS.filter((name) => name in fields)
+    const changed = this.apply({ empty_off, empty_timeout_s, quiet_mode })
+    // Like the firmware: the answer at once, and again after the `state` that a change causes.
+    return changed ? [this.currentConfig(), this.state(now), this.currentConfig()] : [this.currentConfig()]
+  }
+
+  private apply(settings: Settings): boolean {
+    const before = JSON.stringify(this.settings)
+    this.settings = settings
+    return JSON.stringify(settings) !== before
+  }
+
+  get settingsInUse(): Settings {
+    return this.settings
+  }
+
+  /** The settings menu or the serial console of the device. The console allows other timeouts. */
+  changeSettings(change: Partial<Settings>, now: number): Outgoing[] {
+    return this.apply({ ...this.settings, ...change }) ? [this.state(now), this.currentConfig()] : []
+  }
+
+  toggleCodes(): boolean {
+    this.codesLearned = !this.codesLearned
+    return this.codesLearned
+  }
+
+  /** Silent: it receives commands and settings, and does and says nothing. */
+  toggleSilent(): boolean {
+    this.silent = !this.silent
+    return this.silent
   }
 
   setPresence(presence: Presence): void {
@@ -178,6 +292,17 @@ export class DeviceSimulator {
   toggleSensorError(now: number): Outgoing[] {
     this.sensorOk = !this.sensorOk
     return [this.event(this.sensorOk ? 'sensor_ok' : 'sensor_error', { sensor: 'room' }, now)]
+  }
+}
+
+type Fields = Record<string, unknown>
+
+function readObject(payload: Uint8Array): Fields | null {
+  try {
+    const value: unknown = JSON.parse(new TextDecoder().decode(payload))
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Fields) : null
+  } catch {
+    return null
   }
 }
 

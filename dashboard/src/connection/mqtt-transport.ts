@@ -1,9 +1,20 @@
 import mqtt from 'mqtt'
-import { deviceTopics } from '../contract/topics.ts'
-import type { ConnectionState, OpenTransport, Transport, TransportListeners, TransportOptions } from './transport.ts'
+import { commandTopic, deviceTopics, type CommandTopicKind } from '../contract/topics.ts'
+import type {
+  ConnectionState,
+  OpenTransport,
+  SentMessage,
+  Transport,
+  TransportListeners,
+  TransportOptions,
+} from './transport.ts'
 
 // CONNACK codes 4 (bad user name or password) and 5 (not authorized).
 const LOGIN_REFUSED = [4, 5]
+
+// Decided here and not by the caller. A retained command would be an order that never ends, and
+// the device keeps no settings of its own, so the broker has to keep them.
+const RETAIN: Record<CommandTopicKind, boolean> = { cmd: false, config: true }
 
 // Random, and without the email. `crypto.getRandomValues` also exists on http://<ip>.
 function randomClientId(): string {
@@ -46,9 +57,21 @@ export function openMqttTransport(
     resubscribe: false,
   })
 
+  // MQTT.js keeps a QoS 1 message until the broker acknowledges it, and sends it again after a
+  // reconnect. For an AC that is "on" minutes after the press. So nothing stays in here: an
+  // entry is an object and not only its ID, because MQTT.js uses the IDs again.
+  const unacknowledged = new Set<{ id: number }>()
+  const withdraw = (entry: { id: number }) => {
+    if (unacknowledged.delete(entry)) client.removeOutgoingMessage(entry.id)
+  }
+  const withdrawAll = () => {
+    for (const entry of [...unacknowledged]) withdraw(entry)
+  }
+
   const end = (state: ConnectionState) => {
     if (ended) return
     ended = true
+    withdrawAll()
     client.removeAllListeners()
     // MQTT.js can still report an error for the socket it is closing.
     client.on('error', () => {})
@@ -66,9 +89,25 @@ export function openMqttTransport(
   client.on('error', (error) => {
     if (isLoginRefused(error)) end('refused')
   })
-  client.on('close', () => report(wasConnected ? 'reconnecting' : 'unreachable'))
+  client.on('close', () => {
+    withdrawAll()
+    report(wasConnected ? 'reconnecting' : 'unreachable')
+  })
 
-  return { disconnect: () => end('closed') }
+  const publish = (kind: CommandTopicKind, payload: string): SentMessage | null => {
+    // Both: `client.connected` is already true while MQTT.js still prepares the connection.
+    if (ended || current !== 'connected' || !client.connected) return null
+    const entry = { id: 0 }
+    unacknowledged.add(entry)
+    // The callback is the acknowledgement, or an error. Both mean: MQTT.js holds it no longer.
+    client.publish(commandTopic(deviceId, kind), payload, { qos: 1, retain: RETAIN[kind] }, () => {
+      unacknowledged.delete(entry)
+    })
+    entry.id = client.getLastMessageId()
+    return { withdraw: () => withdraw(entry) }
+  }
+
+  return { publish, disconnect: () => end('closed') }
 }
 
 export const openTransport: OpenTransport = (options, listeners) => openMqttTransport(options, listeners)

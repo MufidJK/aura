@@ -1,6 +1,10 @@
 import type { AcSource, EventDetail, Reason } from '../contract/messages.ts'
-import type { DeviceEvent } from '../device/reduce.ts'
-import { formatWhole } from './format.ts'
+import type { Power } from '../contract/outgoing.ts'
+import { SUCCESS_SHOWN_MS, type AcCommand } from '../device/control.ts'
+import type { DeviceEvent, DeviceState } from '../device/reduce.ts'
+import { deviceOnline } from '../device/selectors.ts'
+import type { SettingsChange } from '../device/settings.ts'
+import { formatCountdown, formatWhole } from './format.ts'
 
 /** All UI text, in Indonesian. This is the only file with words that a user reads. */
 export const text = {
@@ -22,11 +26,15 @@ export const text = {
     },
   },
   header: {
-    logout: 'Keluar',
     online: 'Online',
     offline: 'Offline',
     checking: 'Memeriksa',
     disconnected: 'Terputus',
+  },
+  nav: {
+    label: 'Halaman',
+    room: 'Kamar',
+    settings: 'Pengaturan',
   },
   announce: {
     online: 'Alat online',
@@ -73,10 +81,54 @@ export const text = {
     lastKnown: 'Status terakhir yang diketahui.',
     wait: (time: string) => `Bisa dinyalakan ${time} lagi`,
     waitReason: 'Jeda 3 menit untuk melindungi kompresor AC.',
+    turnOn: 'Nyalakan AC',
+    turnOff: 'Matikan AC',
+    sending: 'Mengirim',
+    accepted: 'Perintah sudah dikirim ke AC.',
+    notSent: 'Perintah tidak dikirim karena koneksi terputus.',
+    noAnswer:
+      'Alat belum menjawab. Perintah mungkin tetap sampai, jadi cek AC sebelum mencoba lagi.',
   },
   events: {
     title: 'Kejadian terakhir',
     empty: 'Belum ada kejadian sejak halaman dibuka.',
+  },
+  settings: {
+    title: 'Pengaturan',
+    device: {
+      title: 'Alat',
+      emptyOff: 'Matikan AC otomatis',
+      emptyOffHelp: 'Kalau tidak ada orang di kamar.',
+      timeout: 'Matikan AC setelah kamar kosong selama',
+      timeoutOutside: 'Lama tunggu sekarang di luar batas aplikasi. Pilih lama tunggu dulu.',
+      quiet: 'Mode senyap',
+      quietHelp: 'Bunyi pendek di alat dimatikan.',
+      status: {
+        idle: 'Berlaku untuk semua anggota.',
+        saving: 'Menyimpan',
+        saved: 'Tersimpan di alat. Berlaku untuk semua anggota.',
+        refused: 'Setelan ditolak alat. Yang tampil adalah setelan yang dipakai alat.',
+        unknown: 'Alat belum menjawab. Yang tampil adalah setelan yang dipakai alat.',
+        offline: 'Setelan bisa diubah kalau alat online.',
+        waiting: 'Menunggu setelan dari alat',
+      },
+    },
+    theme: {
+      title: 'Tampilan',
+      scope: 'Hanya untuk perangkat ini.',
+      choices: { system: 'Ikuti perangkat', light: 'Terang', dark: 'Gelap' },
+    },
+    info: {
+      title: 'Info alat',
+      name: 'Nama',
+      firmware: 'Versi firmware',
+      lastData: 'Data terakhir',
+      unknown: 'Belum diketahui',
+    },
+    account: {
+      title: 'Akun',
+      logout: 'Keluar',
+    },
   },
 }
 
@@ -89,7 +141,7 @@ const SOURCES: Record<AcSource, string> = {
   remote: 'lewat remote AC',
 }
 
-export function acChangeText(power: 'on' | 'off', source: AcSource): string {
+export function acChangeText(power: Power, source: AcSource): string {
   return `${power === 'on' ? 'Dinyalakan' : 'Dimatikan'} ${SOURCES[source]}`
 }
 
@@ -119,6 +171,66 @@ function lookUp(words: Record<string, string>, key: string | null | undefined, o
   return key && Object.hasOwn(words, key) ? words[key]! : other
 }
 
+const reasonText = (reason: string | null | undefined): string =>
+  lookUp(REASON_TEXT, reason, 'alasannya belum dikenal')
+
+/** `retrySeconds` is 0 when there is no time to wait, or when the button already shows it. */
+export function refusedText(power: Power, reason: string | null, retrySeconds: number): string {
+  const refused = `AC belum ${power === 'on' ? 'dinyalakan' : 'dimatikan'}: ${reasonText(reason)}.`
+  const help = reason === 'no_code' ? ' Rekam kode remote di alat dulu.' : ''
+  const time = retrySeconds > 0 ? ` Coba lagi dalam ${formatCountdown(retrySeconds)}.` : ''
+  return refused + help + time
+}
+
+const isRecent = (at: number, now: number) => now - at < SUCCESS_SHOWN_MS
+
+/** The line under the AC button, or null when there is nothing to say. */
+export function acAnswerText(command: AcCommand | null, now: number, retrySeconds: number): string | null {
+  switch (command?.phase) {
+    case 'accepted':
+      return isRecent(command.at, now) ? text.ac.accepted : null
+    case 'refused':
+      return refusedText(command.power, command.reason, retrySeconds)
+    case 'unknown':
+      return text.ac.noAnswer
+    case 'not_sent':
+      return text.ac.notSent
+    default:
+      return null
+  }
+}
+
+/** How the last change of a setting ended, or null. */
+export function settingsOutcomeText(change: SettingsChange | null, now: number): string | null {
+  const words = text.settings.device.status
+  if (change === null || change.phase === 'saving') return null
+  if (change.phase === 'saved') return isRecent(change.at, now) ? words.saved : null
+  return words[change.phase]
+}
+
+/** The line under the title "Alat". */
+export function settingsStatusText(
+  change: SettingsChange | null,
+  device: DeviceState,
+  connected: boolean,
+  now: number,
+): string {
+  const words = text.settings.device.status
+  if (device.config === null) return words.waiting
+  if (change?.phase === 'saving') return words.saving
+  if (change?.phase === 'unknown') return words.unknown
+  if (!connected || deviceOnline(device) !== true) return words.offline
+  return settingsOutcomeText(change, now) ?? words.idle
+}
+
+function refusedEventText({ reason, source, id }: EventDetail): string {
+  if (source === 'automation' && reason !== 'automation_on') {
+    return `AC tidak dimatikan otomatis: ${reasonText(reason)}`
+  }
+  const subject = source === 'app' && id === undefined ? 'Setelan' : 'Perintah AC'
+  return `${subject} ditolak: ${reasonText(reason)}`
+}
+
 export function eventText(type: DeviceEvent['type'], detail: EventDetail): string {
   switch (type) {
     case 'boot':
@@ -127,6 +239,10 @@ export function eventText(type: DeviceEvent['type'], detail: EventDetail): strin
       return detail.empty_for_s === undefined
         ? 'AC dimatikan otomatis, kamar kosong'
         : `AC dimatikan otomatis, kamar kosong ${formatWhole(detail.empty_for_s / 60)} menit`
+    case 'ac_changed': {
+      const power = detail.power === 'on' ? 'dinyalakan' : 'dimatikan'
+      return `AC ${power} ${lookUp(SOURCES, detail.source, '')}`.trim()
+    }
     case 'schedule_run':
       return 'Jadwal dijalankan'
     case 'remote_seen':
@@ -134,7 +250,7 @@ export function eventText(type: DeviceEvent['type'], detail: EventDetail): strin
       if (detail.power === 'off') return 'AC dimatikan lewat remote AC'
       return 'Remote AC dipakai'
     case 'cmd_refused':
-      return `Perintah AC ditolak: ${lookUp(REASON_TEXT, detail.reason, 'alasannya belum dikenal')}`
+      return refusedEventText(detail)
     case 'sensor_error':
       return `${lookUp(SENSORS, detail.sensor, 'Sensor')} bermasalah`
     case 'sensor_ok':

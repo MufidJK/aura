@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Proposed.** Decisions marked Decided were made by the team; the rest is for review. |
-| Last updated | 22 December 2026 |
+| Last updated | 23 December 2026 |
 | Owner | Mufid (software) |
 | Message contract | [SCHEMA.md](../specs/SCHEMA.md), **version 0.2** (on the branch `mufid/firmware-ir-flash` until PR #26 is merged) |
 | Visual design | [dashboard/DESIGN.md](../../dashboard/DESIGN.md) |
@@ -101,18 +101,24 @@ Rules:
 
 The dashboard asks, the device decides. The 3-minute rule and all other safety rules stay in the firmware.
 
-1. The button is active only when the broker is connected **and** the device is online **and** no other command is waiting. For "on", the countdown must also be zero. "Off" is never blocked by the countdown.
+This is built (part 2). The rules are in `src/device/control.ts` and `src/session/session.ts`, and the removal is in `src/connection/mqtt-transport.ts`.
+
+1. The button is active only when the broker is connected **and** the device is online **and** no other command is waiting. For "on", the countdown must also be zero. "Off" is never blocked by the countdown. When the state of the AC is unknown, there is a button for both.
 2. Publish `ac_set` with only `power`, a new `id`, QoS 1, **retain off**.
-3. Wait for `cmd/result` with that `id`, at most 10 s. Show success, or the reason in plain words with the time left. No answer: say that the result is unknown and show the state from the device.
+3. Wait for `cmd/result` with that `id`, at most 10 s. Show success, or the reason in plain words with the time left. No answer: say that the result is unknown and show the state from the device. An answer that comes later replaces "unknown".
 4. The screen never changes the AC state by itself. It waits for `state`.
 
 **No late commands.** An MQTT client library normally keeps messages while the connection is down and sends them after it reconnects. This was tested with MQTT.js 5.18 and Mosquitto: a command published while offline (QoS 0 and QoS 1), and a QoS 1 command that was on its way when the connection broke, all reached the device after the reconnect. For an AC that means "on" minutes after the press, maybe in an empty room. So:
 
 - never publish a command while `connected` is false, and set `queueQoSZero: false`;
-- when the connection closes, remove every waiting command from the client with `removeOutgoingMessage` and report it as "not sent". Tested: the device then receives nothing;
-- both cases have automated tests against a real broker.
+- when the connection closes, and also when 10 s have passed without an answer, remove every waiting message from the client with `removeOutgoingMessage`. Tested: it is not sent again after the reconnect;
+- report the two cases differently. **Never sent:** there was no connection at the moment of the press, so nothing left the page, and it says "not sent". **Unknown:** the message left the page and the connection closed, or no answer came. It may have reached the device, so the page says that nobody knows and asks to look at the AC. It never says "not sent" here;
+- nothing is tried again by itself: one press is at most one message;
+- all cases have automated tests against a real broker (`tests/publish.test.ts`, `tests/control.test.ts`). Without the removal, those tests fail.
 
-Settings are sent on `config`, **retained**, always with all three fields. The screen shows a change as done only when `config/current` has it. If two members change settings at once, the last one wins.
+This guards against **our own code** sending late. A network that holds a message is a different case: see section 12, question 4.
+
+Settings are sent on `config`, **retained**, always with all three fields, and only when a member changes one: nothing is sent when the page opens or reconnects. The same rules against late messages hold. The screen shows a change as done only when `config/current` has it. If two members change settings at once, the last one wins. The device can have a timeout outside the limits of the app (from its console). It would refuse every change with that value in it, so the page asks for a new timeout first.
 
 ## 8. Login and accounts
 
@@ -170,8 +176,8 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 |---|---|---|
 | Unit | Vitest | Message checks (good, broken, missing, too long), reducer, freshness, countdown, button rules, broker address rules, every `reason` has a text |
 | Integration | Vitest with the development broker | Login right and wrong, commands and answers, **no late command** in both cases, reconnect |
-| Browser | Playwright (part 2) | Login to AC command on a phone size, both themes, keyboard only |
-| CI | GitHub Actions, job `dashboard-ok` | Lint, types, unit and integration tests, build, `npm audit` for production packages |
+| Browser | Playwright with Chromium, on the built page with its security headers | Login to AC command, refused, no answer, lost connection, settings, theme without a flash, keyboard only, no sideways scrolling, no console error. On a phone and a laptop size, in both themes |
+| CI | GitHub Actions, job `dashboard-ok` | Lint, types, unit and integration tests, build, `npm audit` for production packages, browser tests |
 
 ## 11. Build order
 
@@ -188,6 +194,10 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 | 1 | Control when the internet is down (FR-11): how the phone reaches the device. | Mufid |
 | 2 | Hosting for stage 3: Vercel (proposed) or Cloudflare Pages. | Mufid |
 | 3 | Light words such as "dim" or "bright" next to the lux value need limits measured in a real room. | Team |
+| 4 | A command can still arrive late when **the network**, not our code, holds it: the WiFi stops without closing the connection, and the operating system or the broker delivers the message seconds later. Only the device can refuse it. Proposal for SCHEMA v0.3: a send time in `cmd`, and the device refuses a command older than about 10 s. | Mufid, Raden |
+| 5 | The settings menu on the device and the retained `config`: a change on the device is replaced by the last setting of the app at the next connect. Decide who wins. | Mufid, Raden |
+| 6 | SCHEMA v0.3 could send the time of the last AC change. Today the page only knows it when it saw the change, and otherwise says "before 09.12". | Mufid, Raden |
+| 7 | If AURA believes that the AC is off while it is on, the page offers only "Nyalakan AC" (turn on). Is a way to send "off" again needed? | Mufid, Raden |
 
 ## 13. Sources
 

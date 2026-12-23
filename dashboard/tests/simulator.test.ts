@@ -25,7 +25,7 @@ test('everything it can send fits the contract, and only the three states are re
     device.telemetry(START),
     ...device.toggleSensorError(START),
     ...device.pressAcButton('on', START + 200_000).messages,
-    ...device.pressAcButton('off', START + 201_000).messages,
+    ...device.pressAcButton('off', START + 202_000).messages,
   ]
   for (const message of all) {
     expect(parse(message.topic, JSON.stringify(message.body))).toMatchObject({ ok: true })
@@ -51,7 +51,7 @@ describe('AC button', () => {
       compressor_wait_s: 180,
     })
     const early = device.pressAcButton('on', START + 61_000)
-    expect(early).toEqual({ messages: [], waitSeconds: 120 })
+    expect(early).toEqual({ messages: [], refused: 'compressor_wait', waitSeconds: 120 })
     const late = device.pressAcButton('on', START + 181_000)
     expect(body(late.messages, 'state')).toMatchObject({ ac: { power: 'on' }, compressor_wait_s: 0 })
   })

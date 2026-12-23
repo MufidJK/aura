@@ -21,6 +21,15 @@ export function formatMoment(at: number, now: number): string {
   return isToday ? time : `${day.format(at)} ${time}`
 }
 
+/** A length of time in words: "7 menit", "1 jam", "1 menit 30 detik". */
+export function formatDuration(seconds: number): string {
+  if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600} jam`
+  const minutes = Math.floor(seconds / 60)
+  const rest = Math.round(seconds % 60)
+  if (rest === 0) return `${minutes} menit`
+  return minutes === 0 ? `${rest} detik` : `${minutes} menit ${rest} detik`
+}
+
 export function formatCountdown(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }

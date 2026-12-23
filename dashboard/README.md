@@ -2,7 +2,12 @@
 
 App to monitor the condition of the room and control the AC from a phone, over the internet or over local WiFi.
 
-This is **part 1**: login and a live, read-only Room screen. It shows temperature, humidity, light, presence, the state of the AC, and what happened since the page was opened. It works with a simulated device, and it cannot send anything to the device yet.
+This is **part 2**: login, and two pages.
+
+- **Kamar** (room): temperature, humidity, light, presence, the state of the AC, what happened since the page was opened, and the button that turns the AC on or off.
+- **Pengaturan** (settings): automatic off, its waiting time, and quiet mode for everybody; the theme for this browser; and log out.
+
+It works with a simulated device. An AC command is never kept and sent later: see section 7 of the design.
 
 - How it works and stays safe: [docs/design/DASHBOARD.md](../docs/design/DASHBOARD.md)
 - How it looks and what it says: [DESIGN.md](DESIGN.md)
@@ -31,7 +36,14 @@ npm run dev:device -- --fast    # terminal 2: simulated device, a new reading ev
 npm run dev                     # terminal 3: the page
 ```
 
-Open <http://localhost:5173> and log in with the example account that the broker prints. The simulated device prints its keys: change the presence, break a sensor, turn the AC on and off, or lose the connection, and watch the page.
+Open <http://localhost:5173> and log in with the example account that the broker prints. The simulated device prints its keys: change the presence, break a sensor, turn the AC on and off, or lose the connection, and watch the page. These keys test the answers to the page:
+
+| Key | What it does |
+|---|---|
+| `i` | The device has forgotten the remote codes of the AC, so it refuses every AC command. Again: it knows them. |
+| `n` | The device receives everything and stays silent. Again: it answers. |
+| `1`, `2`, `3` | The settings menu on the device: automatic off, the next waiting time, quiet mode |
+| `4` | A waiting time of 2 minutes. Only the console of the device allows it, so the page asks for a new one. |
 
 The development broker and its accounts can only be reached from your own laptop. If it says that a port is busy, Mosquitto is probably running.
 
@@ -119,6 +131,15 @@ To remove a member, delete the account with `mosquitto_passwd.exe -D C:\aura-bro
 | `npm run typecheck` | TypeScript |
 | `npm test` | Unit, screen, and integration tests. The integration tests start their own broker on free ports. |
 | `npm run build` | Types and the files for the browser, in `dist/` |
+| `npm run test:e2e` | The built page in Chromium, with its own broker and simulated device. It can run next to the three terminals above. |
+
+`npm run test:e2e` needs the browser that belongs to this Playwright version. Install it once, and again when Playwright is updated:
+
+```bash
+npx playwright install chromium
+```
+
+When a browser test fails, a screenshot is in `node_modules/.e2e/results/`.
 
 The same checks run on every pull request (`.github/workflows/dashboard.yml`).
 
@@ -130,14 +151,15 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`).
 | `src/device/` | The state of the device, and the rules for what the screen may show. No React, no MQTT, no clock of its own. |
 | `src/connection/` | Broker address rules, and the only code of the page that knows MQTT |
 | `src/session/` | Login, logout, and where the login is kept |
-| `src/screens/`, `src/components/` | Login and Room |
+| `src/screens/`, `src/components/` | Login, Kamar, and Pengaturan |
+| `src/navigation.ts`, `src/theme.ts`, `public/theme.js` | Which page the address shows, and the theme. `theme.js` sets the saved theme before the first paint. |
 | `src/text/` | All UI text (Indonesian) and number and time formats |
 | `tests/` | Integration tests with a real broker |
+| `e2e/` | Browser tests |
 | `tools/` | Development broker, simulated device, Mosquitto example files, security headers |
 
 ## Not built yet
 
-- AC button and settings (part 2)
 - Test with the real device (part 3)
 - Hosting, TLS, and installing it as an app (part 4)
 - Android app, and control without internet (part 5)

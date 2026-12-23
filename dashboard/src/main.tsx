@@ -5,6 +5,7 @@ import { resolveBrokerUrl } from './connection/broker-url.ts'
 import { openTransport } from './connection/mqtt-transport.ts'
 import './index.css'
 import { createSession } from './session/session.ts'
+import { createTabs } from './session/tabs.ts'
 
 // vite.config.ts stops the build when this ID is not valid.
 const deviceId = import.meta.env.VITE_AURA_DEVICE_ID || 'aura-01'
@@ -15,6 +16,7 @@ const session = createSession({
   stores: { tab: () => window.sessionStorage, device: () => window.localStorage },
   openTransport,
   now: () => Date.now(),
+  tabs: createTabs(),
 })
 
 createRoot(document.getElementById('root')!).render(

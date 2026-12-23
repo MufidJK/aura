@@ -133,6 +133,7 @@ export type StatusMessage = z.infer<typeof statusSchema>
 export type TelemetryMessage = z.infer<typeof telemetrySchema>
 export type StateMessage = z.infer<typeof stateSchema>
 export type EventMessage = z.infer<typeof eventSchema>
+export type CurrentConfig = z.infer<typeof currentConfigSchema>
 export type EventDetail = z.infer<typeof eventDetailSchema>
 export type AcSource = NonNullable<StateMessage['ac']['source']>
 export type Reason = (typeof REASONS)[number]

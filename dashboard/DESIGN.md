@@ -24,7 +24,7 @@ This file holds the design direction: colors, type, layout, states, and words. I
 
 One accent, petrol, from the cool side of the thing AURA controls. Amber only means "wait", red only means "broken or offline". Color never carries a meaning alone: there is always a word or an icon with it.
 
-The theme follows the system setting. There is no theme switch in version 1.
+The theme follows the system setting, until somebody chooses "Terang" (light) or "Gelap" (dark) under Pengaturan > Tampilan. The choice is for that browser only and stays after a logout. The page never starts in the wrong theme. Each token exists once, as `light-dark(light, dark)`, so the two themes cannot drift apart.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
@@ -49,6 +49,7 @@ Contrast was calculated for both themes: every text pair above is at least 5.6:1
 |---|---|---|---|
 | Temperature | 76 px, line height 1, letter spacing -0.045em | 132 px | 650 |
 | Other readings | 24 px | 32 px | 650 |
+| Page title "Pengaturan" | 24 px | 24 px | 700 |
 | AC state | 20 px | 20 px | 700 |
 | Section title | 18 px | 18 px | 700 |
 | Text and labels | 14 px minimum | 14 px | 500 |
@@ -84,11 +85,13 @@ Kejadian terakhir
      Kamar            Pengaturan
 ```
 
-- **From 900 px:** two columns. Left: readings and the distance line. Right: AC panel and events. The navigation moves into the header.
+- **From 900 px:** two columns. Left: readings and the distance line. Right: AC panel and events. On Pengaturan: "Alat" left, the rest right. The navigation moves into the header.
 - Sections are separated by a line and space. **Only the AC panel is a card.** No card inside a card, no icon in a tinted box.
 - Radius: 18 px for the AC panel, 12 px for buttons, inputs, and banners. No shadow, no gradient, no glow, no blur.
 - No sideways scrolling from 320 px. Keep the safe areas of phones free.
-- The navigation shows only pages that exist. Until Settings is built there is no navigation bar, and "Keluar" (log out) is in the header.
+- **Navigation:** Kamar (`House`) and Pengaturan (`Settings`), only pages that exist. On a phone it is a bar of 60 px at the bottom, plus the safe area, and the page ends above it. The page you are on has bold text and a 3 px line, not only another color. The header, the banners, and the live region are the same on both pages. "Keluar" (log out) is on Pengaturan.
+- **Both AC buttons** when the state is unknown: side by side, and one under the other when they do not fit.
+- **Pengaturan** has no cards: four sections with lines (Alat, Tampilan, Info alat, Akun). Switches are 52 x 32 px, and the list of times is the select of the browser, so a phone shows its own. The three theme choices are buttons of the same width, and the chosen one has a 2 px outline in `primary` and bold text.
 - There is no logo. The name is set in type. Do not invent a logo.
 
 ## 5. States
@@ -103,10 +106,15 @@ Kejadian terakhir
 | One sensor failed | Only that value changes to "Sensor bermasalah" with a warning icon. |
 | Presence unknown | "Keberadaan orang belum diketahui", without the distance line. |
 | Radar has no distance | The text without the distance line. |
-| AC state unknown | "Status AC belum diketahui". |
-| Compressor wait (part 2) | Dashed button "Bisa dinyalakan 2:14 lagi" and the reason under it. |
-| Command waiting (part 2) | Button shows "Mengirim", keeps its size, cannot be pressed twice. |
-| Settings not confirmed (part 2) | The control shows "Menyimpan" until `config/current` answers. |
+| AC state unknown | "Status AC belum diketahui" and both buttons. |
+| No AC state yet | "Menunggu status AC", no button. |
+| Compressor wait | Dashed button "Bisa dinyalakan 2:14 lagi" and the reason under it. The time is only in the button. |
+| Command waiting | Button shows "Mengirim", keeps its size, cannot be pressed twice. The other button is locked. |
+| Command answered | One line under the button: sent (for 30 s), refused with the reason, not sent, or unknown. It goes away when the next command starts. |
+| Setting waiting | The changed control shows the new choice, "Menyimpan" is under the title "Alat", and all three are locked until `config/current` answers. |
+| Setting refused, or no answer | The controls go back to the settings in use, and the line under "Alat" says so. |
+| Settings not here yet | "Menunggu setelan dari alat", no controls. |
+| Locked control | Dashed outline, no fill, also when a switch is on. It stays in the tab order. |
 
 The distance line: 0 to 6 m (`cm / 600`), and a dot beyond 6 m stays at the end. A moving person has a filled dot, a still person too; the text says which one. It is hidden from screen readers, because the sentence above it says the same.
 
@@ -130,6 +138,10 @@ UI text is **Indonesian** (the only part of the repository that is not English),
 | Broker tidak bisa dihubungi. Cek apakah laptop dan HP ada di WiFi yang sama. | Network error |
 | Jeda 3 menit untuk melindungi kompresor AC. | compressor_wait |
 | Status dari perintah terakhir, belum dipastikan sensor. | confirmed: false |
+| Perintah sudah dikirim ke AC. | AC berhasil dinyalakan (nobody knows that yet) |
+| Perintah tidak dikirim karena koneksi terputus. | Gagal |
+| Alat belum menjawab. Perintah mungkin tetap sampai, jadi cek AC sebelum mencoba lagi. | Timeout, Perintah tidak dikirim |
+| Tersimpan di alat. Berlaku untuk semua anggota. | Sukses |
 
 A message says what happened and what to do next.
 
