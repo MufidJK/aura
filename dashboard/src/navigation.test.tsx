@@ -11,7 +11,8 @@ test.each([
   ['', 'room'],
   ['#kamar', 'room'],
   ['#pengaturan', 'settings'],
-  ['#radar', 'room'],
+  ['#radar', 'radar'],
+  ['#riwayat', 'room'],
   ['#constructor', 'room'],
 ])('%j shows %s', (hash, page) => {
   expect(pageOf(hash)).toBe(page)

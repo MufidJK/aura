@@ -2,9 +2,10 @@
 
 App to monitor the condition of the room and control the AC from a phone, over the internet or over local WiFi.
 
-This is **part 2**: login, and two pages.
+This is **part 2b**: login, and three pages.
 
 - **Kamar** (room): temperature, humidity, light, presence, the state of the AC, what happened since the page was opened, and the button that turns the AC on or off.
+- **Radar**: distance, energy per zone, light, and a log, every second. **These are sample data that the page makes itself**, and the page says so. It reads nothing from the device.
 - **Pengaturan** (settings): automatic off, its waiting time, and quiet mode for everybody; the theme for this browser; and log out.
 
 It works with a simulated device. An AC command is never kept and sent later: see section 7 of the design.
@@ -149,9 +150,10 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`).
 |---|---|
 | `src/contract/` | SCHEMA v0.2 as code: topics and message checks. No React, no MQTT. |
 | `src/device/` | The state of the device, and the rules for what the screen may show. No React, no MQTT, no clock of its own. |
+| `src/radar/` | The data of the Radar page: the sample, and the history of the last 2 minutes. No React, no MQTT. |
 | `src/connection/` | Broker address rules, and the only code of the page that knows MQTT |
 | `src/session/` | Login, logout, and where the login is kept |
-| `src/screens/`, `src/components/` | Login, Kamar, and Pengaturan |
+| `src/screens/`, `src/components/` | Login, Kamar, Radar, and Pengaturan. The charts are in `src/components/radar/`. |
 | `src/navigation.ts`, `src/theme.ts`, `public/theme.js` | Which page the address shows, and the theme. `theme.js` sets the saved theme before the first paint. |
 | `src/text/` | All UI text (Indonesian) and number and time formats |
 | `tests/` | Integration tests with a real broker |
@@ -160,6 +162,7 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`).
 
 ## Not built yet
 
+- Radar page with real data (needs new firmware and SCHEMA v0.3, see section 12 of the design)
 - Test with the real device (part 3)
 - Hosting, TLS, and installing it as an app (part 4)
 - Android app, and control without internet (part 5)

@@ -56,7 +56,8 @@ export const test = base.extend<{ home: Home; problems: Problems }>({
       },
       loseDevice: device.lose,
     })
-    if (device.isConnected()) device.lose()
+    // Also when it is still connecting: the broker waits for every open connection before it closes.
+    device.lose()
     await broker.close()
   },
 
@@ -90,24 +91,27 @@ export async function logIn(page: Page): Promise<void> {
 }
 
 /** One of the two navigations is hidden, and a hidden one has no role. */
-export const goTo = (page: Page, name: 'Kamar' | 'Pengaturan') => page.getByRole('link', { name }).click()
+export const goTo = (page: Page, name: 'Kamar' | 'Radar' | 'Pengaturan') => page.getByRole('link', { name }).click()
 
 export const acPanel = (page: Page) => page.getByRole('region', { name: /AC/ })
 
-/** The colors that are really drawn for an element, each with its share of the area. */
-export async function drawnColors(locator: Locator): Promise<Map<string, number>> {
+/**
+ * The colors that are really drawn for an element, each with its share of the area.
+ * With `middle`, only of a square of that many pixels in the middle.
+ */
+export async function drawnColors(locator: Locator, middle?: number): Promise<Map<string, number>> {
   const image = (await locator.screenshot({ animations: 'disabled' })).toString('base64')
   // An empty page of its own, so that the page under test and its CSP have no part in it.
   const reader = await locator.page().context().newPage()
-  const counts = await reader.evaluate(async (data) => {
+  const counts = await reader.evaluate(async ({ data, middle }) => {
     const picture = new Image()
     picture.src = `data:image/png;base64,${data}`
     await picture.decode()
     const canvas = document.createElement('canvas')
-    canvas.width = picture.width
-    canvas.height = picture.height
+    canvas.width = middle ?? picture.width
+    canvas.height = middle ?? picture.height
     const context = canvas.getContext('2d')!
-    context.drawImage(picture, 0, 0)
+    context.drawImage(picture, -Math.floor((picture.width - canvas.width) / 2), -Math.floor((picture.height - canvas.height) / 2))
     const { data: bytes } = context.getImageData(0, 0, canvas.width, canvas.height)
     const found: Record<string, number> = {}
     for (let i = 0; i < bytes.length; i += 4) {
@@ -115,7 +119,7 @@ export async function drawnColors(locator: Locator): Promise<Map<string, number>
       found[color] = (found[color] ?? 0) + 4 / bytes.length
     }
     return found
-  }, image)
+  }, { data: image, middle })
   await reader.close()
   return new Map(Object.entries(counts))
 }

@@ -79,6 +79,33 @@ test('the theme stays after a refresh, and the other theme is never seen', async
   expect(await barColor()).toEqual([colorScheme])
 })
 
+test('the theme buttons have an icon and the same size on a small phone', async ({ page, home }) => {
+  void home
+  await page.setViewportSize({ width: 320, height: 700 })
+  await logIn(page)
+  await goTo(page, 'Pengaturan')
+  const choices = page.locator('[data-slot=choice]')
+  await expect(choices).toHaveCount(3)
+  const sizes = () =>
+    choices.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { width, height } = node.getBoundingClientRect()
+        return `${width.toFixed(1)} x ${height.toFixed(1)}`
+      }),
+    )
+  const [size] = await sizes()
+  for (const choice of await choices.all()) {
+    await expect(choice.locator('svg')).toBeVisible()
+    // The chosen one is bold, and that may not make it bigger.
+    await choice.click()
+    await expect(choice).toBeChecked()
+    expect(await sizes()).toEqual([size, size, size])
+  }
+  // "Ikuti perangkat" needs two lines, and the icons are still in one row.
+  const tops = await choices.locator('svg').evaluateAll((icons) => icons.map((icon) => icon.getBoundingClientRect().top))
+  expect(new Set(tops).size).toBe(1)
+})
+
 test('a locked control looks locked, also when it is on or under the pointer', async ({ page, home }) => {
   await logIn(page)
   await goTo(page, 'Pengaturan')

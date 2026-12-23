@@ -14,6 +14,7 @@ import type { RoomConnection } from '@/session/session.ts'
 import { formatMoment } from '@/text/format.ts'
 import { acAnswerText, settingsOutcomeText, text } from '@/text/id.ts'
 import type { Theme } from '@/theme.ts'
+import { RadarScreen } from './radar.tsx'
 import { RoomScreen } from './room.tsx'
 import { SettingsScreen } from './settings.tsx'
 
@@ -41,7 +42,7 @@ const STATUS_LOOK = {
   checking: { icon: CircleDashed, color: 'text-muted-foreground' },
 }
 
-/** What both pages share: the name, the status, the navigation, the banners, the live region. */
+/** What all pages share: the name, the status, the navigation, the banners, the live region. */
 export function SignedInScreen(props: SignedInScreenProps) {
   const { page, deviceId, email, connection, connectedAt, device, command, settings, theme, now } = props
   const status = statusOf(connection, deviceOnline(device))
@@ -89,7 +90,8 @@ export function SignedInScreen(props: SignedInScreenProps) {
             </Banner>
           )}
           <div className="mt-5 first:mt-0">
-            {page === 'room' ? (
+            {page === 'radar' && <RadarScreen />}
+            {page === 'room' && (
               <RoomScreen
                 status={status}
                 connected={connected}
@@ -99,7 +101,8 @@ export function SignedInScreen(props: SignedInScreenProps) {
                 now={now}
                 onAc={props.onAc}
               />
-            ) : (
+            )}
+            {page === 'settings' && (
               <SettingsScreen
                 deviceId={deviceId}
                 email={email}

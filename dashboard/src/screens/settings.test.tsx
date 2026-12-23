@@ -166,6 +166,20 @@ describe('Tampilan', () => {
     await userEvent.click(choices[1]!)
     expect(onTheme).toHaveBeenCalledExactlyOnceWith('light')
   })
+  test('each choice has its own icon, and the name stays the word', () => {
+    show()
+    const icons = [
+      ['Ikuti perangkat', 'lucide-monitor-smartphone'],
+      ['Terang', 'lucide-sun'],
+      ['Gelap', 'lucide-moon'],
+    ] as const
+    for (const [name, icon] of icons) {
+      const drawn = screen.getByRole('radio', { name }).querySelectorAll('svg')
+      expect(drawn).toHaveLength(1)
+      expect(drawn[0]!.classList.contains(icon)).toBe(true)
+      expect(drawn[0]!.getAttribute('aria-hidden')).toBe('true')
+    }
+  })
   test('works with the arrow keys', async () => {
     const { onTheme } = show({ theme: 'light' })
     screen.getByRole('radio', { name: 'Terang' }).focus()
@@ -212,6 +226,7 @@ describe('pages', () => {
       const links = within(navigation).getAllByRole('link')
       expect(links.map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')])).toEqual([
         ['Kamar', '#kamar', null],
+        ['Radar', '#radar', null],
         ['Pengaturan', '#pengaturan', 'page'],
       ])
     }

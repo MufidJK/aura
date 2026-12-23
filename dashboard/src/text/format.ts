@@ -4,15 +4,28 @@ const oneDecimal = new Intl.NumberFormat(LOCALE, {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 })
+const twoDecimals = new Intl.NumberFormat(LOCALE, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
 const whole = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 })
 // No time zone is given, so these use the one of the viewer.
 const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' })
+const clockWithSeconds = new Intl.DateTimeFormat(LOCALE, {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+})
 const day = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' })
 
 export const formatTemperature = (celsius: number): string => oneDecimal.format(celsius)
 export const formatWhole = (value: number): string => whole.format(value)
 export const formatDistance = (centimetres: number): string =>
   `${oneDecimal.format(centimetres / 100)} m`
+
+/** Metres without the unit, because the radar page sets the "m" in another size. */
+export const formatMetres = (centimetres: number): string => twoDecimals.format(centimetres / 100)
+export const formatSecond = (at: number): string => clockWithSeconds.format(at)
 
 /** Only the time for today, and also the date for any other day. */
 export function formatMoment(at: number, now: number): string {
