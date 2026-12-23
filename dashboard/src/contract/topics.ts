@@ -1,0 +1,39 @@
+/** Topic tree of SCHEMA v0.2, section 2. */
+
+export const DEVICE_TOPIC_KINDS = [
+  'status',
+  'telemetry',
+  'state',
+  'event',
+  'cmd/result',
+  'config/current',
+] as const
+
+export type DeviceTopicKind = (typeof DEVICE_TOPIC_KINDS)[number]
+
+const COMMAND_TOPIC_KINDS = ['cmd', 'config'] as const
+
+export function isDeviceId(value: string): boolean {
+  return /^[a-z][a-z0-9-]{2,23}$/.test(value)
+}
+
+function prefix(deviceId: string): string {
+  if (!isDeviceId(deviceId)) throw new Error('Not a valid device ID')
+  return `aura/${deviceId}/`
+}
+
+export function deviceTopics(deviceId: string): string[] {
+  return DEVICE_TOPIC_KINDS.map((kind) => prefix(deviceId) + kind)
+}
+
+/** What the device listens to. The dashboard does not write to these yet. */
+export function commandTopics(deviceId: string): string[] {
+  return COMMAND_TOPIC_KINDS.map((kind) => prefix(deviceId) + kind)
+}
+
+export function parseTopic(deviceId: string, topic: string): DeviceTopicKind | null {
+  const start = prefix(deviceId)
+  if (!topic.startsWith(start)) return null
+  const rest = topic.slice(start.length)
+  return DEVICE_TOPIC_KINDS.find((kind) => kind === rest) ?? null
+}

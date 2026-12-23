@@ -1,0 +1,99 @@
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+
+/* The tokens of DESIGN.md section 2. The theme follows the system. */
+:root {
+  color-scheme: light dark;
+  --background: #e9eff0;
+  --surface: #fbfdfd;
+  --foreground: #12262b;
+  --muted-foreground: #4c6167;
+  --border: #c3d0d3;
+  --control: #6f858b;
+  --primary: #0b5e66;
+  --on-primary: #ffffff;
+  --warning: #8a4b00;
+  --warning-surface: #fbebd3;
+  --danger: #a3231b;
+  --danger-surface: #fbe3e0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0d191d;
+    --surface: #15262b;
+    --foreground: #e7f0f1;
+    --muted-foreground: #9fb4b9;
+    --border: #2b4148;
+    --control: #6d878e;
+    --primary: #7ccfd4;
+    --on-primary: #06252a;
+    --warning: #f2b45c;
+    --warning-surface: #33260f;
+    --danger: #ff9c93;
+    --danger-surface: #3a1917;
+  }
+}
+
+/* Tailwind's own colors, sizes, and radii are removed: only the design tokens exist. */
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --breakpoint-*: initial;
+  --breakpoint-wide: 900px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-control: var(--control);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-danger: var(--danger);
+  --color-danger-surface: var(--danger-surface);
+
+  --radius-panel: 18px;
+  --radius-control: 12px;
+  --radius-check: 6px;
+
+  --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-background font-sans text-sm font-medium text-foreground;
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  /* Focus is moved to the page title for screen readers. It is not a control. */
+  h1:focus-visible {
+    outline: none;
+  }
+
+  button,
+  label[for] {
+    cursor: pointer;
+  }
+
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+@layer utilities {
+  /* 20 px beside the content, or more where a phone has rounded corners or a notch. */
+  .page-padding {
+    padding-inline: max(20px, env(safe-area-inset-left), env(safe-area-inset-right));
+    padding-block: max(16px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-bottom));
+  }
+}

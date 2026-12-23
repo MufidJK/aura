@@ -1,0 +1,19 @@
+# Who may do what. The same rules as docs/design/DASHBOARD.md section 9.
+# Copy it to C:\aura-broker\acl.txt and change the names there. Never commit real emails.
+
+# device
+user aura-01
+topic write aura/aura-01/status
+topic write aura/aura-01/telemetry
+topic write aura/aura-01/state
+topic write aura/aura-01/event
+topic write aura/aura-01/cmd/result
+topic write aura/aura-01/config/current
+topic read aura/aura-01/cmd
+topic read aura/aura-01/config
+
+# one block per member
+user member@example.com
+topic read aura/#
+topic write aura/+/cmd
+topic write aura/+/config

@@ -2,10 +2,142 @@
 
 App to monitor the condition of the room and control the AC from a phone, over the internet or over local WiFi.
 
-> 🚧 There is no code yet. The technology choices and structure will follow after the software specs are final.
+This is **part 1**: login and a live, read-only Room screen. It shows temperature, humidity, light, presence, the state of the AC, and what happened since the page was opened. It works with a simulated device, and it cannot send anything to the device yet.
+
+- How it works and stays safe: [docs/design/DASHBOARD.md](../docs/design/DASHBOARD.md)
+- How it looks and what it says: [DESIGN.md](DESIGN.md)
+- The messages: SCHEMA **version 0.2** ([docs/specs/SCHEMA.md](../docs/specs/SCHEMA.md), once PR #26 is merged)
 
 ## Rules
 
 - Put secrets (broker URL, passwords, API keys) in `.env`, which is **not committed**. Only commit `.env.example`. See [SECURITY.md](../SECURITY.md).
+- Everything in `.env` that starts with `VITE_` ends up in the public files of the page. A password never belongs there: members type it on the login page.
 - `node_modules/` and build folders are already ignored.
 - Maintainer: Mufid.
+
+## Requirements
+
+[Node.js](https://nodejs.org) 24.15 or newer in the 24 line, or 22.22.2 or newer in the 22 line. Check it with `node -v`.
+
+## First start
+
+Everything runs on your own laptop. Use three terminals, all in the folder `dashboard/`:
+
+```bash
+npm ci                          # once, and again when package-lock.json has changed
+
+npm run dev:broker              # terminal 1: development broker
+npm run dev:device -- --fast    # terminal 2: simulated device, a new reading every 3 s
+npm run dev                     # terminal 3: the page
+```
+
+Open <http://localhost:5173> and log in with the example account that the broker prints. The simulated device prints its keys: change the presence, break a sensor, turn the AC on and off, or lose the connection, and watch the page.
+
+The development broker and its accounts can only be reached from your own laptop. If it says that a port is busy, Mosquitto is probably running.
+
+To change the device ID or the broker address, copy `.env.example` to `.env`.
+
+## Team test on the home WiFi (Windows)
+
+One laptop runs Mosquitto and the page. The phones and laptops of the others open it over the same WiFi.
+
+> **Nothing is encrypted in this test.** Anybody on the WiFi can read the passwords. Use a home network with a password, never a public one, and **temporary passwords** that you use nowhere else and throw away after the test.
+
+1. **Install Mosquitto** and stop the service that it starts, because it uses the same port. In PowerShell **as administrator**:
+
+   ```powershell
+   winget install --id EclipseFoundation.Mosquitto
+   Stop-Service mosquitto
+   Set-Service mosquitto -StartupType Manual
+   ```
+
+2. **Make a folder outside the repository** and copy the example files. In a normal PowerShell, in the folder `dashboard/`:
+
+   ```powershell
+   mkdir C:\aura-broker
+   copy tools\mosquitto\mosquitto.conf.example C:\aura-broker\mosquitto.conf
+   copy tools\mosquitto\acl.example.txt C:\aura-broker\acl.txt
+   ```
+
+   In `C:\aura-broker\acl.txt`, make one block per member and replace `member@example.com` with the email of that member. This file and the password file never go into the repository.
+
+3. **Make one account per member, and one for the device.** The names must be the same as in `acl.txt`. Each command asks for the password. `-c` makes a new file, so use it only the first time:
+
+   ```powershell
+   cd "C:\Program Files\mosquitto"
+   .\mosquitto_passwd.exe -c C:\aura-broker\passwords.txt aura-01
+   .\mosquitto_passwd.exe C:\aura-broker\passwords.txt member@example.com
+   ```
+
+4. **Open the Windows Firewall for private networks only.** Check in Settings > Network & internet that your WiFi is a *Private network*. Then, as administrator:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "AURA team test" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9001,1883,4173 -Profile Private
+   ```
+
+   If Windows asks about Mosquitto or Node.js, allow **private** networks only.
+
+5. **Start the broker**, and leave the window open:
+
+   ```powershell
+   & "C:\Program Files\mosquitto\mosquitto.exe" -c C:\aura-broker\mosquitto.conf -v
+   ```
+
+6. **Start the simulated device** in a new window, in the folder `dashboard/`. Skip this step when the real device is on:
+
+   ```powershell
+   $env:AURA_MQTT_PASSWORD = Read-Host "Password of aura-01"
+   npm run dev:device
+   ```
+
+7. **Find the address of the laptop.** Run `ipconfig` and look for the IPv4 address of the WiFi adapter, for example `192.168.x.y`.
+
+8. **Build and serve the page.** `VITE_MQTT_URL` must be empty, or there must be no `.env`:
+
+   ```powershell
+   npm run build
+   npm run serve:lan
+   ```
+
+9. **Open `http://192.168.x.y:4173`** on every phone and laptop, with the address of step 7, and log in.
+
+Never put the development server (`npm run dev`) on the network: it gives access to the source files.
+
+**After the test:** stop the windows with Ctrl+C and remove the firewall rule, as administrator:
+
+```powershell
+Remove-NetFirewallRule -DisplayName "AURA team test"
+```
+
+To remove a member, delete the account with `mosquitto_passwd.exe -D C:\aura-broker\passwords.txt member@example.com` and restart Mosquitto. A restart also ends a connection that is still open.
+
+## Checks
+
+| Command | What it does |
+|---|---|
+| `npm run lint` | Linter (oxlint). A warning is an error. |
+| `npm run typecheck` | TypeScript |
+| `npm test` | Unit, screen, and integration tests. The integration tests start their own broker on free ports. |
+| `npm run build` | Types and the files for the browser, in `dist/` |
+
+The same checks run on every pull request (`.github/workflows/dashboard.yml`).
+
+## Folders
+
+| Folder | Content |
+|---|---|
+| `src/contract/` | SCHEMA v0.2 as code: topics and message checks. No React, no MQTT. |
+| `src/device/` | The state of the device, and the rules for what the screen may show. No React, no MQTT, no clock of its own. |
+| `src/connection/` | Broker address rules, and the only code of the page that knows MQTT |
+| `src/session/` | Login, logout, and where the login is kept |
+| `src/screens/`, `src/components/` | Login and Room |
+| `src/text/` | All UI text (Indonesian) and number and time formats |
+| `tests/` | Integration tests with a real broker |
+| `tools/` | Development broker, simulated device, Mosquitto example files, security headers |
+
+## Not built yet
+
+- AC button and settings (part 2)
+- Test with the real device (part 3)
+- Hosting, TLS, and installing it as an app (part 4)
+- Android app, and control without internet (part 5)

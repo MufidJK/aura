@@ -1,0 +1,24 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { App } from './app.tsx'
+import { resolveBrokerUrl } from './connection/broker-url.ts'
+import { openTransport } from './connection/mqtt-transport.ts'
+import './index.css'
+import { createSession } from './session/session.ts'
+
+// vite.config.ts stops the build when this ID is not valid.
+const deviceId = import.meta.env.VITE_AURA_DEVICE_ID || 'aura-01'
+
+const session = createSession({
+  brokerUrl: resolveBrokerUrl(import.meta.env.VITE_MQTT_URL, window.location),
+  deviceId,
+  stores: { tab: () => window.sessionStorage, device: () => window.localStorage },
+  openTransport,
+  now: () => Date.now(),
+})
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App session={session} deviceId={deviceId} />
+  </StrictMode>,
+)

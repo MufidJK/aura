@@ -1,0 +1,24 @@
+# Mosquitto for the AURA team test on a home network. See dashboard/README.md.
+# Copy it to a folder OUTSIDE this repository, together with the ACL file and the password file.
+# Nothing is encrypted here: only for a home network, and only with temporary passwords.
+
+# Nobody without an account.
+allow_anonymous false
+password_file C:\aura-broker\passwords.txt
+acl_file C:\aura-broker\acl.txt
+
+# The device (MQTT).
+listener 1883
+protocol mqtt
+
+# The dashboard in a browser (MQTT over WebSocket).
+listener 9001
+protocol websockets
+
+# Retained messages are only kept in memory.
+persistence false
+
+# A message on `cmd` or `config` is at most 512 bytes, one from the device is a few hundred.
+message_size_limit 4096
+
+log_dest stdout
