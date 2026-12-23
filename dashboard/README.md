@@ -126,7 +126,7 @@ To remove a member, delete the account with `mosquitto_passwd.exe -D C:\aura-bro
 
 ## Online (Vercel)
 
-A merge to `main` puts the page online. Vercel reads `vercel.ts`. Settings of the Vercel project:
+A merge to `main` puts the page online. Vercel reads `vercel.json`. Settings of the Vercel project:
 
 | Setting | Value |
 |---|---|

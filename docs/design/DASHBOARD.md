@@ -62,10 +62,11 @@ The screens talk to a `Transport` interface, not to MQTT, so a move from A to B 
 
 ### Hosting (stage 3)
 
-`dashboard/vercel.ts` tells Vercel how to build and serve the page.
+`dashboard/vercel.json` tells Vercel how to build and serve the page.
 
 - **Only `main` goes online.** Pull requests are checked by GitHub Actions, not by a preview on Vercel.
-- **The same security headers** as in the team test: both come from `tools/security-headers.ts`. The policy names the broker, so the file reads `VITE_MQTT_URL` from the settings of the Vercel project. The address is not in this repository.
+- **The same security headers** as in the team test: a test compares `vercel.json` with `tools/security-headers.ts`. There is one difference. The address of the broker is not in this repository, so the header allows every `wss://` address, and the build writes a second policy into the page that names the broker. A browser applies both, so only the broker is allowed.
+- **`vercel.json` and not `vercel.ts`:** Vercel reads the file before the build and refused the calculated headers of the first version, so no deployment started.
 - **A build stops** when `VITE_MQTT_URL` is missing or not `wss://`.
 - **It can be installed** on a phone: there is a manifest and an icon. There is no service worker, on purpose. The page is useless without the broker, and a kept copy could show an old version.
 - The page is public, but it is empty without a login, and it asks search engines to stay away.
