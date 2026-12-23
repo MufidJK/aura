@@ -81,6 +81,8 @@ test('from login to a command and a setting with the keyboard only', async ({ pa
   await press('Enter')
   home.finishRest()
   await expect(button).toHaveText('Nyalakan AC')
+  // Locked for 2 s after the last command. The keyboard does not wait for that by itself.
+  await expect(button).not.toHaveAttribute('aria-disabled', 'true')
   await press('Space')
   await expect(acPanel(page).getByRole('heading', { name: 'AC menyala' })).toBeVisible()
 

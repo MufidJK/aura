@@ -60,8 +60,9 @@ const login = (password = DEV_MEMBER.password) =>
 test('from login to a device that goes away and comes back', async () => {
   await deviceConnects()
   login()
-  await until(() => online() === true && room()!.device.ac !== null, 'the retained messages')
-  expect(room()!.device.config).not.toBeNull()
+  // They arrive one by one, so wait for the last one.
+  await until(() => online() === true && room()!.device.config !== null, 'the retained messages')
+  expect(room()!.device.ac).not.toBeNull()
   expect(room()!.device.telemetry).toBeNull()
 
   await publish([simulator.telemetry(Date.now())])

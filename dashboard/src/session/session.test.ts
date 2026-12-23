@@ -269,7 +269,7 @@ describe('AC commands', () => {
     expect(room().command).toMatchObject({ phase: 'accepted', at: now })
   })
   test('a double press, or a press in the other direction, sends nothing more', () => {
-    const { session, published, answer, acIs } = control({ power: 'unknown' })
+    const { session, published, answer, acIs, pass } = control({ power: 'unknown' })
     session.sendAc('on')
     session.sendAc('on')
     session.sendAc('off')
@@ -278,6 +278,10 @@ describe('AC commands', () => {
     session.sendAc('off')
     expect(published()).toHaveLength(1)
     acIs('on')
+    // The second half of a slow double tap.
+    session.sendAc('off')
+    expect(published()).toHaveLength(1)
+    pass(2000)
     session.sendAc('off')
     expect(published()).toHaveLength(2)
     answer({ ok: false })

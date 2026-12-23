@@ -6,6 +6,8 @@ import { compressorWaitSeconds, deviceOnline } from './selectors.ts'
 /** How long an answer is waited for, from the moment of the press. */
 export const ANSWER_MS = 10_000
 export const SUCCESS_SHOWN_MS = 30_000
+/** The device refuses a command less than 2 s after the last one. */
+export const SETTLED_MS = 2_000
 
 /** The last AC command of this page, from the press to what is known about it. */
 export type AcCommand =
@@ -20,10 +22,15 @@ export type AcCommand =
   /** It never left. */
   | { phase: 'not_sent'; power: Power }
 
-export type AcBlock = 'waiting' | 'disconnected' | 'offline' | 'no_state' | 'resting' | 'retry'
+export type AcBlock = 'waiting' | 'disconnected' | 'offline' | 'no_state' | 'resting' | 'retry' | 'settled'
 
 export function isWaiting(command: AcCommand | null): boolean {
   return command?.phase === 'sending' || command?.phase === 'settling'
+}
+
+/** It did not work, or nobody knows. */
+function hasFailed(command: AcCommand): boolean {
+  return command.phase === 'refused' || command.phase === 'unknown' || command.phase === 'not_sent'
 }
 
 /** Seconds until the refused command may be tried again. */
@@ -38,6 +45,13 @@ export function onWaitSeconds(command: AcCommand | null, device: DeviceState, no
   const refusedForRest =
     command?.phase === 'refused' && command.power === 'on' && command.reason === 'compressor_wait'
   return Math.max(compressorWaitSeconds(device, now), refusedForRest ? retrySeconds(command, now) : 0)
+}
+
+/** "on" turns into "off" under the finger: a double tap would otherwise ask for both. */
+function hasJustSettled(command: AcCommand | null, now: number): boolean {
+  if (command?.phase !== 'accepted') return false
+  // The clock of the screen can be up to a second behind the answer.
+  return Math.abs(now - command.at) < SETTLED_MS
 }
 
 /**
@@ -56,6 +70,7 @@ export function acBlock(
   if (deviceOnline(device) !== true) return 'offline'
   if (device.ac === null) return 'no_state'
   if (power === 'on' && onWaitSeconds(command, device, now) > 0) return 'resting'
+  if (hasJustSettled(command, now)) return 'settled'
   if (command?.power === power && retrySeconds(command, now) > 0) return 'retry'
   return null
 }
@@ -68,8 +83,11 @@ export function followCommand(
   retained: boolean,
   now: number,
 ): AcCommand | null {
-  if (command === null || retained) return command
+  if (command === null) return command
   const inRequestedState = device.ac?.body.ac.power === command.power
+  // "AC belum dinyalakan" under "AC menyala" would be wrong, whoever turned it on.
+  if (message.kind === 'state' && inRequestedState && hasFailed(command)) return null
+  if (retained) return command
 
   if (message.kind === 'state' && command.phase === 'settling' && inRequestedState) {
     return { phase: 'accepted', id: command.id, power: command.power, at: now }

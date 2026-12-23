@@ -38,6 +38,29 @@ test('refused by the device', async ({ page, home }) => {
     panel.getByText('AC belum dinyalakan: kode remote AC belum direkam di alat. Rekam kode remote di alat dulu.'),
   ).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Nyalakan AC' })).not.toHaveAttribute('aria-disabled', 'true')
+
+  // Somebody turns it on with the button on the device: the refusal is old news.
+  home.simulator.toggleCodes()
+  home.send(home.simulator.pressAcButton('on', home.now()).messages)
+  await expect(panel.getByRole('heading', { name: 'AC menyala' })).toBeVisible()
+  await expect(panel.getByText(/^AC belum dinyalakan/)).toHaveCount(0)
+})
+
+test('a slow double tap is one command', async ({ page, home }) => {
+  await logIn(page)
+  const panel = acPanel(page)
+  await panel.getByRole('button', { name: 'Nyalakan AC' }).click()
+  await expect(panel.getByRole('heading', { name: 'AC menyala' })).toBeVisible()
+  // The button is now "Matikan AC". With the mouse, because click() would wait until it is free.
+  const { x, y } = (await panel.getByRole('button', { name: 'Matikan AC' }).boundingBox())!
+  await page.mouse.click(x + 20, y + 20)
+  await expect(panel.getByRole('button', { name: 'Matikan AC' })).not.toHaveAttribute('aria-disabled', 'true', {
+    timeout: 5000,
+  })
+  await expect(panel.getByRole('heading', { name: 'AC menyala' })).toBeVisible()
+  expect(home.simulator.state(home.now()).body).toMatchObject({ ac: { power: 'on' } })
+  // A refused second command would be a second line here.
+  await expect(page.getByRole('region', { name: 'Kejadian terakhir' }).getByRole('listitem')).toHaveCount(1)
 })
 
 test('no answer from the device', async ({ page, home }) => {

@@ -110,7 +110,7 @@ Kejadian terakhir
 | No AC state yet | "Menunggu status AC", no button. |
 | Compressor wait | Dashed button "Bisa dinyalakan 2:14 lagi" and the reason under it. The time is only in the button. |
 | Command waiting | Button shows "Mengirim", keeps its size, cannot be pressed twice. The other button is locked. |
-| Command answered | One line under the button: sent (for 30 s), refused with the reason, not sent, or unknown. It goes away when the next command starts. |
+| Command answered | One line under the button: sent (for 30 s), refused with the reason, not sent, or unknown. It goes away when the next command starts. A refusal, "not sent", and "unknown" also go away when the AC reaches the requested state. The button stays locked for 2 s after a command that worked, so a double tap is one command. |
 | Setting waiting | The changed control shows the new choice, "Menyimpan" is under the title "Alat", and all three are locked until `config/current` answers. |
 | Setting refused, or no answer | The controls go back to the settings in use, and the line under "Alat" says so. |
 | Settings not here yet | "Menunggu setelan dari alat", no controls. |

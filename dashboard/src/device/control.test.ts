@@ -43,8 +43,17 @@ describe('what the button may do', () => {
       expect(block('off', state, { command })).toBe('waiting')
     }
   })
+  test('for 2 s after an accepted command nothing can be sent, so a double tap is not an opposite command', () => {
+    const command: AcCommand = { phase: 'accepted', id: 'c-1', power: 'on', at: T0 }
+    const state = device(online, ac('on'))
+    expect(block('off', state, { command })).toBe('settled')
+    expect(block('off', state, { command, now: T0 + 1999 })).toBe('settled')
+    expect(block('off', state, { command, now: T0 + 2000 })).toBeNull()
+    // The clock of the screen ticks once per second. A clock that jumped back locks nothing.
+    expect(block('off', state, { command, now: T0 - 900 })).toBe('settled')
+    expect(block('off', state, { command, now: T0 - 60_000 })).toBeNull()
+  })
   test.each([
-    ['accepted', { phase: 'accepted', id: 'c-1', power: 'on', at: T0 }],
     ['unknown', { phase: 'unknown', id: 'c-1', power: 'on' }],
     ['not sent', { phase: 'not_sent', power: 'on' }],
   ] as [string, AcCommand][])('after "%s" it is free again', (_, command) => {
@@ -139,6 +148,17 @@ describe('the answer to a command', () => {
     const unknown = giveUp(sending, T0)
     expect(follow(unknown, result({ ok: true }), device(online, ac('off')))).toMatchObject({ phase: 'accepted' })
     expect(follow(unknown, result({ ok: false, reason: 'no_code' }), device(online))).toMatchObject({ phase: 'refused' })
+  })
+  test.each([
+    ['refused', refused('on', 'no_code', 0)],
+    ['unknown', { phase: 'unknown', id: 'c-1', power: 'on' }],
+    ['not sent', { phase: 'not_sent', power: 'on' }],
+  ] as [string, AcCommand][])('"%s" is old news once the AC is in the requested state', (_, command) => {
+    expect(follow(command, ac('on'), device(online, ac('on')))).toBeNull()
+    // Also after a reconnect, where the state is a retained one.
+    expect(follow(command, ac('on'), device(online, ac('on')), true)).toBeNull()
+    expect(follow(command, ac('off'), device(online, ac('off')))).toBe(command)
+    expect(follow(command, online, device(online, ac('on')))).toBe(command)
   })
   test('a second answer to the same command changes nothing', () => {
     const done = refused('on', 'no_code', 0)
