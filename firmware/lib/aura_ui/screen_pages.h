@@ -1,34 +1,39 @@
-// What the OLED shows: three pages of 21 characters by 8 lines (128 x 64 pixels
-// at text size 1, where one character is 6 x 8 pixels). Plain C++ with no Arduino
-// or library headers, so the layout can be unit-tested on a computer. The
-// drawing itself is in display.h.
+// What the OLED shows (128 x 64 pixels), as a short list of texts with a position and a
+// size. Plain C++ with no Arduino or library headers, so the layout can be unit-tested
+// on a computer. The drawing itself is in display.h.
 //
-// Page 1, home:    time (WIB), room temperature and humidity, the radar's raw
-//                  target state, the room state ("Room  occupied"), and the AC
-//                  line ("AC on   auto on", or "AC learn: press btn" while a code
-//                  is being learned).
-// Page 2, sensors: light, probe temperature, radar distances and energies, and
-//                  the name of the room sensor.
-// Page 3, system:  firmware version, uptime, free heap, reset reason, and the
-//                  sensors that are in error.
-// A notice (for example "AC off: sent") replaces the last two lines of any page.
+// One character is 6 x 8 pixels times the text size (1, 2, or 3), so a line has at most
+// 21, 10, or 7 characters.
 //
-// The home page's second line is the network line ("net: online", see
-// formatNetLine()). While the WiFi setup hotspot is open, the whole screen is the
-// setup page instead of any of the three pages (and a notice does not cover it):
-// the hotspot name, its password, the address to open on the phone, and the minutes
-// left. The password is shown here and nowhere else (not on the serial log).
+// Every data page has a header line at size 1 (the title and the time in WIB) and large
+// text below it, readable from about 2 metres. The pages are listed in page_rotation.h,
+// which also decides which one is shown.
+//
+// What is on the screen, the first that applies:
+// 1. The WiFi setup page, while the hotspot is open: the hotspot name, its password, the
+//    address to open on the phone, and the minutes left. The password is shown here and
+//    nowhere else (not on the serial log).
+// 2. A notice (for example "AC off: sent"), on the whole screen.
+// 3. The settings menu (settings_menu.h).
+// 4. The data page.
 
 #pragma once
 
 #include <stddef.h>
 #include <stdint.h>
 
+#include "page_rotation.h"
+#include "settings_menu.h"
 #include "status_text.h"
 
-constexpr size_t kScreenColumns = 21;
-constexpr size_t kScreenRows = 8;
-constexpr uint8_t kPageCount = 3;
+constexpr int kScreenWidth = 128;
+constexpr int kScreenHeight = 64;
+constexpr int kCharWidth = 6;
+constexpr int kCharHeight = 8;
+// Characters in a line at size 1.
+constexpr size_t kScreenColumns = kScreenWidth / kCharWidth;
+// The SYSTEM page with two lines of errors has 9.
+constexpr size_t kMaxScreenItems = 9;
 
 // The address of the setup page on the hotspot (the default address of the ESP32's
 // access point, which the portal sets explicitly).
@@ -85,10 +90,15 @@ struct StatusData {
 
   // The AC (lib/aura_ac), as plain values: learning a code now, the numeric
   // AcPowerState (0 unknown, 1 off, 2 on), and whether empty-room auto-off is
-  // enabled. See formatAcLine().
+  // enabled.
   bool acLearning;
   uint8_t acPower;
   bool acAutoEnabled;
+
+  // The settings menu. While it is open it shows the present values of `settings`.
+  MenuScreen menuScreen;
+  MenuItem menuItem;
+  SettingsValues settings;
 
   // The network (lib/aura_net), as plain values. See formatNetLine().
   NetStatus net;
@@ -110,14 +120,21 @@ struct StatusData {
   const char *notice;  // nullptr = none
 };
 
-// The text of the screen: one terminated string per line.
-struct ScreenLines {
-  char row[kScreenRows][kScreenColumns + 1];
+// One text on the screen. x and y are the top left corner in pixels.
+struct ScreenItem {
+  uint8_t x;
+  uint8_t y;
+  uint8_t size;  // 1, 2, or 3
+  char text[kScreenColumns + 1];
 };
 
-// Builds the page named by data.page, and the notice over it if there is one.
-// A page number outside the range gives page 1.
-void buildScreen(const StatusData &data, ScreenLines &lines);
+struct ScreenLayout {
+  uint8_t count;
+  ScreenItem items[kMaxScreenItems];
+};
 
-// True if both screens are the same text.
-bool sameScreen(const ScreenLines &a, const ScreenLines &b);
+// Builds the whole screen. A page number outside the range gives page 1.
+void buildScreen(const StatusData &data, ScreenLayout &layout);
+
+// True if both screens look the same.
+bool sameScreen(const ScreenLayout &a, const ScreenLayout &b);

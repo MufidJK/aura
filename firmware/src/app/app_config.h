@@ -12,6 +12,7 @@
 
 #include "ac_ir.h"
 #include "active_temp_sensor.h"
+#include "button.h"
 #include "buzzer.h"
 #include "clock.h"
 #include "display.h"
@@ -19,6 +20,7 @@
 #include "outlet_probe.h"
 #include "presence.h"
 #include "radar_link.h"
+#include "settings_menu.h"
 
 // ---------------------------------------------------------------- Version
 
@@ -43,9 +45,9 @@ constexpr uint8_t kPinRadarOut = 16;    // radar OUT, HIGH = present (input, cro
 constexpr uint8_t kPinIrTransmit = 5;
 constexpr uint8_t kPinIrReceive = 6;    // IR receiver OUT, active LOW, read by lib/aura_ir
 constexpr uint8_t kPinOutletProbe = 7;  // DS18B20 data, 4.7 kOhm pull-up
-constexpr uint8_t kPinButton1 = 10;     // AC on/off, to GND, internal pull-up, active LOW
+constexpr uint8_t kPinButton1 = 10;     // AC on/off (short) and settings menu (hold), to GND, internal pull-up, active LOW
 constexpr uint8_t kPinButton2 = 11;     // WiFi setup (long press) and next page, to GND, internal pull-up, active LOW
-constexpr uint8_t kPinBuzzer = 12;      // type decided by Raden (open decision 9)
+constexpr uint8_t kPinBuzzer = 12;      // passive module (open decision 9, Raden confirms)
 constexpr uint8_t kPinRtcInt = 13;      // RTC SQW/INT, optional, not used in this version
 
 // ARCHITECTURE.md, section 4: never use 35, 36, 37 (octal PSRAM), 19 and 20 (USB),
@@ -119,8 +121,17 @@ constexpr uint32_t kRoomReadIntervalMs = 2500;
 constexpr uint32_t kClockReadIntervalMs = 1000;
 
 // Proposed: the screen is redrawn at most this often, and only if its text
-// changed. A full redraw blocks for roughly 100 ms (see display.h).
+// changed. A full redraw blocks for 100 to 107 ms (measured, see display.h).
 constexpr uint32_t kDisplayRedrawIntervalMs = 1000;
+// After a button event, and when the page or the notice changes, the redraw does not wait
+// for that interval, but it still leaves this much time between two redraws for the rest
+// of loop(). kMenuCloseGraceMs (lib/aura_ui/settings_menu.h) counts on this value.
+constexpr uint32_t kDisplayMinRedrawGapMs = 150;
+// A press that began while the closed menu was still on the screen must not switch the AC.
+constexpr uint32_t kDisplayRedrawMeasuredMaxMs = 107;
+static_assert(kMenuCloseGraceMs >= kButtonDebounceMs + kDisplayMinRedrawGapMs +
+                                       kDisplayRedrawMeasuredMaxMs,
+              "kMenuCloseGraceMs must cover the debounce, the redraw gap, and one redraw");
 
 // Proposed: one status line on the serial log this often.
 constexpr uint32_t kStatusLineIntervalMs = 10000;
@@ -135,13 +146,9 @@ constexpr uint32_t kIrLearnWindowMs = 15000;
 // counted from the end of the send.
 constexpr uint32_t kIrPauseAfterSendMs = 500;
 
-// Proposed: the screen goes back to page 1 after this long without a button press.
-constexpr uint32_t kPageTimeoutMs = 30000;
-
 // Proposed: a pass of loop() that takes longer than this prints a warning. Above
-// the estimated OLED redraw (roughly 100 ms at 100 kHz I2C), so that a normal
-// redraw does not warn; the measured value from the first hardware test decides
-// the final number. The loop watchdog (5 s) is more than 30 times longer.
+// the OLED redraw (100 to 107 ms at 100 kHz I2C, measured on the board), so that a
+// normal redraw does not warn. The loop watchdog (5 s) is more than 30 times longer.
 constexpr uint32_t kLoopWarnMs = 150;
 
 // Decided default: the room counts as empty after 15 minutes without a target
@@ -160,6 +167,8 @@ constexpr uint32_t kPresenceTimeoutMaxMinutes = 120;
 static_assert(kPresenceTimeoutMinMinutes * 60UL * 1000UL >= kPresenceMinTimeoutMs,
               "the shortest command value is below the minimum of lib/aura_presence");
 
-// Screen power (dark, wake) is in lib/aura_ui/screen_power.h. Button debounce and
-// the 5 s long press are in lib/aura_input/button.h. Beep lengths are in
+// Screen power (dark, wake) is in lib/aura_ui/screen_power.h, the page times in
+// lib/aura_ui/page_rotation.h, and the 2 s hold and the timeout of the settings menu in
+// lib/aura_ui/settings_menu.h. Button debounce and the 5 s long press are in
+// lib/aura_input/button.h. Beep lengths are in
 // lib/aura_buzzer/beep_player.h.

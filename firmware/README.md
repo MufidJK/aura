@@ -53,7 +53,9 @@ To run one environment, use the buttons in the bar at the bottom of the editor o
 | Pick the environment | Environment name in the bottom bar | (the `-e` option below) |
 | Build | **Build** (check mark) | `pio run -e test-block2` |
 | Upload | **Upload** (right arrow) | `pio run -e test-block2 -t upload` |
-| Open the serial monitor | **Serial Monitor** (plug) | `pio device monitor` |
+| Open the serial monitor | **Serial Monitor** (plug) | `pio device monitor -e test-block2` |
+
+Always give the monitor the same `-e` as the upload. Without it, the monitor uses `test-block2`, and the text that you type is not shown.
 
 Press `Ctrl+C` to close the monitor. If an upload says the port is busy, close the monitor first.
 
@@ -76,7 +78,7 @@ Fit the modules one at a time, and **unplug USB before every change**: first the
 
 ```text
 pio run -e test-block3 -t upload
-pio device monitor
+pio device monitor -e test-block3
 ```
 
 The test scans the bus every 5 seconds and prints what it found. The block passes when:
@@ -137,7 +139,7 @@ The temperature sensor for now is the DHT22 module with 3 pins. Its program only
 
 ```text
 pio run -e test-block4 -t upload
-pio device monitor
+pio device monitor -e test-block4
 ```
 
 A line with the temperature and humidity appears every 2.5 seconds. Every minute the program prints statistics and a result line.
@@ -187,7 +189,7 @@ Warnings:
 
 ```text
 pio run -e test-block5 -t upload
-pio device monitor
+pio device monitor -e test-block5
 ```
 
 At start the program prints the radar's firmware version and its settings. Note the **unoccupied duration**: the radar waits that long after the last detection before it reports `none`. Then a status line appears every second, and an extra line with the time since start (`[t=... s]`) each time the radar's state or the OUT pin changes.
@@ -262,7 +264,7 @@ Do the four steps in order. Compare with the team wiring guide, block 6.
 
 ```text
 pio run -e test-block6 -t upload
-pio device monitor
+pio device monitor -e test-block6
 ```
 
 The program keeps GPIO5 LOW from its first line. Until you type a command:
@@ -344,14 +346,14 @@ Warnings:
 
 ### The buzzer type
 
-The type is not decided yet (open decision 9 in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md), Raden). Find out which one you have **before you wire it**, with USB unplugged:
+The default is the blue 3-pin module (open decision 9 in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md): Proposed, Raden confirms). **Warning: a bare piezo needs the other flag, `AURA_BUZZER_PASSIVE_PIEZO`.** Find out which one you have **before you wire it**, with USB unplugged:
 
 | Your buzzer | How to tell | Wiring | Build flag |
 |---|---|---|---|
-| Passive piezo | The ohm meter across its two pins shows no reading, or a very high value | GPIO12, through **220 Ohm**, to the piezo; the other leg to GND | `AURA_BUZZER_PASSIVE_PIEZO` (default) |
+| Passive piezo | The ohm meter across its two pins shows no reading, or a very high value | GPIO12, through **220 Ohm**, to the piezo; the other leg to GND | `AURA_BUZZER_PASSIVE_PIEZO` (**not the default**: change the flag) |
 | Magnetic buzzer | The ohm meter shows about **10 to 50 Ohm** | **Do not connect it to the GPIO.** Ask Raden | none |
 | Active module that sounds when its input is LOW | A small module with its own power pins and an input pin | VCC to **3V3** (never 5V), GND to GND, input to GPIO12 | `AURA_BUZZER_ACTIVE_LOW` |
-| Blue 3-pin module (pins GND, I/O, VCC) with a transistor; it sounds while I/O is LOW, and it is not known yet whether its buzzer is active or passive | Connect I/O to GND with VCC on 3V3. **A steady sound = active module. Only a click or nothing = passive module.** | VCC to **3V3** (never 5V), GND to GND, I/O to GPIO12 | Active: `AURA_BUZZER_ACTIVE_LOW`. Passive: `AURA_BUZZER_PASSIVE_MODULE_LOW` |
+| Blue 3-pin module (pins GND, I/O, VCC) with a transistor; it sounds while I/O is LOW. **This is the module on our board**: tested on 23 Dec 2026, two tones sound different, so it is **passive** | Connect I/O to GND with VCC on 3V3. Only a click or nothing = passive module. (A steady sound = another, active module: use `AURA_BUZZER_ACTIVE_LOW`.) | VCC to **3V3** (never 5V), GND to GND, I/O to GPIO12 | `AURA_BUZZER_PASSIVE_MODULE_LOW` (default) |
 
 To switch, change the one `AURA_BUZZER_TYPE` line in [platformio.ini](platformio.ini), for example to `-DAURA_BUZZER_TYPE=AURA_BUZZER_ACTIVE_LOW`, and upload again. **The build must match the buzzer. A bare-piezo build on a module keeps the module switched on; a module build on a bare piezo stays silent.**
 
@@ -368,7 +370,7 @@ To switch, change the one `AURA_BUZZER_TYPE` line in [platformio.ini](platformio
 
 ```text
 pio run -e test-block7 -t upload
-pio device monitor
+pio device monitor -e test-block7
 ```
 
 1. **No beep** at power-up or after the **RST** button, and no `stuck pressed at start` message.
@@ -422,7 +424,7 @@ Part D of the wiring guide (all blocks running together for 30 minutes) is done 
 **What it does not do yet:**
 
 - **Nothing beyond on and off.** No temperature, mode, or fan control (it only replays the two learned codes), no schedules, and no other IR devices.
-- **No Bluetooth, no OTA, and no web page of its own** (local access when the internet is down is still an open decision). WiFi, NTP, and MQTT are in (see [WiFi and MQTT](#wifi-and-mqtt)). Only the WiFi login, the device ID, and the learned AC codes are written to flash. Settings (quiet mode, the presence timeout, auto on/off) are kept in RAM and are lost at reset.
+- **No Bluetooth, no OTA, and no web page of its own** (local access when the internet is down is still an open decision). WiFi, NTP, and MQTT are in (see [WiFi and MQTT](#wifi-and-mqtt)). Only the WiFi login, the device ID, and the learned AC codes are written to flash. Settings (quiet mode, the presence timeout, auto on/off, whether the pages change) are kept in RAM and are lost at reset.
 - **No AC command at boot** (SR-04). GPIO5 (the IR transmitter) is set LOW at the very first line of `setup()`, and the build stops with an error if the QC-only LED test flag `AURA_IR_QC_MODE` is ever set for it (SR-07).
 
 ### Build and upload
@@ -431,7 +433,7 @@ Wire the modules of blocks 2 to 7 as in the wiring guide (the pins are in [ARCHI
 
 ```text
 pio run -e aura -t upload
-pio device monitor
+pio device monitor -e aura
 ```
 
 Unplug the DC adapter before you plug in USB. Every module is optional for the program to run: a missing OLED, BH1750, RTC, or probe is reported and the rest keeps working.
@@ -450,23 +452,66 @@ The monitor answers `Time set:` with the time in WIB and UTC. The clock keeps UT
 
 | Button | Press | Does |
 |---|---|---|
-| 1 (GPIO10) | Short press | Wakes the screen and toggles the AC **through the safety gate**: if the AC is known to be on, or its state is unknown, it asks for OFF (always allowed); if it is known to be off, it asks for ON (refused for 3 minutes after an OFF or after boot). Two beeps if the code was sent, three if it was refused, and a 3-second notice on the screen. |
-| 2 (GPIO11) | Short press | Next screen page, and wakes the screen. |
-| 2 (GPIO11) | Hold 5 seconds | Two beeps, and opens the WiFi setup hotspot (the screen shows the setup page). Holding it again while the hotspot is open closes it. See [WiFi and MQTT](#wifi-and-mqtt). |
+| 1 (GPIO10) | Short press (acts when you let go, before 2 seconds) | Wakes the screen and toggles the AC **through the safety gate**: if the AC is known to be on, or its state is unknown, it asks for OFF (always allowed); if it is known to be off, it asks for ON (refused for 3 minutes after an OFF or after boot). Two beeps if the code was sent, three if it was refused, and a 3-second notice on the whole screen. Works with no WiFi. |
+| 1 (GPIO10) | Hold 2 seconds | Opens the [settings menu](#settings-menu) (one short beep). It never sends anything to the AC. |
+| 2 (GPIO11) | Short press | Next screen page, which then stays for 15 seconds, and wakes the screen. |
+| 2 (GPIO11) | Hold 5 seconds | Two beeps, and opens the WiFi setup hotspot (the screen shows the setup page), also from the menu. Holding it again while the hotspot is open closes it. See [WiFi and MQTT](#wifi-and-mqtt). |
 
 A button that is already pressed at power-up is reported (`was pressed at start`) and ignored until it has been let go.
 
 ### Screen
 
-The OLED has three pages. Button 2 (or the `page` command) goes to the next one, and the screen goes back to page 1 after 30 seconds without a button press.
+The OLED shows one page at a time in large text, and **the next page comes every 5 seconds**. Button 2 (or the `page` command) shows the next page at once; that page stays for 15 seconds, and the rotation goes on from it. To watch one page, set **Pages** to `STAY` in the [settings menu](#settings-menu). Every page has its title and the time (WIB) in small text at the top.
 
 | Page | Shows |
 |---|---|
-| 1, home | Time (WIB), the network line (`net: online`, see [WiFi and MQTT](#wifi-and-mqtt)), room temperature and humidity, the radar's target state and distance, the room state (`Room  occupied`), and the AC line (`AC on   auto on`, `AC off  auto off`, `AC ?    auto on`, or `AC learn: press btn` while a code is being learned) |
-| 2, sensors | Light (lux), probe temperature, the radar's distances and energies and its OUT pin, and the room sensor name (DHT22 or SHT31) |
-| 3, system | Firmware version, uptime, free heap, reset reason, and the sensors that are in error |
+| 1, `ROOM` | Room temperature (very large) and humidity |
+| 2, `PRESENCE` | `OCCUPIED`, `LEAVING`, `EMPTY`, or `UNKNOWN`. Below it the minutes left (`14m left`) while leaving, else the distance of the target, if there is one. `OUT pin only` when the radar's UART is lost |
+| 3, `RADAR` | Distance of the moving and the still target (`--` when there is none), both energies, and the OUT pin (`E 45/60 OUT HIGH`). `NO DATA` without recent reports |
+| 4, `AC` | `ON`, `OFF`, or `?` (not known yet), and `Auto on` or `Auto off`. `LEARN press the remote` while a code is being learned: then this page stays |
+| 5, `LIGHT / AIR` | Light (lux), and the probe at the AC outlet (`Out 12.3C`) |
+| 6, `NETWORK` | `WiFi ok`, `MQTT ok` (or `--`), and the [network line](#3-the-network-line-on-the-screen) |
+| 7, `SYSTEM` | In small text: firmware version, uptime, free heap, reset reason, room sensor name, and the sensors that are in error. For maintenance: it comes by itself **only while a sensor is in error**. Button 2 always reaches it |
 
-While the WiFi setup hotspot is open, the **whole screen** is the setup page instead (see [WiFi and MQTT](#wifi-and-mqtt)). A value that is not available shows as `--`, and a radar without recent reports shows `radar ?`. The screen switches **off** when the room is dark (less than 5 lux for 10 seconds; it comes back above 15 lux), and any button press wakes it for 30 seconds. If the light sensor is in error, the screen stays on.
+While the WiFi setup hotspot is open, the **whole screen** is the setup page instead (see [WiFi and MQTT](#wifi-and-mqtt)). A **notice** (for example `AC off: sent`, or a refusal with the time left) takes the whole screen for 3 seconds; a press of button 2 removes it. A value that is not available shows as `--`. The screen switches **off** when the room is dark (less than 5 lux for 10 seconds; it comes back above 15 lux), and any button press wakes it for 30 seconds. If the light sensor is in error, the screen stays on.
+
+### Settings menu
+
+Hold **button 1 for 2 seconds** to open it. Inside the menu **no button press sends anything to the AC**.
+
+| Where | Button 1 short | Button 1 held 2 s | Button 2 short | Button 2 held 5 s |
+|---|---|---|---|---|
+| Pages | AC on/off | Opens the menu | Next page | WiFi setup hotspot |
+| Menu, list | Next setting | Opens the setting | Closes the menu | Closes the menu, then the hotspot |
+| Menu, one setting | Next value, used at once | Nothing | Back to the list | Closes the menu, then the hotspot |
+
+| Setting | Values | The same as |
+|---|---|---|
+| `Auto off` | `ON`, `OFF` | `auto on`, `auto off` |
+| `Empty time` | `5`, `10`, `15`, `30`, `60`, `120 min` | `presence timeout <minutes>` |
+| `Quiet` | `ON`, `OFF` | `quiet on`, `quiet off` |
+| `Pages` | `5 s`, `STAY` | (only here) |
+
+- The menu closes by itself **20 seconds** after the last press, so that button 1 is the AC button again. For a moment (0.3 seconds) after it closes, a new press does nothing.
+- The menu does not open while the setup hotspot is open or an IR code is being learned. A short press of button 1 still switches the AC then.
+- One short beep when the menu or a setting opens and when a value changes. Quiet mode mutes it.
+- **The settings are kept in RAM only: they are lost at reset.** A retained MQTT `config` is applied again at **every connection**, so it replaces `Auto off`, `Empty time`, and `Quiet` as they were set in the menu.
+- The log says `menu: opened`, `menu: closed (...)`, and one line for each change, for example `menu: empty time 30 min`. `status` shows all four settings.
+
+#### Team test list: screen, buttons, and menu
+
+Step 4 sends to a real AC: do it with Raden present, like the Wednesday test.
+
+- [ ] Every page can be read from **2 metres** (the small lines only have to be readable from close up).
+- [ ] The page changes every **5 seconds**.
+- [ ] A short press of button 2 shows the next page, which stays for **15 seconds**.
+- [ ] **A short press of button 1 still turns the AC off**, also with **no WiFi**.
+- [ ] Holding button 1 for 2 seconds opens the menu and **sends nothing to the AC** (no `ac:` line in the log).
+- [ ] Each of the four settings changes, and `status` shows the new value.
+- [ ] The menu closes by itself after **20 seconds**.
+- [ ] Holding button 2 for 5 seconds still opens the hotspot, **also from the menu**.
+- [ ] The screen still goes off in the dark, and a button press wakes it.
+- [ ] No `slow loop` line above 150 ms, except after an IR send.
 
 ### Serial log and commands
 
@@ -477,10 +522,10 @@ Type a command and press **Enter**:
 | Command | Does |
 |---|---|
 | `help` | Lists the commands. |
-| `status` | Everything: versions, uptime, reset reason, heap, loop times, the I2C devices found at boot, and the counters and errors of every sensor. |
+| `status` | Everything: versions, uptime, reset reason, heap, loop times, the settings, the I2C devices found at boot, and the counters and errors of every sensor. |
 | `time YYYY-MM-DD HH:MM:SS` | Sets the clock, in WIB. |
 | `quiet on`, `quiet off` | Mutes the short and error beeps (the long-press beep still sounds). Lost at reset. |
-| `page` | Next screen page. |
+| `page` | Next screen page. It stays for 15 seconds, like a short press of button 2. |
 | `presence timeout` | Shows the empty-room timeout. |
 | `presence timeout <minutes>` | Sets the empty-room timeout, from 1 to 120 whole minutes. Kept in RAM only: **lost at reset**, back to 15 minutes. For tests. |
 | `ac on`, `ac off` | Sends the learned ON or OFF code, through the safety gate (source `serial`). |
@@ -506,13 +551,13 @@ In short:
 - `leaving` becomes `empty` when no target was seen for the full timeout **since the last time one was seen**. A target that comes back in time brings `occupied` again, so a very still sleeper that the radar loses for a few minutes is not "empty".
 - `empty` becomes `occupied` at once when a target is seen.
 - The timeout is **15 minutes** (PRD FR-08, SR-06). It runs in the firmware. The radar's own "no one" duration is not changed by the firmware.
-- If the radar UART stops sending, only the OUT pin is used, and the screen and the log add `OUT`.
+- If the radar UART stops sending, only the OUT pin is used, the screen says `OUT pin only`, and the log adds `OUT`.
 
 What you see:
 
 | Where | Text |
 |---|---|
-| Screen, page 1, line 5 | `Room  occupied`, `Room  leaving 14m` (minutes left, rounded up), `Room  empty`, `Room  unknown`. `OUT` is added when only the OUT pin is used, for example `Room  leaving 14m OUT`. |
+| Screen, PRESENCE page | `OCCUPIED` (with the distance of the target), `LEAVING` with `14m left` (rounded up), `EMPTY`, or `UNKNOWN`. `OUT pin only` when the radar UART is lost. |
 | Status line (every 10 s) | `room occupied` after the `target` field |
 | Every change, in the log | `presence: occupied -> leaving (source: radar UART) \| 2026-12-22 14:32:05 WIB \| up 1234 s`. The source can be `OUT pin only, radar UART stale`. The WIB time is left out if the clock is not set. |
 | `status` | A `presence:` part: the state, the time left until empty, the timeout, the source, the time since the last target, whether a target was ever seen, and the number of changes since boot |
@@ -526,7 +571,7 @@ This is acceptance test 4 of the PRD (section 10) with a short timeout. Run `aur
 1. **Walk in.** The state becomes `occupied`. (It starts as `unknown` after a reset.)
 2. **Sit still at the desk for 2 minutes.** It stays `occupied`.
 3. **Lie still on the bed for 2 minutes.** It stays `occupied`.
-4. **Leave the room.** The state becomes `leaving`, and the screen counts down from `2m`. After 2 minutes it becomes `empty`.
+4. **Leave the room.** The state becomes `leaving`, and the PRESENCE page counts down from `2m left`. After 2 minutes it becomes `empty`.
 5. **Come back.** It becomes `occupied` at once.
 6. **At the end,** type `presence timeout 15` or press the reset button, so that the default is back.
 
@@ -582,7 +627,7 @@ Loading a code never sends it. After a reset AURA still does not know if the AC 
 
 | Where | Text |
 |---|---|
-| Screen, page 1, line 6 | `AC on   auto on`, `AC off  auto off`, `AC ?    auto on` (`?` = AURA does not know the AC state yet), or `AC learn: press btn` while learning. The AC state is **what AURA last sent or heard**, not a measurement. |
+| Screen, AC page | `ON`, `OFF`, or `?` (AURA does not know the AC state yet), with `Auto on` or `Auto off`; `LEARN press the remote` while learning. The AC state is **what AURA last sent or heard**, not a measurement. |
 | Log, every command | `ac: off requested by button -> sent` or `ac: on requested by serial -> refused: compressor rest, 2 min 40 s left` |
 | Log, the original remote | `ir: heard the original remote: AC power on.` (AURA keeps its idea of the AC state in step with the remote) |
 | Log, automation | The same `ac:` line, with the source `automation`: `ac: off requested by automation -> sent (...)` or `-> refused: boot grace`. Automation beeps once when it sends and is silent when refused. |
@@ -604,9 +649,9 @@ This test sends IR to a real AC, and the safety rules are Raden's. **Do not run 
 4. **OFF, then ON at once.** Type `ac off`: the AC turns off. Type `ac on` at once: it must be **refused**, with about 3 minutes left.
 5. **Button 1.** After the wait, press button 1: it toggles the AC through the same rules (two beeps when sent, three when refused).
 6. **The original remote.** Turn the AC on with the original remote. The log must say `heard the original remote: AC power on`, and `status` must show `AC: known power on (from heard)`. Write down any state that AURA heard wrongly.
-7. **Auto-off.** Type `presence timeout 1`. With the AC on, at least 2 minutes after the reset, leave the room. About 1 minute after the state becomes `empty`, the AC must turn **off** by itself (only if `OFF code is a real off: yes`; otherwise `status` says why it did not).
+7. **Auto-off.** Type `presence timeout 1`. With the AC on, at least 2 minutes after the reset, leave the room. The OFF is sent when the state **becomes** `empty`, which is about 1 minute after the last target (not 1 minute after `empty`): the AC must turn **off** by itself then (only if `OFF code is a real off: yes`; otherwise `status` says why it did not).
 8. **One OFF per empty period.** Come back, turn the AC on with the original remote, and leave again: one OFF per empty period, and never a loop of OFF commands.
-9. **Degraded presence.** Unplug USB. Remove the wire from the radar TX to GPIO18. Plug USB in, check with `ac codes` that both codes are there, type `presence timeout 1`, and leave: presence is degraded (`OUT` on the screen) and the automation must refuse with `presence degraded`. **Put the wire back with USB unplugged.**
+9. **Degraded presence.** Unplug USB. Remove the wire from the radar TX to GPIO18. Plug USB in, check with `ac codes` that both codes are there, type `presence timeout 1`, and leave: presence is degraded (`OUT pin only` on the PRESENCE page) and the automation must refuse with `presence degraded`. **Put the wire back with USB unplugged.**
 
 At the end, type `presence timeout 15` or press the reset button. **Tell the testers to write down:** the protocol name of the AC, any wrong `heard` state, and the longest loop after a send (the `slow loop` line).
 
@@ -715,7 +760,7 @@ The whole screen then shows the setup page: the hotspot name (`AURA-Setup-` and 
 1. On the phone, join the WiFi `AURA-Setup-XXXX` with the password from the screen. The phone may say "no internet": stay connected.
 2. Open the phone's browser and type `http://192.168.4.1`. (The page does not open by itself.)
 3. Tap **Configure WiFi**, pick your network (**2.4 GHz** only), type its password, check the **Device ID** (the default is `aura-01`; 3 to 24 characters: `a` to `z`, `0` to `9`, `-`, starting with a letter; give each device its own), and tap **Save**.
-4. The hotspot closes right away and the device connects. The screen's second line tells the state (below).
+4. The hotspot closes right away and the device connects. The NETWORK page tells the state (below).
 
 The hotspot also closes by itself **5 minutes** after it opened or after the last phone joined it. The WiFi password is kept by the WiFi stack in the flash, and is never shown again or logged. The **Device ID** is kept in the flash too. If you change it after MQTT has already started, it is used after the next restart.
 
@@ -723,7 +768,7 @@ The hotspot also closes by itself **5 minutes** after it opened or after the las
 
 ### 3. The network line on the screen
 
-The second line of page 1:
+The small line at the bottom of the NETWORK page. Above it, `WiFi ok` and `MQTT ok` are large:
 
 | Line | Means |
 |---|---|
@@ -782,7 +827,7 @@ Part D of the wiring guide: every block runs at once for 30 minutes. It uses the
 Notes:
 
 - At boot the radar query (`radar: asking for its firmware version`) is **expected to be slow**: it waits for the radar's answers, and for up to about 4 seconds if the radar does not answer. The loop watchdog starts only after it.
-- Redrawing the OLED sends 1024 bytes at 100 kHz and blocks the loop for roughly 100 ms (an estimate; it has not been measured yet). The limit for the warning is 150 ms, just above that estimate. Write down the longest pass that `status` shows after the 30 minutes and tell Mufid: it decides the final limit. If `WARNING: slow loop ... display redraw` appears, the redraw is slower than estimated; that is a value to report, not a fault of the hardware.
+- Redrawing the OLED sends 1024 bytes at 100 kHz and blocks the loop for 100 to 107 ms (measured on the board; the text size makes no difference). The limit for the warning is 150 ms. If `WARNING: slow loop ... display redraw` appears, the redraw is slower than measured: report the value, it is not a fault of the hardware.
 - Press button 1 and button 2 now and then, cover the light sensor for 15 seconds (the screen goes off), and uncover it. Everything must keep working.
 
 ## Swapping DHT22 for SHT31
@@ -850,7 +895,7 @@ firmware/
     aura_presence/                   presence logic: occupied, leaving, empty, and the timeout
     aura_radar/                      radar parser, commands, and UART link
     aura_temperature/                temperature and humidity sensor library
-    aura_ui/                         screen on/off rules, screen text, and the OLED display
+    aura_ui/                         screen on/off rules, page rotation, settings menu, screen layout, and the OLED display
   src/
     app/                             the application (environment `aura`)
     hwtest/

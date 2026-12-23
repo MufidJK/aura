@@ -60,22 +60,22 @@ bool Display::draw(const StatusData &data) {
     if (!ready_) return false;
   }
 
-  ScreenLines lines;
-  buildScreen(data, lines);
-  if (haveLast_ && sameScreen(lines, last_)) return false;
+  ScreenLayout layout;
+  buildScreen(data, layout);
+  if (haveLast_ && sameScreen(layout, last_)) return false;
 
   oled_->clearDisplay();
-  oled_->setTextSize(1);
   oled_->setTextColor(SSD1306_WHITE);
-  // Lines are at most 21 characters, which is the full width: never wrap.
-  oled_->setTextWrap(false);
-  for (size_t row = 0; row < kScreenRows; row++) {
-    oled_->setCursor(0, static_cast<int16_t>(row * 8));
-    oled_->print(lines.row[row]);
+  oled_->setTextWrap(false);  // the layout has done the line breaks
+  for (size_t i = 0; i < layout.count; i++) {
+    const ScreenItem &item = layout.items[i];
+    oled_->setTextSize(item.size);
+    oled_->setCursor(item.x, item.y);
+    oled_->print(item.text);
   }
   oled_->display();
 
-  last_ = lines;
+  last_ = layout;
   haveLast_ = true;
   return true;
 }

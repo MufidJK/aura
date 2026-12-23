@@ -33,14 +33,15 @@
 //
 // What it does NOT do, on purpose:
 // - No Bluetooth, no OTA, no web page of its own, no history. Settings (quiet mode, the
-//   presence timeout, auto on/off, the clock aside) live in RAM and are lost at reset;
+//   presence timeout, auto on/off, whether the pages change by themselves) live in RAM and
+//   are lost at reset;
 //   only the WiFi login, the device ID, and the learned AC codes are kept in flash.
 // - No schedules, no other IR devices, no temperature, mode, or fan control beyond
 //   replaying the two learned codes.
 //
 // Run from the firmware/ folder:
 //   pio run -e aura -t upload
-//   pio device monitor
+//   pio device monitor -e aura
 //
 // Commands typed in the serial monitor, then Enter: help, status,
 // time YYYY-MM-DD HH:MM:SS (WIB), quiet on, quiet off, page,
@@ -80,6 +81,7 @@
 #include "net_settings.h"
 #include "net_wifi.h"
 #include "outlet_probe.h"
+#include "page_rotation.h"
 #include "payloads.h"
 #include "presence.h"
 #include "radar_link.h"
@@ -87,6 +89,7 @@
 #include "safety_gate.h"
 #include "screen_pages.h"
 #include "screen_power.h"
+#include "settings_menu.h"
 #include "status_text.h"
 #include "system_info.h"
 #include "temp_humidity_tracker.h"
@@ -160,8 +163,10 @@ struct I2cScan {
 
 I2cScan i2cScan = {};
 
-Button button1;                // no long press
+Button button1(kMenuHoldMs);   // long press: the settings menu
 Button button2(kLongPressMs);  // long press: opens or closes the WiFi setup hotspot
+SettingsMenu menu;             // decides what every press means
+PageRotation rotation;
 BeepPlayer beeper;
 Buzzer buzzer;
 RadarLink radar;
@@ -191,8 +196,7 @@ uint32_t button1Presses = 0;
 uint32_t button2Presses = 0;
 uint32_t button2LongPresses = 0;
 
-uint8_t page = 0;
-uint32_t lastInteractionMs = 0;  // last button press or "page" command
+bool redrawSoon = false;  // something on the screen changed: do not wait for the interval
 const char *noticeText = nullptr;
 uint32_t noticeStartMs = 0;
 char acNoticeBuffer[48];  // the text of the latest AC notice (noticeText points here)
@@ -282,9 +286,20 @@ const char *trimmed(const char *text) {
 
 void beep(BeepPattern pattern) { beeper.play(pattern, millis()); }
 
-void showNotice(const char *text, uint32_t now) {
+void setNotice(const char *text, uint32_t now) {
   noticeText = text;
   noticeStartMs = now;
+  redrawSoon = true;
+}
+
+void clearNotice() {
+  if (noticeText == nullptr) return;
+  noticeText = nullptr;
+  redrawSoon = true;
+}
+
+void showNotice(const char *text, uint32_t now) {
+  setNotice(text, now);
   Serial.println(text);
 }
 
@@ -431,7 +446,7 @@ void printWaitLeft(uint32_t ms) {
   }
 }
 
-// The 3 s notice on the screen (rows 7 and 8): "AC off: sent", "AC on refused: wait
+// The 3 s notice on the whole screen: "AC off: sent", "AC on refused: wait
 // 2m 40s", "AC off refused: no code learned". At most 42 characters in practice.
 void showAcNotice(AcCommand command, const GateDecision &decision, uint32_t now) {
   if (decision.allowed()) {
@@ -451,8 +466,7 @@ void showAcNotice(AcCommand command, const GateDecision &decision, uint32_t now)
              gateVerdictText(decision.verdict));
   }
   // Not showNotice(): the log line of requestAc() already says it.
-  noticeText = acNoticeBuffer;
-  noticeStartMs = now;
+  setNotice(acNoticeBuffer, now);
 }
 
 GateContext buildGateContext(uint32_t now) {
@@ -1212,9 +1226,18 @@ void printMqttStatus() {
 
 // ---------------------------------------------------------------- Status data
 
+// The settings as they are now. They live in their own modules: whoever changes them
+// (the menu, a serial command, the MQTT config), this is what is in use.
+SettingsValues currentSettings() {
+  return {automation.enabled(), presence.emptyTimeoutMs(), beeper.quiet(), rotation.stay()};
+}
+
 StatusData collectStatus() {
   StatusData data = {};
-  data.page = page;
+  data.page = rotation.page();
+  data.menuScreen = menu.screen();
+  data.menuItem = menu.item();
+  data.settings = currentSettings();
 
   data.timeValid = clockReading.valid;
   if (clockReading.valid) {
@@ -1292,7 +1315,8 @@ void printHelp() {
   Serial.println("                              time 2026-12-22 14:30:00");
   Serial.println("  quiet on                    mute short and error beeps (lost at reset)");
   Serial.println("  quiet off                   all beeps again");
-  Serial.println("  page                        next screen page");
+  Serial.printf("  page                        next screen page (it stays for %lu s)\n",
+                static_cast<unsigned long>(kPageHoldMs / 1000));
   Serial.printf("  presence timeout            show the empty-room timeout (default %lu minutes)\n",
                 static_cast<unsigned long>(kPresenceEmptyTimeoutMs / 60000UL));
   Serial.printf("  presence timeout <minutes>  set it, %lu to %lu whole minutes, for tests (lost at reset)\n",
@@ -1310,6 +1334,7 @@ void printHelp() {
   Serial.println("  wifi forget yes             erase the stored WiFi login and the device ID (not the AC codes)");
   Serial.println("  mqtt                        MQTT: on or off, connected, broker, counters, last error");
   Serial.println("Learned AC codes are kept in flash: they are still there after a reset.");
+  Serial.println("Button 1: short press = AC on or off, hold 2 s = settings menu. Button 2: short press = next page.");
   Serial.println("Hold button 2 for 5 s to open or close the WiFi setup hotspot.");
 }
 
@@ -1522,16 +1547,22 @@ void printStatusReport() {
   Serial.printf("buzzer: %s, quiet mode %s\n", kBuzzerTypeText, beeper.quiet() ? "on" : "off");
   Serial.printf("screen: %s%s, page %u of %u, %lu redraws, OLED %s\n",
                 screenPower.screenOn() ? "on" : "off", screenPower.dark() ? " (room is dark)" : "",
-                static_cast<unsigned>(page) + 1u, static_cast<unsigned>(kPageCount),
+                static_cast<unsigned>(rotation.page()) + 1u, static_cast<unsigned>(kPageCount),
                 static_cast<unsigned long>(displayDraws), display.ready() ? "present" : "not found");
+  if (rotation.stay()) {
+    Serial.println("  pages: stay (RAM only)");
+  } else {
+    Serial.printf("  pages: change every %lu s\n", static_cast<unsigned long>(kPageRotateMs / 1000));
+  }
   Serial.println("----------------");
 }
 
 // ---------------------------------------------------------------- Commands
 
 void nextPage(uint32_t now) {
-  page = (page + 1) % kPageCount;
-  lastInteractionMs = now;
+  rotation.next(now);
+  clearNotice();  // it would hide the page
+  redrawSoon = true;
 }
 
 void handleTimeCommand(const char *line) {
@@ -1723,7 +1754,8 @@ void handleCommand(const char *rawLine, bool tooLong) {
     printStatusReport();
   } else if (strcmp(line, "page") == 0) {
     nextPage(millis());
-    Serial.printf("Page %u of %u\n", static_cast<unsigned>(page) + 1u, static_cast<unsigned>(kPageCount));
+    Serial.printf("Page %u of %u\n", static_cast<unsigned>(rotation.page()) + 1u,
+                  static_cast<unsigned>(kPageCount));
   } else if (strcmp(line, "quiet on") == 0 || strcmp(line, "quiet off") == 0) {
     beeper.setQuiet(strcmp(line, "quiet on") == 0);
     Serial.printf("Quiet mode %s (kept in RAM only, lost at reset).\n", beeper.quiet() ? "on" : "off");
@@ -1754,47 +1786,54 @@ void readSerialCommands() {
 
 // ---------------------------------------------------------------- Buttons
 
-void pollButtons(uint32_t now) {
-  switch (button1.update(digitalRead(kPinButton1) == LOW, now)) {
-    case ButtonEvent::Pressed:
-      button1Presses++;
-      lastInteractionMs = now;
-      screenPower.wake(now);
-      // FR-12, SR-05: the press toggles the AC, through the safety gate like every
-      // other source. Known on or unknown: ask for OFF (a manual OFF is always
-      // allowed). Known off: ask for ON (the 3-minute rest applies). requestAc()
-      // beeps and shows the result.
-      Serial.printf("button 1: press #%lu. ", static_cast<unsigned long>(button1Presses));
+// Applies one changed setting, through the same setters as the serial commands and the
+// MQTT config: the `state` and `config/current` messages follow by themselves (stateStep()).
+void applySetting(MenuItem item, const SettingsValues &values) {
+  switch (item) {
+    case MenuItem::AutoOff:
+      automation.setEnabled(values.autoOff);
+      break;
+    case MenuItem::EmptyTime:
+      presence.setEmptyTimeoutMs(values.emptyTimeoutMs);
+      break;
+    case MenuItem::Quiet:
+      beeper.setQuiet(values.quiet);
+      break;
+    case MenuItem::Pages:
+      rotation.setStay(values.pagesStay);
+      break;
+  }
+  // The value that is in use now: "menu: empty time 30 min".
+  char name[16];
+  char value[kSettingValueSize];
+  lowercaseInto(name, sizeof(name), settingName(item));
+  formatSettingValue(value, sizeof(value), item, currentSettings());
+  Serial.printf("menu: %s %s\n", name, value);
+}
+
+// Does what lib/aura_ui/settings_menu.h decided about a button event. The one place where
+// a button reaches the AC is ToggleAc, and the menu never returns it for a press in the menu.
+void handleUiResult(const UiResult &result, uint32_t now) {
+  if (result.action == UiAction::None) return;
+  redrawSoon = true;
+  if (result.menuClosed) Serial.println("menu: closed (button 2)");
+
+  switch (result.action) {
+    case UiAction::ToggleAc:
+      // FR-12, SR-05: through the safety gate like every other source. Known on or
+      // unknown: ask for OFF (a manual OFF is always allowed). Known off: ask for ON (the
+      // 3-minute rest applies). requestAc() beeps and shows the result.
+      Serial.printf("button 1: short press (press #%lu). ", static_cast<unsigned long>(button1Presses));
       requestAc(gate.knownPower() == AcPowerState::Off ? AcCommand::On : AcCommand::Off,
                 AcSource::Button);
       break;
-    case ButtonEvent::StuckAtStart:
-      Serial.println("WARNING: button 1 was pressed at start: check the leg pair or a short. It is ignored until released.");
+    case UiAction::NextPage:
+      nextPage(now);
+      Serial.printf("button 2: short press, page %u of %u\n",
+                    static_cast<unsigned>(rotation.page()) + 1u, static_cast<unsigned>(kPageCount));
       break;
-    case ButtonEvent::LongPress:  // not set for button 1
-    case ButtonEvent::Released:
-    case ButtonEvent::None:
-      break;
-  }
-
-  switch (button2.update(digitalRead(kPinButton2) == LOW, now)) {
-    case ButtonEvent::Pressed:
-      button2Presses++;
-      lastInteractionMs = now;
-      screenPower.wake(now);
-      break;
-    case ButtonEvent::Released:
-      // A short press: the next page. (A long press has done its work already.)
-      if (!button2.longPressFired()) {
-        nextPage(now);
-        Serial.printf("button 2: short press, page %u of %u\n", static_cast<unsigned>(page) + 1u,
-                      static_cast<unsigned>(kPageCount));
-      }
-      break;
-    case ButtonEvent::LongPress:
+    case UiAction::Hotspot:
       button2LongPresses++;
-      lastInteractionMs = now;
-      screenPower.wake(now);
       beep(BeepPattern::Confirm);
       Serial.printf("button 2: long press (%lu s). ", static_cast<unsigned long>(kLongPressMs / 1000));
       if (portal.active()) {
@@ -1804,12 +1843,59 @@ void pollButtons(uint32_t now) {
         startPortal(now, "button 2");
       }
       break;
-    case ButtonEvent::StuckAtStart:
-      Serial.println("WARNING: button 2 was pressed at start: check the leg pair or a short. It is ignored until released.");
+    case UiAction::OpenMenu:
+      Serial.println("menu: opened");
+      clearNotice();
+      beep(BeepPattern::Short);
       break;
-    case ButtonEvent::None:
+    case UiAction::OpenSetting:
+      clearNotice();
+      beep(BeepPattern::Short);
+      break;
+    case UiAction::ChangeValue:
+      clearNotice();
+      applySetting(result.item, result.values);
+      beep(BeepPattern::Short);  // after the change, so that quiet mode counts at once
+      break;
+    case UiAction::NextSetting:
+    case UiAction::BackToList:
+    case UiAction::CloseMenu:
+      clearNotice();
+      break;
+    case UiAction::None:
       break;
   }
+}
+
+void pollButtons(uint32_t now) {
+  // The menu does not open, and closes, while the screen is needed for something else.
+  const bool blocked = portal.active() || acIr.learning();
+  if (menu.update(now, blocked)) {
+    Serial.println(blocked ? "menu: closed (WiFi setup or IR learning)" : "menu: closed (no button press)");
+    redrawSoon = true;
+  }
+
+  const ButtonEvent event1 = button1.update(digitalRead(kPinButton1) == LOW, now);
+  if (event1 == ButtonEvent::Pressed) button1Presses++;
+  if (event1 == ButtonEvent::Pressed || event1 == ButtonEvent::LongPress) {
+    screenPower.wake(now);
+    redrawSoon = true;
+  }
+  if (event1 == ButtonEvent::StuckAtStart) {
+    Serial.println("WARNING: button 1 was pressed at start: check the leg pair or a short. It is ignored until released.");
+  }
+  handleUiResult(menu.button1(event1, button1.heldMs(), now, currentSettings(), blocked), now);
+
+  const ButtonEvent event2 = button2.update(digitalRead(kPinButton2) == LOW, now);
+  if (event2 == ButtonEvent::Pressed) button2Presses++;
+  if (event2 == ButtonEvent::Pressed || event2 == ButtonEvent::LongPress) {
+    screenPower.wake(now);
+    redrawSoon = true;
+  }
+  if (event2 == ButtonEvent::StuckAtStart) {
+    Serial.println("WARNING: button 2 was pressed at start: check the leg pair or a short. It is ignored until released.");
+  }
+  handleUiResult(menu.button2(event2, button2.heldMs(), now), now);
 }
 
 // ---------------------------------------------------------------- Sensors
@@ -1824,23 +1910,40 @@ void readRoomSensor() {
   }
 }
 
+// Moves to the next page when it is time (lib/aura_ui/page_rotation.h).
+void updateRotation(uint32_t now) {
+  RotationInput input = {};
+  input.covered =
+      noticeText != nullptr || menu.isOpen() || portal.active() || !screenPower.screenOn();
+  input.learning = acIr.learning();
+  input.sensorError = sensorErrorMask() != 0;
+  if (rotation.update(now, input)) redrawSoon = true;
+}
+
 // Draws the screen when it is time, only while it is on, and switches the panel
 // to match. The panel is switched on after the redraw, so that it never shows an
 // old picture.
 void updateDisplay(uint32_t now) {
   static uint32_t lastRedrawMs = 0;
+  static uint32_t lastDrawEndMs = 0;
 
   const bool wantOn = screenPower.screenOn();
   if (!wantOn) {
     display.setPower(false);
     return;
   }
-  if (now - lastRedrawMs < kDisplayRedrawIntervalMs) return;
+  if (!redrawSoon && now - lastRedrawMs < kDisplayRedrawIntervalMs) return;
+  // Counted from the end of the last redraw, so that loop() gets time for everything else.
+  if (now - lastDrawEndMs < kDisplayMinRedrawGapMs) return;
   lastRedrawMs = now;
+  redrawSoon = false;
 
-  // May block for roughly 100 ms (see display.h). Does nothing if the text is
-  // the same as the last one drawn.
-  if (display.draw(collectStatus())) displayDraws++;
+  // Blocks for 100 to 107 ms (see display.h). Does nothing if the screen looks the
+  // same as the last one drawn.
+  if (display.draw(collectStatus())) {
+    displayDraws++;
+    lastDrawEndMs = millis();
+  }
   display.setPower(true);
 }
 
@@ -2033,7 +2136,7 @@ void setup() {
     startPortal(millis(), "no WiFi is stored yet");
   }
   Serial.println("Type help for the commands.");
-  lastInteractionMs = millis();
+  rotation.begin(millis());
 
   // Last step of setup(), after the blocking radar query: the loop task joins the
   // task watchdog, so a loop() that hangs restarts the device instead of leaving
@@ -2051,9 +2154,8 @@ void setup() {
 // 1.0 s, against the 5 s loop watchdog. A "slow loop" warning right after a send,
 // naming the IR step (or buttons or serial command), is expected. Saving a code that was
 // just learned also blocks for a moment (the flash write; not measured yet). The other long
-// steps are the display redraw (roughly 100 ms at 100 kHz I2C, once per second at
-// most, and only if the text changed; an estimate, not measured), then the DHT22
-// read and the serial output, a few milliseconds each.
+// steps are the display redraw (100 to 107 ms at 100 kHz I2C, measured; only if the
+// text changed, and never two within 150 ms), then the DHT22 read and the serial output, a few milliseconds each.
 //
 // The network step only reads flags and queues of other tasks (the WiFi stack, the MQTT
 // client, the setup portal) and hands them messages: it never waits for a connection.
@@ -2122,8 +2224,8 @@ void loop() {
   }
 
   screenPower.update(now, light.status() == LightStatus::Ok, light.lux());
-  if (noticeText != nullptr && now - noticeStartMs >= kNoticeMs) noticeText = nullptr;
-  if (page != 0 && now - lastInteractionMs >= kPageTimeoutMs) page = 0;
+  if (noticeText != nullptr && now - noticeStartMs >= kNoticeMs) clearNotice();
+  updateRotation(now);
   {
     ScopedStep step(Step::Display);
     updateDisplay(now);
