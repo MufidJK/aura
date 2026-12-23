@@ -1,7 +1,7 @@
 // Unit tests of the `cmd` message parser (lib/aura_net/command_parser). Run on the
 // computer: pio test -e native
 //
-// SCHEMA.md v0.2 section 4.1. The parser decides only whether a message is a
+// SCHEMA.md v0.3 section 4.1. The parser decides only whether a message is a
 // command this firmware may act on, and which one. It never talks to the AC: every
 // accepted ac_set still goes through the safety gate. A rejected message carries a
 // reason string, and its `id` when one could be read, so that the answer can be
@@ -61,6 +61,27 @@ void test_ping_is_accepted() {
   TEST_ASSERT_TRUE(command.ok);
   TEST_ASSERT_TRUE(command.type == CommandType::Ping);
   TEST_ASSERT_EQUAL_STRING("p1", command.id);
+}
+
+void test_radar_live_is_accepted() {
+  const ParsedCommand command = parse("{ \"v\": 1, \"id\": \"c-7f3a\", \"type\": \"radar_live\" }");
+  TEST_ASSERT_TRUE(command.ok);
+  TEST_ASSERT_NULL(command.reason);
+  TEST_ASSERT_TRUE(command.hasId);
+  TEST_ASSERT_EQUAL_STRING("c-7f3a", command.id);
+  TEST_ASSERT_TRUE(command.type == CommandType::RadarLive);
+  TEST_ASSERT_FALSE(command.powerOn);
+}
+
+void test_radar_live_ignores_every_other_field() {
+  // Also the fields of an ac_set: they mean nothing here, and never reach the AC.
+  const ParsedCommand command =
+      parse("{\"v\":1,\"id\":\"r1\",\"type\":\"radar_live\",\"power\":\"on\",\"mode\":\"cool\","
+            "\"setpoint_c\":24,\"fan\":null,\"seconds\":3600}");
+  TEST_ASSERT_TRUE(command.ok);
+  TEST_ASSERT_NULL(command.reason);
+  TEST_ASSERT_TRUE(command.type == CommandType::RadarLive);
+  TEST_ASSERT_FALSE(command.powerOn);
 }
 
 void test_key_order_does_not_matter() {
@@ -164,6 +185,20 @@ void test_a_missing_id_is_invalid_and_has_no_id() {
   TEST_ASSERT_FALSE(command.hasId);
 }
 
+void test_radar_live_without_an_id_is_invalid_and_has_no_id() {
+  const ParsedCommand command = parse("{\"v\":1,\"type\":\"radar_live\"}");
+  assertRejected(command, kReasonInvalid);
+  TEST_ASSERT_FALSE(command.hasId);
+}
+
+void test_radar_live_with_a_wrong_v_is_invalid_and_keeps_the_id() {
+  const ParsedCommand command = parse("{\"v\":2,\"id\":\"r1\",\"type\":\"radar_live\"}");
+  assertRejected(command, kReasonInvalid);
+  TEST_ASSERT_TRUE(command.hasId);
+  TEST_ASSERT_EQUAL_STRING("r1", command.id);
+  assertRejected(parse("{\"id\":\"r1\",\"type\":\"radar_live\"}"), kReasonInvalid);
+}
+
 void test_an_id_that_is_not_a_string_is_invalid() {
   assertRejected(parse("{\"v\":1,\"id\":7,\"type\":\"ping\"}"), kReasonInvalid);
   assertRejected(parse("{\"v\":1,\"id\":null,\"type\":\"ping\"}"), kReasonInvalid);
@@ -251,7 +286,7 @@ void test_mode_setpoint_or_fan_present_with_null_is_still_unsupported() {
 }
 
 void test_ac_set_with_only_mode_and_no_power_is_invalid() {
-  // The missing power is checked first (SCHEMA v0.2 order).
+  // The missing power is checked first (SCHEMA v0.3 order).
   assertRejected(parse("{\"v\":1,\"id\":\"a\",\"type\":\"ac_set\",\"mode\":\"cool\"}"), kReasonInvalid);
 }
 
@@ -294,6 +329,8 @@ int main(int, char **) {
   RUN_TEST(test_ac_set_power_on_is_accepted);
   RUN_TEST(test_ac_set_power_off_is_accepted);
   RUN_TEST(test_ping_is_accepted);
+  RUN_TEST(test_radar_live_is_accepted);
+  RUN_TEST(test_radar_live_ignores_every_other_field);
   RUN_TEST(test_key_order_does_not_matter);
   RUN_TEST(test_unknown_extra_fields_are_ignored);
   RUN_TEST(test_an_id_of_exactly_32_characters_is_accepted);
@@ -309,6 +346,8 @@ int main(int, char **) {
   RUN_TEST(test_v_must_be_the_number_1);
   RUN_TEST(test_a_wrong_v_still_gives_the_id_so_the_sender_gets_an_answer);
   RUN_TEST(test_a_missing_id_is_invalid_and_has_no_id);
+  RUN_TEST(test_radar_live_without_an_id_is_invalid_and_has_no_id);
+  RUN_TEST(test_radar_live_with_a_wrong_v_is_invalid_and_keeps_the_id);
   RUN_TEST(test_an_id_that_is_not_a_string_is_invalid);
   RUN_TEST(test_an_empty_id_is_invalid);
   RUN_TEST(test_an_id_of_33_characters_is_invalid_and_has_no_id);

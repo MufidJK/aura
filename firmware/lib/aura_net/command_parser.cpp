@@ -59,6 +59,11 @@ ParsedCommand parseCommand(const char *payload, size_t length) {
     command.type = CommandType::Ping;
     return command;
   }
+  if (strcmp(type, "radar_live") == 0) {
+    command.ok = true;
+    command.type = CommandType::RadarLive;
+    return command;
+  }
   if (strcmp(type, "ir_send") == 0 || strcmp(type, "ir_learn") == 0) {
     return reject(command, kReasonUnsupported);
   }

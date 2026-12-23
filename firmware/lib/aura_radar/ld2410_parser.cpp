@@ -19,6 +19,16 @@ constexpr uint8_t kReportTailMarker = 0x55;
 constexpr uint8_t kReportCheckByte = 0x00;
 constexpr size_t kBasicDataLength = 13;  // engineering reports are longer
 
+// An engineering report has more between the target data and 0x55: farthest
+// moving and still zone (2 bytes), moving energies, still energies, and 2 extra
+// bytes that are not used. The energies are read only if the length is exactly
+// this.
+constexpr size_t kEngineeringDataLength = 35;
+constexpr size_t kMovingEnergiesStart = 13;
+constexpr size_t kStillEnergiesStart = kMovingEnergiesStart + kRadarGateCount;
+static_assert(kStillEnergiesStart + kRadarGateCount + 4 == kEngineeringDataLength,
+              "the energies do not fit the engineering report");
+
 // ACK data: command word, status, then the return data.
 constexpr size_t kMinAckDataLength = 4;
 
@@ -119,6 +129,7 @@ RadarFrame Ld2410Parser::take() {
   RadarFrame frame;
 
   if (startsLike(buffer_, length_, kReportHeader)) {
+    report_ = {};  // no energies of an earlier report may stay
     report_.engineeringMode = data[0] == kEngineeringType;
     report_.targetState = data[2];
     report_.movingDistanceCm = readU16(data + 3);
@@ -126,6 +137,11 @@ RadarFrame Ld2410Parser::take() {
     report_.stillDistanceCm = readU16(data + 6);
     report_.stillEnergy = data[8];
     report_.detectionDistanceCm = readU16(data + 9);
+    if (report_.engineeringMode && dataLength == kEngineeringDataLength) {
+      report_.hasZoneEnergies = true;
+      memcpy(report_.movingZoneEnergy, data + kMovingEnergiesStart, kRadarGateCount);
+      memcpy(report_.stillZoneEnergy, data + kStillEnergiesStart, kRadarGateCount);
+    }
     reportCount_++;
     frame = RadarFrame::Report;
   } else {

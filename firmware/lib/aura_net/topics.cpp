@@ -18,6 +18,8 @@ const char *suffix(Topic topic) {
     case Topic::CmdResult:     return "/cmd/result";
     case Topic::Config:        return "/config";
     case Topic::ConfigCurrent: return "/config/current";
+    case Topic::RadarLive:     return "/radar/live";
+    case Topic::RadarSetup:    return "/radar/setup";
     case Topic::Count:         break;
   }
   return nullptr;
@@ -46,8 +48,10 @@ int topicQos(Topic topic) {
     case Topic::Cmd:
     case Topic::CmdResult:
     case Topic::Config:
-    case Topic::ConfigCurrent: return 1;
+    case Topic::ConfigCurrent:
+    case Topic::RadarSetup:    return 1;
     case Topic::Telemetry:
+    case Topic::RadarLive:
     case Topic::Count:         break;
   }
   return 0;
@@ -58,11 +62,13 @@ bool topicRetained(Topic topic) {
     case Topic::Status:
     case Topic::State:
     case Topic::Config:
-    case Topic::ConfigCurrent: return true;
+    case Topic::ConfigCurrent:
+    case Topic::RadarSetup:    return true;
     case Topic::Telemetry:
     case Topic::Event:
     case Topic::Cmd:
     case Topic::CmdResult:
+    case Topic::RadarLive:
     case Topic::Count:         break;
   }
   return false;

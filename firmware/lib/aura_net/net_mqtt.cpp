@@ -16,7 +16,13 @@ bool MqttService::begin(const MqttCredentials &credentials) {
                                    credentials.caPem != nullptr);
   if (configCheck_ != BrokerCheck::Ok) return false;  // refused: no queue, so MQTT stays off
   snprintf(deviceId_, sizeof(deviceId_), "%s", kDefaultDeviceId);
-  queue_ = xQueueCreate(kMqttQueueLength, sizeof(MqttMessage));
+  sendQueue_ = xQueueCreate(kMqttSendQueueLength, sizeof(MqttOutgoing));
+  if (sendQueue_ == nullptr) return false;
+  if (xTaskCreate(sendTaskEntry, "mqtt_send", kMqttSendTaskStackBytes, this, kMqttSendTaskPriority,
+                  nullptr) != pdPASS) {
+    return false;
+  }
+  queue_ = xQueueCreate(kMqttQueueLength, sizeof(MqttMessage));  // last: enabled() looks at it
   return queue_ != nullptr;
 }
 
@@ -178,19 +184,62 @@ void MqttService::onData(esp_mqtt_event_handle_t event) {
 
 bool MqttService::publish(Topic topic, const char *payload) {
   if (client_ == nullptr || !connected_.load() || payload == nullptr) return false;
+  const size_t length = strlen(payload);
+  if (length >= sizeof(outgoing_.payload)) return false;
+  const bool live = topic == Topic::RadarLive;
+  if (live && livePending_.load()) {
+    publishFailed_++;  // the network is behind: drop it, the next one is newer
+    return false;
+  }
+  outgoing_.topic = topic;
+  outgoing_.queuedMs = millis();
+  memcpy(outgoing_.payload, payload, length + 1);
+  if (live) livePending_ = true;  // before the sender can see the message
+  if (xQueueSend(sendQueue_, &outgoing_, 0) != pdTRUE) {  // full: drop, never wait
+    if (live) livePending_ = false;
+    publishFailed_++;
+    setError(ErrorKind::Outbox, 0, 0, 0, 0);
+    return false;
+  }
+  return true;
+}
+
+void MqttService::sendTaskEntry(void *self) { static_cast<MqttService *>(self)->sendTask(); }
+
+// The sender task: it may wait here for the network, loop() may not.
+void MqttService::sendTask() {
+  for (;;) {
+    if (xQueueReceive(sendQueue_, &sending_, portMAX_DELAY) != pdTRUE) continue;
+    send(sending_);
+    if (sending_.topic == Topic::RadarLive) livePending_ = false;
+  }
+}
+
+void MqttService::send(const MqttOutgoing &message) {
   char name[kTopicBufferSize];
-  if (!buildTopic(topic, deviceId_, name, sizeof(name))) return false;
-  // enqueue() with store = true hands the message to the client's task and returns: it
-  // does not wait for the network (esp_mqtt_client_publish() can wait for seconds).
-  const int id = esp_mqtt_client_enqueue(client_, name, payload, static_cast<int>(strlen(payload)),
-                                         topicQos(topic), topicRetained(topic) ? 1 : 0, true);
+  // The connection may be gone since publish(). These two are said only once, so they still
+  // go to the client, which keeps a QoS 1 message for the next connection. All others are
+  // old by then.
+  const bool saidOnce = message.topic == Topic::Event || message.topic == Topic::CmdResult;
+  const bool tooOld = message.topic == Topic::RadarLive &&
+                      millis() - message.queuedMs >= kRadarLiveIntervalMs;
+  if ((!connected_.load() && !saidOnce) || tooOld ||
+      !buildTopic(message.topic, deviceId_, name, sizeof(name))) {
+    publishFailed_++;
+    return;
+  }
+  // Writes the message now. A QoS 0 message that cannot be sent is not kept by the client.
+  const int id = esp_mqtt_client_publish(client_, name, message.payload,
+                                         static_cast<int>(strlen(message.payload)),
+                                         topicQos(message.topic),
+                                         topicRetained(message.topic) ? 1 : 0);
   if (id < 0) {
     publishFailed_++;
     if (id == -2) setError(ErrorKind::Outbox, 0, 0, 0, 0);
-    return false;
+    if (message.topic == Topic::State) stateLost_ = true;
+    return;
   }
   sent_++;
-  return true;
 }
 
 bool MqttService::pop(MqttMessage &message) {

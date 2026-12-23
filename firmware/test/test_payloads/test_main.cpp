@@ -1,9 +1,11 @@
 // Unit tests of the MQTT payloads of the device (lib/aura_net/payloads). Run on the
 // computer: pio test -e native
 //
-// SCHEMA.md v0.2: status, telemetry, state, event, cmd/result, config/current. Each
-// message is compared with the SCHEMA example AFTER PARSING (ArduinoJson compares
-// objects without regard to key order), so the exact order of keys does not matter.
+// SCHEMA.md v0.3: status, telemetry, state, event, cmd/result, config/current,
+// radar/live, radar/setup. Most messages are compared with the SCHEMA example AFTER
+// PARSING (ArduinoJson compares objects without regard to key order), so the exact
+// order of keys does not matter. The two radar messages, and one telemetry message, are
+// compared as text.
 // Other rules pinned here: "v" is 1, `ts` is null when the clock is not set, a value
 // that is missing is null with its ok flag false (never a made-up value), and a
 // buffer that is too small gives false.
@@ -79,6 +81,36 @@ StateData schemaState() {
   return data;
 }
 
+RadarLiveData schemaRadarLive() {
+  RadarLiveData data = {};
+  data.ts = kClockSet;
+  data.radarOk = true;
+  data.radarTarget = RadarTarget::Still;
+  data.radarMovingCm = 0;
+  data.radarStillCm = 180;
+  data.energiesOk = true;
+  const uint8_t moveEnergy[kRadarZoneCount] = {12, 9, 14, 8, 6, 5, 3, 2, 2};
+  const uint8_t stillEnergy[kRadarZoneCount] = {0, 0, 72, 65, 20, 11, 8, 6, 5};
+  memcpy(data.moveEnergy, moveEnergy, sizeof(moveEnergy));
+  memcpy(data.stillEnergy, stillEnergy, sizeof(stillEnergy));
+  data.luxOk = true;
+  data.luxTenths = 1200;
+  return data;
+}
+
+RadarSetupData schemaRadarSetup() {
+  RadarSetupData data = {};
+  data.ok = true;
+  data.maxMoveZone = 8;
+  data.maxStillZone = 8;
+  const uint8_t moveLimits[kRadarZoneCount] = {50, 50, 40, 30, 20, 15, 15, 15, 15};
+  const uint8_t stillLimits[kRadarZoneCount] = {0, 0, 40, 40, 30, 30, 20, 20, 20};
+  memcpy(data.moveLimits, moveLimits, sizeof(moveLimits));
+  memcpy(data.stillLimits, stillLimits, sizeof(stillLimits));
+  data.unoccupiedS = 5;
+  return data;
+}
+
 }  // namespace
 
 // --- Constants ----------------------------------------------------------------------
@@ -124,6 +156,19 @@ void test_telemetry_is_the_schema_example() {
       "\"temp_sensor\": \"dht22\", \"temp_ok\": true, \"lux\": 120, \"lux_ok\": true, "
       "\"outlet_temp_c\": null, \"outlet_ok\": false, \"presence\": \"occupied\", "
       "\"radar\": { \"target\": \"still\", \"moving_cm\": null, \"still_cm\": 180, \"ok\": true } }",
+      out);
+}
+
+void test_the_telemetry_text_is_pinned_with_its_key_order() {
+  char out[kPayloadBufferSize];
+  TelemetryData data = schemaTelemetry();
+  TEST_ASSERT_TRUE(buildTelemetry(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ts\":1798790400,\"temp_c\":29.5,\"humidity_pct\":78,"
+      "\"temp_sensor\":\"dht22\",\"temp_ok\":true,\"lux\":120,\"lux_ok\":true,"
+      "\"outlet_temp_c\":null,\"outlet_ok\":false,\"presence\":\"occupied\","
+      "\"radar\":{\"target\":\"still\",\"moving_cm\":null,\"still_cm\":180,"
+      "\"ok\":true}}",
       out);
 }
 
@@ -612,6 +657,163 @@ void test_config_current_reports_one_ignored_field() {
       out);
 }
 
+// --- radar/live -------------------------------------------------------------------------
+
+// The messages of this part are compared as text: the keys are in the order of the SCHEMA.
+
+void test_radar_live_is_the_schema_example() {
+  char out[kPayloadBufferSize];
+  RadarLiveData data = schemaRadarLive();
+  TEST_ASSERT_TRUE(buildRadarLive(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ts\":1798790400,\"ok\":true,\"target\":\"still\",\"moving_cm\":null,"
+      "\"still_cm\":180,\"move_energy\":[12,9,14,8,6,5,3,2,2],\"still_energy\":[0,0,72,"
+      "65,20,11,8,6,5],\"lux\":120,\"lux_ok\":true}",
+      out);
+}
+
+void test_radar_live_with_a_stale_radar_has_null_values_and_null_energies() {
+  char out[kPayloadBufferSize];
+  RadarLiveData data = schemaRadarLive();
+  data.radarOk = false;
+  // Old numbers that must not be sent; energiesOk stays true and must not matter.
+  data.radarTarget = RadarTarget::Both;
+  data.radarMovingCm = 75;
+  data.radarStillCm = 120;
+  TEST_ASSERT_TRUE(buildRadarLive(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ts\":1798790400,\"ok\":false,\"target\":null,\"moving_cm\":null,"
+      "\"still_cm\":null,\"move_energy\":null,\"still_energy\":null,\"lux\":120,"
+      "\"lux_ok\":true}",
+      out);
+}
+
+void test_radar_live_without_energies_has_both_lists_null() {
+  char out[kPayloadBufferSize];
+  RadarLiveData data = schemaRadarLive();
+  data.energiesOk = false;  // the numbers in the lists must not be sent
+  TEST_ASSERT_TRUE(buildRadarLive(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ts\":1798790400,\"ok\":true,\"target\":\"still\",\"moving_cm\":null,"
+      "\"still_cm\":180,\"move_energy\":null,\"still_energy\":null,\"lux\":120,"
+      "\"lux_ok\":true}",
+      out);
+}
+
+void test_radar_live_with_a_light_sensor_in_error_has_a_null_lux() {
+  char out[kPayloadBufferSize];
+  RadarLiveData data = schemaRadarLive();
+  data.luxOk = false;
+  data.luxTenths = 5000;  // must not be sent
+  TEST_ASSERT_TRUE(buildRadarLive(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ts\":1798790400,\"ok\":true,\"target\":\"still\",\"moving_cm\":null,"
+      "\"still_cm\":180,\"move_energy\":[12,9,14,8,6,5,3,2,2],\"still_energy\":[0,0,72,"
+      "65,20,11,8,6,5],\"lux\":null,\"lux_ok\":false}",
+      out);
+}
+
+void test_radar_live_ts_is_null_when_the_clock_is_not_set() {
+  char out[kPayloadBufferSize];
+  RadarLiveData data = schemaRadarLive();
+  data.ts = kClockNotSet;
+  TEST_ASSERT_TRUE(buildRadarLive(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ts\":null,\"ok\":true,\"target\":\"still\",\"moving_cm\":null,"
+      "\"still_cm\":180,\"move_energy\":[12,9,14,8,6,5,3,2,2],\"still_energy\":[0,0,72,"
+      "65,20,11,8,6,5],\"lux\":120,\"lux_ok\":true}",
+      out);
+}
+
+void test_radar_live_distances_follow_the_target_as_in_telemetry() {
+  const RadarTarget targets[] = {RadarTarget::None, RadarTarget::Moving, RadarTarget::Still,
+                                 RadarTarget::Both};
+  const char *words[] = {"none", "moving", "still", "both"};
+  const bool movingShown[] = {false, true, false, true};
+  const bool stillShown[] = {false, false, true, true};
+  for (size_t i = 0; i < 4; i++) {
+    char out[kPayloadBufferSize];
+    RadarLiveData data = schemaRadarLive();
+    data.radarTarget = targets[i];
+    data.radarMovingCm = 75;
+    data.radarStillCm = 120;
+    TEST_ASSERT_TRUE(buildRadarLive(data, out, sizeof(out)));
+    Built built;
+    strcpy(built.text, out);
+    parseInto(built);
+    TEST_ASSERT_EQUAL_STRING(words[i], built.doc["target"].as<const char *>());
+    TEST_ASSERT_TRUE(built.doc["moving_cm"].isNull() != movingShown[i]);
+    TEST_ASSERT_TRUE(built.doc["still_cm"].isNull() != stillShown[i]);
+    if (movingShown[i]) TEST_ASSERT_EQUAL_INT(75, built.doc["moving_cm"].as<int>());
+    if (stillShown[i]) TEST_ASSERT_EQUAL_INT(120, built.doc["still_cm"].as<int>());
+  }
+}
+
+void test_radar_live_with_the_largest_numbers_fits_the_buffer() {
+  char out[kPayloadBufferSize];
+  RadarLiveData data = schemaRadarLive();
+  data.ts = {true, 4294967295u};
+  data.radarTarget = RadarTarget::Both;
+  data.radarMovingCm = 65535;
+  data.radarStillCm = 65535;
+  for (size_t i = 0; i < kRadarZoneCount; i++) {
+    data.moveEnergy[i] = 255;
+    data.stillEnergy[i] = 255;
+  }
+  data.luxTenths = 999999;
+  TEST_ASSERT_TRUE(buildRadarLive(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ts\":4294967295,\"ok\":true,\"target\":\"both\",\"moving_cm\":65535,"
+      "\"still_cm\":65535,\"move_energy\":[255,255,255,255,255,255,255,255,255],"
+      "\"still_energy\":[255,255,255,255,255,255,255,255,255],\"lux\":99999.9,"
+      "\"lux_ok\":true}",
+      out);
+  TEST_ASSERT_TRUE(strlen(out) < kPayloadBufferSize);
+}
+
+// --- radar/setup ------------------------------------------------------------------------
+
+void test_radar_setup_is_the_schema_example() {
+  char out[kPayloadBufferSize];
+  RadarSetupData data = schemaRadarSetup();
+  TEST_ASSERT_TRUE(buildRadarSetup(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ok\":true,\"max_move_zone\":8,\"max_still_zone\":8,"
+      "\"move_limits\":[50,50,40,30,20,15,15,15,15],\"still_limits\":[0,0,40,40,30,30,"
+      "20,20,20],\"unoccupied_s\":5}",
+      out);
+}
+
+void test_radar_setup_without_an_answer_of_the_radar_has_only_null_values() {
+  char out[kPayloadBufferSize];
+  RadarSetupData data = schemaRadarSetup();
+  data.ok = false;  // the numbers of the example are still in data: must not be sent
+  TEST_ASSERT_TRUE(buildRadarSetup(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ok\":false,\"max_move_zone\":null,\"max_still_zone\":null,"
+      "\"move_limits\":null,\"still_limits\":null,\"unoccupied_s\":null}",
+      out);
+}
+
+void test_radar_setup_with_the_largest_numbers_fits_the_buffer() {
+  char out[kPayloadBufferSize];
+  RadarSetupData data = schemaRadarSetup();
+  data.maxMoveZone = 255;
+  data.maxStillZone = 255;
+  for (size_t i = 0; i < kRadarZoneCount; i++) {
+    data.moveLimits[i] = 255;
+    data.stillLimits[i] = 255;
+  }
+  data.unoccupiedS = 65535;
+  TEST_ASSERT_TRUE(buildRadarSetup(data, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"ok\":true,\"max_move_zone\":255,\"max_still_zone\":255,"
+      "\"move_limits\":[255,255,255,255,255,255,255,255,255],\"still_limits\":[255,255,"
+      "255,255,255,255,255,255,255],\"unoccupied_s\":65535}",
+      out);
+  TEST_ASSERT_TRUE(strlen(out) < kPayloadBufferSize);
+}
+
 // --- Every message: version and buffers -------------------------------------------
 
 void test_every_message_has_v_1() {
@@ -672,6 +874,27 @@ void test_every_builder_fails_on_a_buffer_that_is_too_small() {
   TEST_ASSERT_FALSE(buildConfigCurrent(config, tiny, sizeof(tiny)));
 }
 
+void test_the_radar_messages_need_a_buffer_for_the_whole_message() {
+  char big[kPayloadBufferSize];
+  char other[kPayloadBufferSize];
+
+  TEST_ASSERT_TRUE(buildRadarLive(schemaRadarLive(), big, sizeof(big)));
+  const size_t liveLength = strlen(big);
+  TEST_ASSERT_TRUE(buildRadarLive(schemaRadarLive(), other, liveLength + 1));
+  TEST_ASSERT_EQUAL_STRING(big, other);
+  TEST_ASSERT_FALSE(buildRadarLive(schemaRadarLive(), other, liveLength));
+  TEST_ASSERT_EQUAL_CHAR('\0', other[0]);
+  TEST_ASSERT_FALSE(buildRadarLive(schemaRadarLive(), nullptr, 100));
+
+  TEST_ASSERT_TRUE(buildRadarSetup(schemaRadarSetup(), big, sizeof(big)));
+  const size_t setupLength = strlen(big);
+  TEST_ASSERT_TRUE(buildRadarSetup(schemaRadarSetup(), other, setupLength + 1));
+  TEST_ASSERT_EQUAL_STRING(big, other);
+  TEST_ASSERT_FALSE(buildRadarSetup(schemaRadarSetup(), other, setupLength));
+  TEST_ASSERT_EQUAL_CHAR('\0', other[0]);
+  TEST_ASSERT_FALSE(buildRadarSetup(schemaRadarSetup(), nullptr, 100));
+}
+
 void test_a_null_or_empty_buffer_fails() {
   char out[kPayloadBufferSize];
   DeviceStatusData status = {"0.1.0", kClockSet};
@@ -687,6 +910,7 @@ int main(int, char **) {
   RUN_TEST(test_status_ts_is_null_when_the_clock_is_not_set);
   RUN_TEST(test_status_without_a_firmware_text_has_a_null_fw);
   RUN_TEST(test_telemetry_is_the_schema_example);
+  RUN_TEST(test_the_telemetry_text_is_pinned_with_its_key_order);
   RUN_TEST(test_telemetry_ts_is_null_when_the_clock_is_not_set);
   RUN_TEST(test_a_room_sensor_in_error_gives_null_temperature_and_humidity_and_ok_false);
   RUN_TEST(test_a_light_sensor_in_error_gives_null_lux_and_ok_false);
@@ -724,9 +948,20 @@ int main(int, char **) {
   RUN_TEST(test_config_current_lists_the_settings_in_use);
   RUN_TEST(test_config_current_reports_the_ignored_fields);
   RUN_TEST(test_config_current_reports_one_ignored_field);
+  RUN_TEST(test_radar_live_is_the_schema_example);
+  RUN_TEST(test_radar_live_with_a_stale_radar_has_null_values_and_null_energies);
+  RUN_TEST(test_radar_live_without_energies_has_both_lists_null);
+  RUN_TEST(test_radar_live_with_a_light_sensor_in_error_has_a_null_lux);
+  RUN_TEST(test_radar_live_ts_is_null_when_the_clock_is_not_set);
+  RUN_TEST(test_radar_live_distances_follow_the_target_as_in_telemetry);
+  RUN_TEST(test_radar_live_with_the_largest_numbers_fits_the_buffer);
+  RUN_TEST(test_radar_setup_is_the_schema_example);
+  RUN_TEST(test_radar_setup_without_an_answer_of_the_radar_has_only_null_values);
+  RUN_TEST(test_radar_setup_with_the_largest_numbers_fits_the_buffer);
   RUN_TEST(test_every_message_has_v_1);
   RUN_TEST(test_a_buffer_of_exactly_the_needed_size_works_and_one_byte_less_fails);
   RUN_TEST(test_every_builder_fails_on_a_buffer_that_is_too_small);
+  RUN_TEST(test_the_radar_messages_need_a_buffer_for_the_whole_message);
   RUN_TEST(test_a_null_or_empty_buffer_fails);
   return UNITY_END();
 }

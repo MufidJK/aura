@@ -24,10 +24,12 @@
 //   a long press of button 2 or by itself at boot when no WiFi is stored. The login is
 //   kept by the WiFi stack; the device ID is in flash too.
 // - NTP corrects the RTC when it is not set or off by more than 2 s.
-// - MQTT (docs/specs/SCHEMA.md v0.2) needs src/app/secrets.h, which is not in the
+// - MQTT (docs/specs/SCHEMA.md v0.3) needs src/app/secrets.h, which is not in the
 //   repository. Without it everything else works and MQTT says "off".
 // - A command that arrives over MQTT goes through requestAc() and the safety gate like
 //   every other source (AcSource::Network). A retained command is ignored.
+// - Live radar data (`radar_live`): once per second, only for 60 s after each request. It
+//   only reads the radar and the light: it cannot reach the AC, the gate, or presence.
 // - Nothing in loop() waits for the network (NFR-03): the connections live in other tasks
 //   and loop() only reads their flags and queues. See the "Network" section below.
 //
@@ -85,6 +87,7 @@
 #include "payloads.h"
 #include "presence.h"
 #include "radar_link.h"
+#include "radar_live_session.h"
 #include "reason.h"
 #include "safety_gate.h"
 #include "screen_pages.h"
@@ -246,6 +249,8 @@ struct StateSnapshot {
 StateSnapshot publishedState = {};
 uint32_t lastCountdownPublishMs = 0;
 uint32_t lastTelemetryMs = 0;
+RadarLiveSession radarLive;     // the 60 s of `radar_live`
+RadarSetupData radarSetup = {};  // what the radar said at start; ok is false until then
 bool bootEventPending = true;  // the boot event goes out once per boot
 bool ignoredScreenOffWhenDark = false;  // of the last config message (RAM only)
 bool ignoredSchedules = false;
@@ -787,6 +792,39 @@ void lowercaseInto(char *out, size_t size, const char *text) {
   out[i] = '\0';
 }
 
+// The radar's target and the light as they go into a message. telemetry and radar/live
+// both use these, so that they can never disagree.
+struct RadarValues {
+  bool ok;
+  RadarTarget target;
+  uint16_t movingCm;
+  uint16_t stillCm;
+};
+
+RadarValues radarValues() {
+  RadarValues values = {};
+  values.ok = !radar.stale() && radar.hasReport() && radar.report().targetState <= 3;
+  if (values.ok) {
+    const RadarReport &report = radar.report();
+    values.target = static_cast<RadarTarget>(report.targetState);
+    values.movingCm = report.movingDistanceCm;
+    values.stillCm = report.stillDistanceCm;
+  }
+  return values;
+}
+
+struct LightValues {
+  bool ok;
+  int32_t luxTenths;
+};
+
+LightValues lightValues() {
+  LightValues values = {};
+  values.ok = light.status() == LightStatus::Ok;
+  if (values.ok) values.luxTenths = toTenths(light.lux());
+  return values;
+}
+
 bool publishTelemetry() {
   TelemetryData data = {};
   data.ts = nowTimestamp();
@@ -802,24 +840,57 @@ bool publishTelemetry() {
     data.tempSensor = sensorName;
   }
 
-  data.luxOk = light.status() == LightStatus::Ok;
-  if (data.luxOk) data.luxTenths = toTenths(light.lux());
+  const LightValues lightNow = lightValues();
+  data.luxOk = lightNow.ok;
+  data.luxTenths = lightNow.luxTenths;
 
   data.outletOk = probe.status() == ProbeStatus::Ok;
   if (data.outletOk) data.outletTenthsC = toTenths(probe.temperatureC());
 
   data.presence = presence.state();
 
-  data.radarOk = !radar.stale() && radar.hasReport() && radar.report().targetState <= 3;
-  if (data.radarOk) {
-    const RadarReport &report = radar.report();
-    data.radarTarget = static_cast<RadarTarget>(report.targetState);
-    data.radarMovingCm = report.movingDistanceCm;
-    data.radarStillCm = report.stillDistanceCm;
-  }
+  const RadarValues radarNow = radarValues();
+  data.radarOk = radarNow.ok;
+  data.radarTarget = radarNow.target;
+  data.radarMovingCm = radarNow.movingCm;
+  data.radarStillCm = radarNow.stillCm;
 
   char text[kPayloadBufferSize];
   return buildTelemetry(data, text, sizeof(text)) && mqtt.publish(Topic::Telemetry, text);
+}
+
+// The radar and the messages must agree on the number of zones.
+static_assert(kRadarZoneCount == kRadarGateCount, "SCHEMA.md has one number per radar gate");
+
+// One radar/live message. If it cannot be sent it is dropped: the next one is newer.
+void publishRadarLive() {
+  RadarLiveData data = {};
+  data.ts = nowTimestamp();
+
+  const RadarValues radarNow = radarValues();
+  data.radarOk = radarNow.ok;
+  data.radarTarget = radarNow.target;
+  data.radarMovingCm = radarNow.movingCm;
+  data.radarStillCm = radarNow.stillCm;
+
+  const RadarReport &report = radar.report();
+  data.energiesOk = report.hasZoneEnergies;
+  memcpy(data.moveEnergy, report.movingZoneEnergy, sizeof(data.moveEnergy));
+  memcpy(data.stillEnergy, report.stillZoneEnergy, sizeof(data.stillEnergy));
+
+  const LightValues lightNow = lightValues();
+  data.luxOk = lightNow.ok;
+  data.luxTenths = lightNow.luxTenths;
+
+  char text[kPayloadBufferSize];
+  if (buildRadarLive(data, text, sizeof(text))) mqtt.publish(Topic::RadarLive, text);
+}
+
+// Also when the radar did not answer at start ("ok": false): the message tells a
+// dashboard that this firmware knows radar_live.
+void publishRadarSetup() {
+  char text[kPayloadBufferSize];
+  if (buildRadarSetup(radarSetup, text, sizeof(text))) mqtt.publish(Topic::RadarSetup, text);
 }
 
 uint32_t compressorWaitSeconds(uint32_t now) {
@@ -913,8 +984,43 @@ void refuseNetworkCommand(const char *id, const char *reason, uint32_t retryAfte
   publishEvent(event);
 }
 
+// ping: only the answer.
+void handlePing(const ParsedCommand &command) {
+  Serial.print("mqtt: ping (id ");
+  printSafeText(command.id);
+  Serial.println(")");
+  answerCommand(command.id, true, nullptr, 0);
+}
+
+// radar_live: starts or renews the live session. One log line per session, not per
+// renewal: a dashboard renews it all the time.
+void handleRadarLive(const ParsedCommand &command, uint32_t now) {
+  if (radarLive.request(now)) {
+    Serial.printf("mqtt: live radar data: started (%lu s, a new radar_live renews it)\n",
+                  static_cast<unsigned long>(kRadarLiveSessionMs / 1000));
+  }
+  answerCommand(command.id, true, nullptr, 0);
+}
+
+// ac_set: the one way a network command reaches the AC: the safety gate, like a button
+// press.
+void handleAcSet(const ParsedCommand &command) {
+  Serial.print("mqtt: ac_set ");
+  Serial.print(command.powerOn ? "on" : "off");
+  Serial.print(" (id ");
+  printSafeText(command.id);
+  Serial.print("): ");
+  const GateDecision decision =
+      requestAc(command.powerOn ? AcCommand::On : AcCommand::Off, AcSource::Network);
+  if (decision.allowed()) {
+    answerCommand(command.id, true, nullptr, 0);
+  } else {
+    refuseNetworkCommand(command.id, schemaReason(decision.verdict), retryAfterSeconds(decision));
+  }
+}
+
 // A message on aura/<id>/cmd. A retained one is old news: it is never acted on.
-void handleCommandMessage(const MqttMessage &message) {
+void handleCommandMessage(const MqttMessage &message, uint32_t now) {
   if (message.retain) {
     Serial.println("mqtt: ignored a retained message on cmd (a command is never replayed)");
     return;
@@ -933,26 +1039,18 @@ void handleCommandMessage(const MqttMessage &message) {
     return;
   }
 
-  if (command.type == CommandType::Ping) {
-    Serial.print("mqtt: ping (id ");
-    printSafeText(command.id);
-    Serial.println(")");
-    answerCommand(command.id, true, nullptr, 0);
-    return;
-  }
-
-  Serial.print("mqtt: ac_set ");
-  Serial.print(command.powerOn ? "on" : "off");
-  Serial.print(" (id ");
-  printSafeText(command.id);
-  Serial.print("): ");
-  // The one way a network command reaches the AC: the safety gate, like a button press.
-  const GateDecision decision =
-      requestAc(command.powerOn ? AcCommand::On : AcCommand::Off, AcSource::Network);
-  if (decision.allowed()) {
-    answerCommand(command.id, true, nullptr, 0);
-  } else {
-    refuseNetworkCommand(command.id, schemaReason(decision.verdict), retryAfterSeconds(decision));
+  // Every type by its name, and no default: a new type does nothing until it gets its own
+  // case here, so it can never reach the AC by accident.
+  switch (command.type) {
+    case CommandType::Ping:
+      handlePing(command);
+      break;
+    case CommandType::RadarLive:
+      handleRadarLive(command, now);
+      break;
+    case CommandType::AcSet:
+      handleAcSet(command);
+      break;
   }
 }
 
@@ -986,12 +1084,12 @@ void handleConfigMessage(const MqttMessage &message) {
 }
 
 // One message per pass: a command can block loop() for an IR send.
-void drainMqttQueue() {
+void drainMqttQueue(uint32_t now) {
   MqttMessage message;
   if (!mqtt.pop(message)) return;
   switch (incomingTopic(message.topic, netSettings.deviceId())) {
     case Topic::Cmd:
-      handleCommandMessage(message);
+      handleCommandMessage(message, now);
       break;
     case Topic::Config:
       handleConfigMessage(message);
@@ -1003,7 +1101,8 @@ void drainMqttQueue() {
 }
 
 // At every connection: status online (retained, replaces the Last Will), state, and
-// config/current (both retained), a first telemetry, and the boot event once per boot.
+// config/current (both retained), radar/setup (retained), a first telemetry, and the boot
+// event once per boot.
 // The subscriptions are made by the client's task (net_mqtt.cpp).
 void onMqttConnected(uint32_t now) {
   Serial.printf("mqtt: connected to %s as %s\n", mqtt.host(), netSettings.deviceId());
@@ -1012,6 +1111,7 @@ void onMqttConnected(uint32_t now) {
   if (buildStatus(status, text, sizeof(text))) mqtt.publish(Topic::Status, text);
   publishState(takeSnapshot(now), now);
   publishConfigCurrent();
+  publishRadarSetup();
   publishTelemetry();
   lastTelemetryMs = now;
   if (bootEventPending) {
@@ -1150,14 +1250,19 @@ void netStep(uint32_t now) {
   sensorEventsStep();
   if (!mqtt.enabled()) return;
 
-  drainMqttQueue();
+  // The live session gets the `now` of this pass everywhere (radar_live_session.h).
+  drainMqttQueue(now);
   if (mqtt.takeConnected()) onMqttConnected(now);
+  // Before the network check: a session also ends while the network is down.
+  if (radarLive.update(now)) Serial.println("mqtt: live radar data: ended");
   if (!networkUp()) return;
+  if (mqtt.takeStateLost()) publishedState.valid = false;  // stateStep() sends it again
   stateStep(now);
   if (now - lastTelemetryMs >= kTelemetryIntervalMs) {
     lastTelemetryMs = now;  // also after a failed publish: no retry storm
     publishTelemetry();
   }
+  if (radarLive.takeMessageDue(now)) publishRadarLive();
 }
 
 // --- Serial output of the network ---
@@ -1222,6 +1327,12 @@ void printMqttStatus() {
                 static_cast<unsigned long>(mqtt.droppedCount()),
                 static_cast<unsigned long>(mqtt.publishFailedCount()),
                 static_cast<unsigned long>(mqtt.connectCount()));
+  const uint32_t liveSecondsLeft = radarLive.secondsLeft(millis());
+  if (liveSecondsLeft > 0) {
+    Serial.printf("  live radar data: running, %lu s left\n", static_cast<unsigned long>(liveSecondsLeft));
+  } else {
+    Serial.println("  live radar data: off");
+  }
 }
 
 // ---------------------------------------------------------------- Status data
@@ -1502,6 +1613,7 @@ void printStatusReport() {
                   report.stateText(), report.movingDistanceCm, report.movingEnergy,
                   report.stillDistanceCm, report.stillEnergy, report.detectionDistanceCm);
   }
+  Serial.printf("  energy per zone: %s\n", radar.report().hasZoneEnergies ? "yes" : "no");
 
   // Rules: lib/aura_presence/presence.h. The empty-room automation acts on Empty only.
   Serial.printf("presence: %s\n", presenceStateText(presence.state()));
@@ -2017,16 +2129,41 @@ void startRadar() {
     Serial.println("ERROR: UART1 for the radar could not be started");
     return;
   }
-  // The only readInfo() of the application. It blocks while the radar answers,
-  // and for up to about 4 s if it does not: expected, and before the watchdog.
+  // The only place of the application that calls readInfo(): it blocks, so it must stay
+  // before the watchdog and never move into loop(). With the power adapter the radar and
+  // the ESP32 start at the same moment, so if the very first command gets no answer, the
+  // whole sequence is tried one more time. How long this can take: 4 s if the radar never
+  // answers (2 commands of 1 s, twice), and just under 7 s in the worst case (2 s, then
+  // a second try in which only the first of its 5 commands is answered, late).
+  // `true`: also turn on the energy per zone (command 0x0062, lib/aura_radar/README.md).
   Serial.println("radar: asking for its firmware version (slow at boot, this is expected)...");
-  const RadarInfo info = radar.readInfo();
+  RadarInfo info = radar.readInfo(true);
+  if (info.enableStep == RadarStep::NoAnswer) {
+    Serial.println("radar: no answer yet, trying one more time");
+    info = radar.readInfo(true);
+  }
   if (info.versionStep == RadarStep::Ok) {
     char version[kRadarVersionTextSize];
     formatFirmwareVersion(info.version, version, sizeof(version));
     Serial.printf("radar: firmware version %s\n", version);
   } else {
     Serial.printf("radar: no firmware version (%s)\n", radarStepText(info.versionStep));
+  }
+  // Without the energies everything else works the same.
+  if (info.zoneEnergiesStep == RadarStep::Ok) {
+    Serial.println("radar: energy per zone: on");
+  } else {
+    Serial.printf("radar: energy per zone: OFF (%s)\n", radarStepText(info.zoneEnergiesStep));
+  }
+  // Kept for the radar/setup message.
+  radarSetup.ok = info.parametersStep == RadarStep::Ok;
+  if (radarSetup.ok) {
+    const RadarParameters &parameters = info.parameters;
+    radarSetup.maxMoveZone = parameters.maxMovingGate;
+    radarSetup.maxStillZone = parameters.maxStillGate;
+    memcpy(radarSetup.moveLimits, parameters.movingSensitivity, sizeof(radarSetup.moveLimits));
+    memcpy(radarSetup.stillLimits, parameters.stillSensitivity, sizeof(radarSetup.stillLimits));
+    radarSetup.unoccupiedS = parameters.unoccupiedDurationS;
   }
   if (info.unanswered()) {
     Serial.println("WARNING: no answer from the radar to a command. Check radar RX to GPIO17 and that the radar has 5V.");
@@ -2120,7 +2257,7 @@ void setup() {
     Serial.printf("MQTT: OFF: broker settings refused: %s\n", brokerCheckText(mqtt.configCheck()));
     Serial.println("  Fix MQTT_HOST, MQTT_PORT, MQTT_TLS, or MQTT_CA_PEM in src/app/secrets.h and build again.");
   } else {
-    Serial.println("ERROR: MQTT: the message queue could not be made, so MQTT is off");
+    Serial.println("ERROR: MQTT: its queues or its sender task could not be made, so MQTT is off");
   }
 #else
   Serial.println("MQTT: OFF: src/app/secrets.h was not found when this firmware was built.");
@@ -2159,7 +2296,7 @@ void setup() {
 //
 // The network step only reads flags and queues of other tasks (the WiFi stack, the MQTT
 // client, the setup portal) and hands them messages: it never waits for a connection.
-// MQTT publishing uses esp_mqtt_client_enqueue(), which returns at once. If a pass is
+// MQTT messages go into a queue for the sender task (net_mqtt.h), which takes no time. If a pass is
 // slow because of it, the warning names the "network" step.
 void loop() {
   // Both start at 0: the first room read is 2.5 s after boot, as a DHT22 needs

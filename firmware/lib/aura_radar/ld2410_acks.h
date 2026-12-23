@@ -18,10 +18,6 @@ struct RadarFirmwareVersion {
 // Room for the longest text of formatFirmwareVersion(), "V255.FF.FFFFFFFF".
 constexpr size_t kRadarVersionTextSize = 20;
 
-// Gates are numbered 0 to 8.
-constexpr uint8_t kRadarMaxGate = 8;
-constexpr size_t kRadarGateCount = kRadarMaxGate + 1;
-
 struct RadarParameters {
   uint8_t maxDistanceGate;  // highest gate the radar has
   uint8_t maxMovingGate;    // highest gate set for moving targets

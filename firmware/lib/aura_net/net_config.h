@@ -1,7 +1,7 @@
 // Settings of the network code in one place (WiFi, setup portal, NTP, MQTT). Plain
 // C++ with no Arduino headers. Each value says where it comes from, or that it is
 // Proposed (to be confirmed by the team). The topic names and the message fields are
-// in docs/specs/SCHEMA.md (v0.2).
+// in docs/specs/SCHEMA.md (v0.3).
 
 #pragma once
 
@@ -57,6 +57,12 @@ constexpr int kMqttReconnectMs = 10000;
 constexpr size_t kMqttMaxPayloadBytes = 512;
 // Proposed: messages waiting for loop(). A full queue drops the new message and counts it.
 constexpr size_t kMqttQueueLength = 8;
+// Proposed: messages of loop() waiting for the sender task (net_mqtt.h). There is room for
+// all messages of one new connection (six) and as many more. A full queue drops the new one.
+constexpr size_t kMqttSendQueueLength = 12;
+// The TLS write runs in the sender task, so it gets as much stack as the client's task.
+constexpr uint32_t kMqttSendTaskStackBytes = 8192;
+constexpr uint8_t kMqttSendTaskPriority = 1;  // the same as loop(): never above it
 
 // Proposed: the client's task (it runs the TLS handshake, which needs stack). The
 // priority is above loop() (1) but far below the WiFi tasks; the task is not pinned
@@ -72,8 +78,14 @@ constexpr uint64_t kMqttOutboxLimitBytes = 8192;
 
 // ---------------------------------------------------------------- Messages
 
-// SCHEMA.md section 3.3: telemetry every 30 s.
-constexpr uint32_t kTelemetryIntervalMs = 30000;
+// SCHEMA.md section 3.2. Decided (24 Dec 2026): telemetry every 15 s, a middle way between
+// data for analysis and the 1 GB per month of the broker.
+constexpr uint32_t kTelemetryIntervalMs = 15000;
+// Decided (24 Dec 2026): one `radar_live` command gives 60 s of live radar data. There is
+// no stop command: without a renewal the session ends by itself.
+constexpr uint32_t kRadarLiveSessionMs = 60000;
+// Decided (24 Dec 2026): `radar/live` once per second while a session runs.
+constexpr uint32_t kRadarLiveIntervalMs = 1000;
 // Decided: the compressor wait in `state` changes every second while it counts down.
 // It is published, in whole seconds, at most this often.
 constexpr uint32_t kStateCountdownIntervalMs = 5000;

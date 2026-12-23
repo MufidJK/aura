@@ -8,8 +8,15 @@
 // connect, subscribes. loop() reads the queue and decides what to do. A full queue drops
 // the new message and counts it.
 //
-// Publishing from loop() uses esp_mqtt_client_enqueue(), which hands the message to the
-// client's task and returns: it does not wait for the network.
+// Publishing from loop() puts the message in a second queue and returns at once. A small
+// sender task takes it from there and calls esp_mqtt_client_publish(), which may wait.
+// loop() must not call the client itself, not even esp_mqtt_client_enqueue(): every call
+// waits for the client's lock, and that lock is held while a message is written to the
+// network. When the internet is gone but the WiFi is still up, such a write can hang for
+// 10 s (the network timeout of the client), which is longer than the loop watchdog (5 s).
+// With one live radar message per second the send buffer fills in some seconds, so this
+// would really happen. (enqueue() is also too slow for live data: the client's own task
+// sends only about one waiting message per second.)
 //
 // With TLS (the default) the certificate of the broker is always checked, against the
 // roots in broker_root_ca.h (or the MQTT_CA_PEM of secrets.h). Nothing here skips or
@@ -30,6 +37,7 @@
 #include "mqtt_client.h"
 #include "broker_config.h"
 #include "net_config.h"
+#include "payloads.h"
 #include "topics.h"
 
 // What the broker needs. All of it comes from secrets.h and must stay valid for the life
@@ -51,12 +59,19 @@ struct MqttMessage {
   bool retain;
 };
 
+// One outgoing message, waiting for the sender task.
+struct MqttOutgoing {
+  Topic topic;
+  uint32_t queuedMs;  // millis() when loop() handed it over
+  char payload[kPayloadBufferSize];
+};
+
 class MqttService {
  public:
   // Checks the broker settings (broker_config.h), keeps the credentials, and makes the
-  // queue. Starts nothing: the connection is made by update() when the WiFi is up. False,
-  // with enabled() false, if the settings were refused (configCheck() says why) or the
-  // queue could not be made.
+  // queues and the sender task. Starts no connection: update() does that when the WiFi is
+  // up. False, with enabled() false, if the settings were refused (configCheck() says why)
+  // or a queue or the task could not be made.
   bool begin(const MqttCredentials &credentials);
 
   // The ID that names the topics and the client. Call before the first update(); a
@@ -73,9 +88,18 @@ class MqttService {
   // True once after each connection: loop() then publishes the retained messages.
   bool takeConnected() { return connectedEdge_.exchange(false); }
 
-  // Publishes with the QoS and retain flag of the topic (topics.h). False if the client
-  // is not connected or the outbox is full. Does not wait.
+  // Hands a message to the sender task, which publishes it with the QoS and retain flag of
+  // the topic (topics.h). Only for loop(). Never waits. False if the client is not connected
+  // or the queue is full. True means "handed over", not "sent". If the connection is lost
+  // in between, an event or a cmd/result is kept by the client for the next connection,
+  // and the others are dropped: loop() sends the retained ones again at every connection.
+  // Of radar/live there is never more than one on its way: while the last one still waits,
+  // or when it waited for a whole interval, it is dropped. An old one is of no use.
   bool publish(Topic topic, const char *payload);
+
+  // True once after a `state` message that was handed over could not be sent: loop() then
+  // sends the state again, so that the retained one cannot stay old.
+  bool takeStateLost() { return stateLost_.exchange(false); }
 
   // Takes one incoming message, if there is one. Never waits.
   bool pop(MqttMessage &message);
@@ -100,6 +124,9 @@ class MqttService {
   void onData(esp_mqtt_event_handle_t event);
   void setError(ErrorKind kind, int a, int b, int c, int d);
   bool startClient();
+  static void sendTaskEntry(void *self);
+  void sendTask();
+  void send(const MqttOutgoing &message);
 
   MqttCredentials credentials_ = {};
   BrokerCheck configCheck_ = BrokerCheck::Ok;
@@ -112,9 +139,14 @@ class MqttService {
   char configTopic_[kTopicBufferSize] = {};
   esp_mqtt_client_handle_t client_ = nullptr;
   QueueHandle_t queue_ = nullptr;
+  QueueHandle_t sendQueue_ = nullptr;
+  MqttOutgoing outgoing_ = {};  // used only by publish(), so only by loop()
+  MqttOutgoing sending_ = {};   // used only by the sender task
 
   std::atomic<bool> connected_{false};
   std::atomic<bool> connectedEdge_{false};
+  std::atomic<bool> livePending_{false};  // a radar/live message is in the queue or being sent
+  std::atomic<bool> stateLost_{false};
   std::atomic<uint32_t> sent_{0};
   std::atomic<uint32_t> received_{0};
   std::atomic<uint32_t> dropped_{0};

@@ -40,3 +40,7 @@ size_t buildReadFirmwareVersionCommand(uint8_t *buffer, size_t size) {
 size_t buildReadParametersCommand(uint8_t *buffer, size_t size) {
   return buildCommand(kRadarCmdReadParameters, nullptr, 0, buffer, size);
 }
+
+size_t buildEnableEngineeringModeCommand(uint8_t *buffer, size_t size) {
+  return buildCommand(kRadarCmdEnableEngineeringMode, nullptr, 0, buffer, size);
+}

@@ -671,7 +671,7 @@ Also write down any `WARNING: slow loop` line that appears right after `saved in
 
 ## WiFi and MQTT
 
-The application connects to your WiFi, corrects the clock from the internet (NTP), and talks to an **EMQX Cloud Serverless** broker over TLS, following [SCHEMA.md](../docs/specs/SCHEMA.md) (v0.2, Proposed). **All of it is optional: the device does everything else (sensors, screen, buttons, presence, auto-off, the AC) with no WiFi, no internet, and no broker.** Nothing in the main loop waits for the network.
+The application connects to your WiFi, corrects the clock from the internet (NTP), and talks to an **EMQX Cloud Serverless** broker over TLS, following [SCHEMA.md](../docs/specs/SCHEMA.md) (v0.3, Proposed). **All of it is optional: the device does everything else (sensors, screen, buttons, presence, auto-off, the AC) with no WiFi, no internet, and no broker.** Nothing in the main loop waits for the network.
 
 > **Not tested on a board yet.** This part was written and built, not uploaded. The test list below is for the first run on hardware, and **a command that comes over MQTT can switch the AC: it is not merged before Raden approves it** (it goes through the same safety gate as the button).
 
@@ -679,7 +679,7 @@ The application connects to your WiFi, corrects the clock from the internet (NTP
 
 The MQTT login is in a file that is **not in the repository** (this repository is public). Without it the firmware still builds and runs, with MQTT off.
 
-1. Make a free **EMQX Cloud Serverless** deployment ([cloud.emqx.com](https://cloud.emqx.com/), the Serverless edition, free plan). When it asks for the **spend limit**, set it to **0**: then the deployment stops when the free quota (1 million session minutes and 1 GB of traffic per month) is used up, and nothing is ever billed. Wait until the deployment says *Running*.
+1. Make a free **EMQX Cloud Serverless** deployment (the Serverless edition, free plan): [make an account](https://accounts.emqx.com/signup), then use the [console](https://cloud-intl.emqx.com/console/). Do not use `cloud.emqx.com`: it opens the China console, which asks for a Chinese phone number. When it asks for the **spend limit**, set it to **0**: then the deployment stops when the free quota (1 million session minutes and 1 GB of traffic per month) is used up, and nothing is ever billed. Wait until the deployment says *Running*.
 2. In the deployment, open **Access Control**, then **Authentication**, and **Add** a user name and a password for the device. (The dashboard will need its own credential later. Do not reuse this one.)
 3. Open the deployment's **Overview** page and copy the **connection address** (the host name, it ends in `emqxsl.com`) and the **port for MQTT over TLS**, `8883`. A Serverless deployment has TLS only: there is no plain port.
 4. Copy the example and fill in the four values (in `firmware/src/app/`):
@@ -813,6 +813,43 @@ Mark each line, and write down anything that is different.
 - [ ] **`wifi forget yes`**, then reset: the hotspot opens by itself.
 - [ ] **The loop stays fast**: no `WARNING: slow loop` line that names `network` (while the hotspot page is opened on the phone as well). Write down the longest loop and the minimum free heap in `status` after 30 minutes, and again after one setup.
 
+### 7. Live radar data
+
+The dashboard can ask for live radar data: distances, the energy of each of the 9 zones, and the light, once per second. The device sends it **only for 60 seconds after a request**, then it stops by itself. A new request starts a new 60 seconds. It never touches the AC, the safety gate, the automation, or the room state. The messages are in [SCHEMA.md](../docs/specs/SCHEMA.md), sections 3.5, 3.6, and 4.1.
+
+To try it without the dashboard, use the **Websocket Client / online test** of the EMQX console, or MQTT Explorer:
+
+1. Connect with a user name and password of your deployment (**Access Control**, then **Authentication**). Never put them in a screenshot, a chat, or an issue.
+2. Subscribe to `aura/<device_id>/radar/live`, and to `aura/<device_id>/cmd/result` for the answer. The device ID is in the answer of the `mqtt` command.
+3. Publish this on `aura/<device_id>/cmd`, with **QoS 1** and **retain off** (a retained command is ignored):
+
+   ```json
+   { "v": 1, "id": "t1", "type": "radar_live" }
+   ```
+
+What you see:
+
+| Where | Text |
+|---|---|
+| Log, at start | `radar: energy per zone: on`, or `radar: energy per zone: OFF (<reason>)` |
+| Log, at start, only if needed | `radar: no answer yet, trying one more time` |
+| Log, start of a session | `mqtt: live radar data: started (60 s, a new radar_live renews it)` |
+| Log, end of a session | `mqtt: live radar data: ended`. There is no line for each message or renewal |
+| `status`, radar part | `energy per zone: yes` or `no` (`yes` = the last radar report has them) |
+| `status`, MQTT part | `live radar data: running, 42 s left`, or `live radar data: off` |
+
+If the radar alone loses power and comes back, it sends basic reports, without the energies, until the next restart of the device. `move_energy` and `still_energy` are then `null`. This is accepted.
+
+Team test list (not done on a board yet):
+
+- [ ] The start log says `radar: energy per zone: on`.
+- [ ] **Without a request** there is no message on `radar/live`.
+- [ ] After `radar_live`, `cmd/result` says `ok: true`, and **one message per second** arrives for **60 seconds**. Then it stops by itself.
+- [ ] A hand in front of the radar moves the energies.
+- [ ] Button 1 and the OLED still react normally during a session. **Button 1 sends to a real AC: do this with Raden present.**
+- [ ] No `slow loop` line above 150 ms during a session, except after an IR send.
+- [ ] Take the internet away from the router during a session, but leave the WiFi on: the device **does not restart**, there is no `slow loop` line that names `network`, and button 2 and the OLED still react. When the internet is back, MQTT connects again and no old live messages arrive.
+
 ## Part D: all blocks together
 
 Part D of the wiring guide: every block runs at once for 30 minutes. It uses the `aura` application, and passes when all of this is true:
@@ -826,7 +863,7 @@ Part D of the wiring guide: every block runs at once for 30 minutes. It uses the
 
 Notes:
 
-- At boot the radar query (`radar: asking for its firmware version`) is **expected to be slow**: it waits for the radar's answers, and for up to about 4 seconds if the radar does not answer. The loop watchdog starts only after it.
+- At boot the radar query (`radar: asking for its firmware version`) is **expected to be slow**: it waits for the radar's answers. If the radar does not answer at all, this takes about 4 seconds: the sequence is tried twice, 2 seconds each (enable and end configuration). The worst case is about 7 seconds, when the radar starts answering and stops again in between. The second try is there because the radar and the ESP32 power up at the same moment. The loop watchdog starts only after it.
 - Redrawing the OLED sends 1024 bytes at 100 kHz and blocks the loop for 100 to 107 ms (measured on the board; the text size makes no difference). The limit for the warning is 150 ms. If `WARNING: slow loop ... display redraw` appears, the redraw is slower than measured: report the value, it is not a fault of the hardware.
 - Press button 1 and button 2 now and then, cover the light sensor for 15 seconds (the screen goes off), and uncover it. Everything must keep working.
 
