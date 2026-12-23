@@ -4,7 +4,12 @@ import { SUCCESS_SHOWN_MS, type AcCommand } from '../device/control.ts'
 import type { DeviceEvent, DeviceState } from '../device/reduce.ts'
 import { deviceOnline } from '../device/selectors.ts'
 import type { SettingsChange } from '../device/settings.ts'
-import { formatCountdown, formatWhole } from './format.ts'
+import type { ZoneHit } from '../radar/types.ts'
+import { formatCountdown, formatMetres, formatWhole } from './format.ts'
+
+/** A limit of 0 means that the radar does not use this zone. */
+export const zoneText = (zone: number, energy: number, limit: number): string =>
+  `Zona ${zone}: energi ${energy}, ${limit > 0 ? `batas ${limit}` : 'tidak dipakai'}`
 
 /** All UI text, in Indonesian. This is the only file with words that a user reads. */
 export const text = {
@@ -34,6 +39,7 @@ export const text = {
   nav: {
     label: 'Halaman',
     room: 'Kamar',
+    radar: 'Radar',
     settings: 'Pengaturan',
   },
   announce: {
@@ -92,6 +98,61 @@ export const text = {
   events: {
     title: 'Kejadian terakhir',
     empty: 'Belum ada kejadian sejak halaman dibuka.',
+  },
+  radar: {
+    title: 'Radar',
+    live: 'Diperbarui tiap detik',
+    paused: (time: string) => `Dijeda pukul ${time}`,
+    pause: 'Jeda',
+    resume: 'Lanjutkan',
+    sample: {
+      title: 'Data contoh',
+      help: 'Halaman ini belum membaca radar di alat. Semua angka di bawah dibuat aplikasi.',
+    },
+    distance: {
+      title: 'Jarak dari alat',
+      metres: 'm',
+      nothing: 'Tidak terdeteksi',
+      yes: 'ya',
+      no: 'tidak',
+    },
+    kinds: { still: 'Diam', moving: 'Bergerak', empty: 'Kosong' },
+    seconds: { title: 'Sejak halaman dibuka', unit: 'menit:detik' },
+    zones: {
+      move: 'Gerakan per zona',
+      still: 'Orang diam per zona',
+      near: 'Dekat alat',
+      far: '6 m',
+      energy: 'Energi',
+      limit: 'Batas',
+      detected: 'Terdeteksi',
+    },
+    strongest: (zone: number, energy: number, limit: number) =>
+      zoneText(zone, energy, limit).replace('Zona', 'Terkuat di zona'),
+    times: {
+      distance: 'Jarak (meter)',
+      lux: 'Cahaya (lux)',
+      start: '2 menit lalu',
+      end: 'Sekarang',
+      now: (value: string) => `Sekarang: ${value}`,
+      at: (time: string, value: string) => `${time}: ${value}`,
+      /** For a screen reader, which cannot see the line. */
+      range: (min: string, max: string) => `2 menit terakhir: paling kecil ${min}, paling besar ${max}`,
+    },
+    log: {
+      title: 'Catatan radar',
+      help: 'Tiap baris: zona, energi, lalu batasnya dalam kurung.',
+    },
+    setup: {
+      title: 'Setelan radar',
+      farthest: 'Zona terjauh, gerak dan diam',
+      farthestValue: '8 (6 m)',
+      timeout: 'Jeda sebelum dianggap kosong',
+      timeoutValue: '5 detik',
+      zoneLength: 'Panjang 1 zona',
+      zoneLengthValue: '0,75 m',
+      help: 'Cuma ditampilkan. Mengubahnya lewat aplikasi HLKRadarTool.',
+    },
   },
   settings: {
     title: 'Pengaturan',
@@ -263,3 +324,22 @@ export function eventText(type: DeviceEvent['type'], detail: EventDetail): strin
       return 'Kejadian yang belum dikenal'
   }
 }
+
+const hitsText = (name: string, hits: readonly ZoneHit[]): string =>
+  `${name} ${hits.map(({ zone, energy, limit }) => `${zone}: ${energy} (${limit})`).join(', ')}`
+
+/** The second line of an entry in the radar log. */
+export function radarLogText(move: readonly ZoneHit[], still: readonly ZoneHit[]): string {
+  const parts = [
+    move.length > 0 ? hitsText('Gerak', move) : null,
+    still.length > 0 ? hitsText('Diam', still) : null,
+  ].filter((part) => part !== null)
+  return parts.length > 0 ? parts.join('. ') : 'Tidak ada yang terdeteksi'
+}
+
+/** A distance in a chart or in the log. */
+export const radarDistanceText = (centimetres: number | null): string =>
+  centimetres === null ? 'tidak ada yang terdeteksi' : `${formatMetres(centimetres)} m`
+
+/** Without a value, the light sensor did not answer. That is not the same as darkness. */
+export const luxText = (lux: number | null): string => (lux === null ? 'belum ada data' : `${formatWhole(lux)} lux`)

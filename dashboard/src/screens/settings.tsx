@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { MonitorSmartphone, Moon, Sun } from 'lucide-react'
 import { PageTitle } from '@/components/page-title.tsx'
+import { Fact, Section } from '@/components/section.tsx'
 import { Button } from '@/components/ui/button.tsx'
 import { Choice, ChoiceGroup } from '@/components/ui/choice-group.tsx'
 import { Select } from '@/components/ui/select.tsx'
@@ -20,17 +21,7 @@ import { settingsStatusText, text } from '@/text/id.ts'
 import { isTheme, THEMES, type Theme } from '@/theme.ts'
 
 const TIMEOUTS_S = [300, 600, 900, 1800, 3600, 7200]
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="border-t border-border pt-5">
-      <h2 id={id} className="text-lg font-bold">
-        {title}
-      </h2>
-      {children}
-    </section>
-  )
-}
+const THEME_ICONS = { system: MonitorSmartphone, light: Sun, dark: Moon }
 
 interface SwitchRowProps {
   id: string
@@ -127,15 +118,6 @@ function DeviceControls({ inUse, change, isLocked, onSetting }: DeviceControlsPr
   )
 }
 
-function Fact({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap justify-between gap-x-4 py-1.5">
-      <dt className="text-muted-foreground">{name}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
-    </div>
-  )
-}
-
 export interface SettingsScreenProps {
   deviceId: string
   email: string
@@ -178,7 +160,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
               }}
             >
               {THEMES.map((choice) => (
-                <Choice key={choice} value={choice}>
+                <Choice key={choice} value={choice} icon={THEME_ICONS[choice]}>
                   {words.theme.choices[choice]}
                 </Choice>
               ))}

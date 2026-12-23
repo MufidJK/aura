@@ -1,10 +1,11 @@
 import { cn } from 'cn'
-import { House, Settings } from 'lucide-react'
+import { House, Radar, Settings } from 'lucide-react'
 import { PAGE_HASH, type Page } from '@/navigation.ts'
 import { text } from '@/text/id.ts'
 
 const ITEMS: { page: Page; icon: typeof House }[] = [
   { page: 'room', icon: House },
+  { page: 'radar', icon: Radar },
   { page: 'settings', icon: Settings },
 ]
 
@@ -22,14 +23,15 @@ export function Navigation({ page, place }: { page: Page; place: 'bottom' | 'hea
     >
       <ul className={cn('flex', bottom ? 'h-full' : 'gap-2')}>
         {ITEMS.map(({ page: target, icon: Icon }) => (
-          <li key={target} className={cn(bottom && 'flex-1')}>
+          <li key={target} className={cn(bottom && 'min-w-0 flex-1')}>
             {/* The page you are on has a line and bold text, so it is not shown by color alone. */}
             <a
               href={PAGE_HASH[target]}
               aria-current={target === page ? 'page' : undefined}
               className={cn(
-                'flex min-h-11 items-center justify-center gap-2 border-transparent px-3 text-muted-foreground underline-offset-4 hover:underline active:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-bold aria-[current=page]:text-primary',
-                bottom ? 'h-full border-t-3 -outline-offset-3' : 'border-b-3',
+                'flex min-h-11 items-center justify-center border-transparent text-muted-foreground underline-offset-4 hover:underline active:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-bold aria-[current=page]:text-primary',
+                // Three words do not fit next to their icons at 320 px, so on a phone the icon is above.
+                bottom ? 'h-full flex-col gap-0.5 border-t-3 px-1 leading-tight -outline-offset-3' : 'gap-2 border-b-3 px-3',
               )}
             >
               <Icon aria-hidden="true" className="size-5 shrink-0" />

@@ -1,13 +1,29 @@
 import { describe, expect, test } from 'vitest'
 import { REASONS } from '../contract/messages.ts'
-import { formatCountdown, formatDistance, formatDuration, formatMoment, formatTemperature, formatWhole } from './format.ts'
-import { eventText, refusedText, text } from './id.ts'
+import {
+  formatCountdown,
+  formatDistance,
+  formatDuration,
+  formatMetres,
+  formatMoment,
+  formatSecond,
+  formatTemperature,
+  formatWhole,
+} from './format.ts'
+import { eventText, radarLogText, refusedText, text, zoneText } from './id.ts'
 
 test('numbers use the Indonesian comma', () => {
   expect(formatTemperature(29.5)).toBe('29,5')
   expect(formatTemperature(29)).toBe('29,0')
   expect(formatWhole(78.4)).toBe('78')
   expect(formatDistance(180)).toBe('1,8 m')
+})
+
+test('the radar page has distances with two decimals and times with seconds', () => {
+  expect(formatMetres(441)).toBe('4,41')
+  expect(formatMetres(190)).toBe('1,90')
+  expect(formatSecond(new Date(2026, 11, 23, 14, 18, 7).getTime())).toBe('14.18.07')
+  expect(formatSecond(new Date(2026, 11, 23, 0, 0, 0).getTime())).toBe('00.00.00')
 })
 
 test('a countdown reads as minutes and seconds', () => {
@@ -77,6 +93,22 @@ describe('a refused command', () => {
   })
   test.each([null, 'new_reason', 'constructor'])('reason %j still gives a sentence', (reason) => {
     expect(refusedText('on', reason, 0)).toBe('AC belum dinyalakan: alasannya belum dikenal.')
+  })
+})
+
+describe('radar', () => {
+  test('a zone with and without a limit', () => {
+    expect(zoneText(3, 5, 30)).toBe('Zona 3: energi 5, batas 30')
+    expect(zoneText(0, 0, 0)).toBe('Zona 0: energi 0, tidak dipakai')
+    expect(text.radar.strongest(6, 86, 15)).toBe('Terkuat di zona 6: energi 86, batas 15')
+  })
+  test('a line of the log has only the kinds that were detected', () => {
+    const move = [{ zone: 5, energy: 38, limit: 15 }, { zone: 6, energy: 87, limit: 15 }]
+    const still = [{ zone: 6, energy: 48, limit: 20 }]
+    expect(radarLogText(move, still)).toBe('Gerak 5: 38 (15), 6: 87 (15). Diam 6: 48 (20)')
+    expect(radarLogText([], still)).toBe('Diam 6: 48 (20)')
+    expect(radarLogText(move, [])).toBe('Gerak 5: 38 (15), 6: 87 (15)')
+    expect(radarLogText([], [])).toBe('Tidak ada yang terdeteksi')
   })
 })
 

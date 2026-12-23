@@ -26,7 +26,7 @@ test('no sideways scrolling, and the bar covers nothing', async ({ page, home })
   await expect(acPanel(page).getByRole('button', { name: /^Bisa dinyalakan/ })).toBeVisible()
   home.send(home.simulator.toggleSensorError(home.now()))
 
-  for (const name of ['Kamar', 'Pengaturan'] as const) {
+  for (const name of ['Kamar', 'Radar', 'Pengaturan'] as const) {
     await goTo(page, name)
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: HEIGHT })
@@ -99,4 +99,15 @@ test('from login to a command and a setting with the keyboard only', async ({ pa
   await expect(page.getByRole('radio', { name: 'Terang' })).toBeChecked()
   await page.goBack()
   await expect(page.getByRole('heading', { level: 1, name: 'AURA' })).toBeFocused()
+
+  await tabTo('link', 'Radar')
+  await press('Enter')
+  await expect(page.getByRole('heading', { level: 1, name: 'Radar' })).toBeFocused()
+  await tabTo('button', 'Jeda')
+  await press('Space')
+  await expect(page.getByText(/^Dijeda pukul/)).toBeVisible()
+  // The same button with another word, so the focus is still on it.
+  await expect(page.getByRole('button', { name: 'Lanjutkan' })).toBeFocused()
+  await press('Enter')
+  await expect(page.getByRole('button', { name: 'Jeda' })).toBeFocused()
 })

@@ -18,8 +18,8 @@ The five members of BIPANG want to open one page and see the condition of the ro
 
 | | |
 |---|---|
-| **In version 1** | Login. Live temperature, humidity, light, presence, AC state. AC on and off. Compressor countdown. Sensor and connection problems. Events since the page was opened. Three settings: empty-room off, its timeout, quiet mode. |
-| **Later** | Android app (Capacitor), hosted web app and PWA, control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18), English UI. |
+| **In version 1** | Login. Live temperature, humidity, light, presence, AC state. AC on and off. Compressor countdown. Sensor and connection problems. Events since the page was opened. Three settings: empty-room off, its timeout, quiet mode. A Radar page with **sample data**, which the page says itself. |
+| **Later** | Radar page with real data (section 12, question 8), Android app (Capacitor), hosted web app and PWA, control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18), English UI. |
 | **Not possible yet** | AC temperature, mode, and fan speed. The firmware refuses them as `unsupported`, so the dashboard has no control for them. |
 | **Must never happen** | An AC command that arrives later than the moment the user pressed the button. An old value that looks live. A password in the repository or in the built files. |
 
@@ -66,9 +66,11 @@ dashboard/
   src/contract/     SCHEMA v0.2 as code: topics, message checks, reasons. Pure.
   src/device/       Device state: one pure reducer, plus the rules "is it fresh?" and
                     "what may the AC button do now?". Pure.
+  src/radar/        The data of the Radar page: types, the sample, the history of 2 minutes.
+                    Pure, except the timer of the sample.
   src/connection/   Transport interface, the MQTT transport, broker address rules.
   src/session/      Login, logout, and where the credentials are kept.
-  src/screens/      Login, Room, Settings.
+  src/screens/      Login, Room, Radar, Settings.
   src/text/         All UI text (Indonesian), so English can be added later.
   tools/            Simulated device, development broker, Mosquitto example files.
 ```
@@ -96,6 +98,16 @@ Rules:
 - **AC truth.** `ac.confirmed: false` means AURA knows what it sent, not what the AC did. The screen says so.
 - **Compressor countdown.** Start from `compressor_wait_s` and count down on the screen. For a retained `state`, subtract the time since `ts` if `ts` is known. The countdown is only a display; the device decides.
 - **Presence.** `leaving` is shown as "nobody detected, waiting", not as "empty".
+
+### The Radar page
+
+The Radar page shows what the radar sees every second: distance, energy per zone with its limit, light, and a log. The device does not send this yet, so **the page makes its own sample data and always says so**. No setting or address hides that notice.
+
+- **Nothing is read from the device and nothing is sent to it.** The radar code does not import the connection, the session, or MQTT. The page looks the same when the device is offline.
+- **One place decides the source:** the default of `source` in `src/screens/radar.tsx`. A source is a `RadarSource` (`src/radar/types.ts`): the limits of the zones, the frames of the 2 minutes before a moment (`past`, can be empty; it is read when the page opens and after the browser has slowed down a hidden page), and `start`, which gives one frame per second until it is stopped.
+- The page keeps 2 minutes of frames in memory and nothing after it is closed. The counters start at 0 on every visit.
+
+What the real source needs: the energy per zone from the device (section 12, question 8), the limits and the settings of the radar from the device instead of the fixed ones, the start and stop of the messages when the page opens and closes, and a state for "offline" and for old values, because then the values can be old. The notice goes away in the same change, not earlier.
 
 ## 7. AC commands
 
@@ -183,9 +195,10 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 
 1. **Part 1 (read-only):** project setup, contract, connection, login, live Room screen with events, simulated device and development broker, CI. It cannot send anything to the device.
 2. **Part 2:** AC button with all answers, settings, browser tests, security diff review. This part sends commands, so Raden reviews it.
-3. **Part 3:** test with the real device on Mosquitto.
-4. **Part 4:** hosting, EMQX with TLS and the deny rule, PWA.
-5. **Part 5:** Android APK and control without internet (ARCHITECTURE open decision 3).
+3. **Part 2b:** Radar page with sample data, and icons for the theme choices. It sends nothing. Built before part 3, because it does not need the device.
+4. **Part 3:** test with the real device on Mosquitto.
+5. **Part 4:** hosting, EMQX with TLS and the deny rule, PWA.
+6. **Part 5:** Android APK and control without internet (ARCHITECTURE open decision 3).
 
 ## 12. Open
 
@@ -198,6 +211,7 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 | 5 | The settings menu on the device and the retained `config`: a change on the device is replaced by the last setting of the app at the next connect. Decide who wins. | Mufid, Raden |
 | 6 | SCHEMA v0.3 could send the time of the last AC change. Today the page only knows it when it saw the change, and otherwise says "before 09.12". | Mufid, Raden |
 | 7 | If AURA believes that the AC is off while it is on, the page offers only "Nyalakan AC" (turn on). Is a way to send "off" again needed? | Mufid, Raden |
+| 8 | Real data for the Radar page: the energy per zone needs a new radar command in the firmware (engineering mode) and a new message in SCHEMA v0.3, once per second and only while a Radar page is open, because EMQX Serverless has a limit of 1 GB per month. | Mufid, Raden |
 
 ## 13. Sources
 
