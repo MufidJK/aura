@@ -57,6 +57,19 @@ void formatProbe(char *out, size_t size, bool valid, int32_t tenthsC);
 void formatRadar(char *out, size_t size, bool stale, uint8_t targetState,
                  uint16_t movingCm, uint16_t stillCm, uint16_t detectionCm);
 
+// The room state from the presence logic (lib/aura_presence). state is the numeric
+// PresenceState (0 unknown, 1 occupied, 2 leaving, 3 empty); this library does not
+// include aura_presence, so the numbers are repeated here and in a test.
+//   "unknown", "occupied", "empty"
+//   "leaving 14m": the minutes left until the room counts as empty, from
+//                  secondsLeft, rounded UP (ceil(secondsLeft / 60)), at least 1m
+//   "?"          : any other state value
+// With degraded, " OUT" is appended (for example "leaving 14m OUT"): the radar
+// UART is lost and only the OUT pin is used. Not padded. The longest text,
+// "leaving 120m OUT" (the largest timeout of the serial command), is 16 characters
+// and is cut to "leaving 120m OU" in a buffer of kStatusTextSize.
+void formatPresence(char *out, size_t size, uint8_t state, uint32_t secondsLeft, bool degraded);
+
 // "14:32" for hour 14, minute 32; "--:--" when not valid or out of range.
 void formatTime(char *out, size_t size, bool valid, uint8_t hour, uint8_t minute);
 

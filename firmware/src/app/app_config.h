@@ -16,6 +16,7 @@
 #include "display.h"
 #include "light_sensor.h"
 #include "outlet_probe.h"
+#include "presence.h"
 #include "radar_link.h"
 
 // ---------------------------------------------------------------- Version
@@ -129,6 +130,22 @@ constexpr uint32_t kPageTimeoutMs = 30000;
 // redraw does not warn; the measured value from the first hardware test decides
 // the final number. The loop watchdog (5 s) is more than 30 times longer.
 constexpr uint32_t kLoopWarnMs = 150;
+
+// Decided default: the room counts as empty after 15 minutes without a target
+// (PRD FR-08 and SR-06). The rules are in lib/aura_presence/presence.h (Proposed,
+// for Raden's review). This version only decides the room state: it controls
+// nothing with it.
+constexpr uint32_t kPresenceEmptyTimeoutMs = 15UL * 60UL * 1000UL;
+static_assert(kPresenceEmptyTimeoutMs >= kPresenceMinTimeoutMs,
+              "the default empty-room timeout is below the minimum of lib/aura_presence");
+
+// Proposed: the range, in whole minutes, of the serial command "presence timeout
+// <minutes>", which exists so that the team can test with 1 or 2 minutes instead
+// of 15. The new value is kept in RAM only and is lost at reset.
+constexpr uint32_t kPresenceTimeoutMinMinutes = 1;
+constexpr uint32_t kPresenceTimeoutMaxMinutes = 120;
+static_assert(kPresenceTimeoutMinMinutes * 60UL * 1000UL >= kPresenceMinTimeoutMs,
+              "the shortest command value is below the minimum of lib/aura_presence");
 
 // Screen power (dark, wake) is in lib/aura_ui/screen_power.h. Button debounce and
 // the 5 s long press are in lib/aura_input/button.h. Beep lengths are in

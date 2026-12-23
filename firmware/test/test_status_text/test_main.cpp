@@ -72,6 +72,14 @@ namespace {
     TEST_ASSERT_EQUAL_STRING((expected), out);                                        \
   } while (0)
 
+// state (the numeric PresenceState), seconds left until empty, degraded
+#define CHECK_PRESENCE(expected, state, secondsLeft, degraded)                        \
+  do {                                                                                \
+    char out[kStatusTextSize];                                                        \
+    formatPresence(out, sizeof(out), (state), (secondsLeft), (degraded));             \
+    TEST_ASSERT_EQUAL_STRING((expected), out);                                        \
+  } while (0)
+
 }  // namespace
 
 // --- Temperature -------------------------------------------------------------
@@ -175,6 +183,100 @@ void test_longest_uptime_fits() {
   formatUptime(out, sizeof(out), UINT32_MAX);
   TEST_ASSERT_EQUAL_STRING("49710d 06:28", out);
   TEST_ASSERT_TRUE(strlen(out) < kStatusTextSize);
+}
+
+// --- Presence ----------------------------------------------------------------
+// state: 0 unknown, 1 occupied, 2 leaving, 3 empty (PresenceState in lib/aura_presence)
+
+void test_presence_unknown() { CHECK_PRESENCE("unknown", 0, 0, false); }
+void test_presence_occupied() { CHECK_PRESENCE("occupied", 1, 0, false); }
+void test_presence_empty() { CHECK_PRESENCE("empty", 3, 0, false); }
+void test_presence_leaving_shows_the_minutes_left() { CHECK_PRESENCE("leaving 14m", 2, 840, false); }
+
+void test_presence_unknown_occupied_and_empty_ignore_the_seconds_left() {
+  CHECK_PRESENCE("unknown", 0, 840, false);
+  CHECK_PRESENCE("occupied", 1, 840, false);
+  CHECK_PRESENCE("empty", 3, 840, false);
+}
+
+void test_presence_leaving_rounds_the_minutes_up() {
+  CHECK_PRESENCE("leaving 14m", 2, 840, false);  // exactly 14 minutes
+  CHECK_PRESENCE("leaving 15m", 2, 841, false);  // one second more
+  CHECK_PRESENCE("leaving 15m", 2, 900, false);
+  CHECK_PRESENCE("leaving 2m", 2, 61, false);
+  CHECK_PRESENCE("leaving 1m", 2, 60, false);
+}
+
+void test_presence_leaving_shows_at_least_one_minute() {
+  CHECK_PRESENCE("leaving 1m", 2, 59, false);
+  CHECK_PRESENCE("leaving 1m", 2, 1, false);
+  CHECK_PRESENCE("leaving 1m", 2, 0, false);
+}
+
+void test_presence_leaving_with_the_longest_timeout_is_120_minutes() {
+  CHECK_PRESENCE("leaving 120m", 2, 7200, false);
+  CHECK_PRESENCE("leaving 100m", 2, 6000, false);
+  CHECK_PRESENCE("leaving 99m", 2, 5940, false);
+}
+
+void test_presence_degraded_appends_out() {
+  CHECK_PRESENCE("leaving 14m OUT", 2, 840, true);
+  CHECK_PRESENCE("occupied OUT", 1, 0, true);
+  CHECK_PRESENCE("unknown OUT", 0, 0, true);
+  CHECK_PRESENCE("empty OUT", 3, 0, true);
+}
+
+void test_presence_not_degraded_has_no_out() {
+  char out[kStatusTextSize];
+  formatPresence(out, sizeof(out), 2, 840, false);
+  TEST_ASSERT_NULL(strstr(out, "OUT"));
+}
+
+void test_presence_an_invalid_state_is_a_question_mark() {
+  CHECK_PRESENCE("?", 4, 840, false);
+  CHECK_PRESENCE("?", 255, 0, false);
+  CHECK_PRESENCE("? OUT", 4, 0, true);
+}
+
+void test_presence_longest_text_is_cut_to_fit_the_buffer() {
+  // "leaving 120m OUT" is 16 characters; kStatusTextSize holds 15 and the zero.
+  char out[kStatusTextSize];
+  formatPresence(out, sizeof(out), 2, 7200, true);
+  TEST_ASSERT_EQUAL_STRING("leaving 120m OU", out);
+  TEST_ASSERT_EQUAL_UINT32(kStatusTextSize - 1, strlen(out));
+}
+
+void test_presence_huge_seconds_do_not_overflow_and_are_cut() {
+  char out[kStatusTextSize];
+  formatPresence(out, sizeof(out), 2, UINT32_MAX, true);
+  TEST_ASSERT_EQUAL_STRING("leaving 7158278", out);  // 71582789 minutes (rounded up), cut
+  formatPresence(out, sizeof(out), 2, UINT32_MAX, false);
+  TEST_ASSERT_EQUAL_STRING("leaving 7158278", out);
+}
+
+void test_presence_is_cut_in_a_short_buffer_and_terminated() {
+  char buffer[16];
+  memset(buffer, 'X', sizeof(buffer));
+  formatPresence(buffer, 5, 1, 0, false);
+  TEST_ASSERT_EQUAL_STRING("occu", buffer);
+  TEST_ASSERT_EQUAL_INT('X', buffer[5]);  // nothing written past the 5 bytes
+}
+
+void test_presence_in_a_buffer_of_one_byte_gets_an_empty_string() {
+  char buffer[4];
+  memset(buffer, 'X', sizeof(buffer));
+  formatPresence(buffer, 1, 3, 0, true);
+  TEST_ASSERT_EQUAL_INT('\0', buffer[0]);
+  TEST_ASSERT_EQUAL_INT('X', buffer[1]);
+}
+
+void test_presence_in_a_buffer_of_zero_bytes_is_not_touched_and_no_buffer_is_survived() {
+  char buffer[4];
+  memset(buffer, 'X', sizeof(buffer));
+  formatPresence(buffer, 0, 1, 0, false);
+  TEST_ASSERT_EQUAL_INT('X', buffer[0]);
+  formatPresence(nullptr, 16, 1, 0, false);
+  TEST_ASSERT_TRUE(true);
 }
 
 // --- Short buffers -----------------------------------------------------------
@@ -299,6 +401,22 @@ int main() {
   RUN_TEST(test_uptime_one_day);
   RUN_TEST(test_uptime_23_hours_59_minutes);
   RUN_TEST(test_longest_uptime_fits);
+  RUN_TEST(test_presence_unknown);
+  RUN_TEST(test_presence_occupied);
+  RUN_TEST(test_presence_empty);
+  RUN_TEST(test_presence_leaving_shows_the_minutes_left);
+  RUN_TEST(test_presence_unknown_occupied_and_empty_ignore_the_seconds_left);
+  RUN_TEST(test_presence_leaving_rounds_the_minutes_up);
+  RUN_TEST(test_presence_leaving_shows_at_least_one_minute);
+  RUN_TEST(test_presence_leaving_with_the_longest_timeout_is_120_minutes);
+  RUN_TEST(test_presence_degraded_appends_out);
+  RUN_TEST(test_presence_not_degraded_has_no_out);
+  RUN_TEST(test_presence_an_invalid_state_is_a_question_mark);
+  RUN_TEST(test_presence_longest_text_is_cut_to_fit_the_buffer);
+  RUN_TEST(test_presence_huge_seconds_do_not_overflow_and_are_cut);
+  RUN_TEST(test_presence_is_cut_in_a_short_buffer_and_terminated);
+  RUN_TEST(test_presence_in_a_buffer_of_one_byte_gets_an_empty_string);
+  RUN_TEST(test_presence_in_a_buffer_of_zero_bytes_is_not_touched_and_no_buffer_is_survived);
   RUN_TEST(test_temperature_is_cut_in_a_4_byte_buffer_and_terminated);
   RUN_TEST(test_padding_is_cut_too_in_a_short_buffer);
   RUN_TEST(test_a_buffer_of_one_byte_gets_an_empty_string);

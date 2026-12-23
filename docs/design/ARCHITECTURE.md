@@ -149,9 +149,9 @@ flowchart TB
 | `config` | Pin map, timeouts, sensor selection. One place to change hardware choices. Code: `firmware/src/app/app_config.h`. |
 | `sensors/temperature` | Common interface: `read() -> {ok, temperatureC, humidityPct, error}`, plus a tracker that marks the sensor in error (SR-02). Implementations: DHT22 (minimum 2 s between reads), SHT31 (I2C 0x44). Selected at build time with the `AURA_TEMP_SENSOR` flag in `platformio.ini` (Proposed, 20 Dec 2026). Code: `firmware/lib/aura_temperature/`. |
 | `sensors/light` | BH1750 lux reading. Drives "screen off when dark". Code: `firmware/lib/aura_light/`. |
-| `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. Code: `firmware/lib/aura_radar/` (frame parser and read-only commands; presence logic not yet written). |
+| `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. Code: `firmware/lib/aura_radar/` (frame parser and read-only commands). The presence decision is in the `presence` module below. |
 | `sensors/outlet_probe` | DS18B20, non-blocking conversion (about 750 ms at 12-bit). Missing or failed probe is not an error for the rest of the system. Code: `firmware/lib/aura_outlet_probe/`. |
-| `presence` | Turns raw radar data into `occupied` / `empty` with the empty-room timeout (default 15 minutes). Owns the rule that a short radar dropout does not mean "empty". |
+| `presence` | Turns raw radar data into `occupied` / `empty` with the empty-room timeout (default 15 minutes). Owns the rule that a short radar dropout does not mean "empty". Code: `firmware/lib/aura_presence/` (the rules are in section 6). |
 | `automation` | Empty-room AC off, schedules using RTC time. Produces requests to the AC controller, never IR directly. |
 | `ac_controller` | Holds the desired and the last-known AC state (power, mode, setpoint, fan). Accepts requests from automation, buttons, network, and the IR receiver (original remote seen). |
 | `safety_gate` | The only path to the IR transmitter. Enforces SR-01 to SR-04 (section 7). |
@@ -165,7 +165,9 @@ flowchart TB
 
 ## 6. Presence logic
 
-**Status: Proposed**, based on the radar guide (block 5) and SR-06.
+**Status: Proposed** (rules written 21 Dec 2026, for Raden's review). Based on the radar guide (block 5), SR-06, and PRD FR-08.
+
+Code: `firmware/lib/aura_presence/`. The same eight rules are written at the top of `presence.h`, so the review can be done in one place.
 
 ```mermaid
 stateDiagram-v2
@@ -178,9 +180,18 @@ stateDiagram-v2
     Empty --> Occupied: target seen
 ```
 
-- UART data is the main source. GPIO16 OUT is a cross-check. If UART frames stop arriving, OUT is used as the fallback and the radar is flagged as degraded.
-- The empty-room timeout runs in firmware, not in the radar's own "no one" duration setting, because a very still sleeper can vanish from the radar for a short time.
-- At boot, presence is `Unknown` until the radar reports or the full timeout passes. Automation does not act on `Unknown`.
+The rules, in plain words:
+
+1. **Target seen.** A target is seen when the radar's UART data is fresh and says there is a target, or when the radar's OUT pin (GPIO16) is HIGH. Either source saying "someone is here" is enough. A room wrongly marked "occupied" only keeps the AC running. A room wrongly marked "empty" turns the AC off on a sleeping person. So every doubt goes towards occupied.
+2. **Degraded.** If no UART report arrived recently, the radar is flagged as degraded, and only the OUT pin counts (a stale UART report is ignored, even one that said "target"). The state machine keeps running. The flag is passed on so that the automation, written later, can decide what it may do on a degraded state (open decision 13 in section 12).
+3. **Unknown.** After boot the state is `Unknown`. If a target is seen it becomes `Occupied`. If no target is seen for the full timeout since boot, it becomes `Empty`. Automation never acts on `Unknown` (SR-04; enforced in the later automation change).
+4. **Occupied.** As soon as no target is seen, the state becomes `Leaving`, with no debounce. `Leaving` only means "the empty-room timer is running"; it is not a decision to turn anything off.
+5. **Leaving.** If a target is seen again, the state becomes `Occupied`. If no target is seen for the full timeout since the last time one was seen, it becomes `Empty`. A short radar dropout (a very still sleeper) restarts nothing and empties nothing, as long as a target comes back within the timeout.
+6. **Empty.** If a target is seen, the state becomes `Occupied` at once, with no debounce (a false "occupied" is the safe direction). `Empty` never goes back to `Leaving`.
+7. **The timeout.** It is compared with "greater than or equal": the state becomes `Empty` at exactly the timeout, not one millisecond before. Changing the timeout applies to the timer that is already running, so a shorter timeout while `Leaving` can give `Empty` at the next check. The shortest timeout is 1 second.
+8. **Default timeout.** 15 minutes (PRD FR-08 and SR-06). The timeout runs in firmware, not in the radar's own "no one" duration setting, which the firmware does not change.
+
+The time is measured with unsigned millisecond arithmetic, so the `millis()` wrap after 49.7 days does no harm. The state names are the same as in [SCHEMA.md](../specs/SCHEMA.md): `unknown`, `occupied`, `leaving`, `empty`.
 
 ## 7. Safety gate
 
@@ -272,6 +283,7 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | 10 | Held "on" request after the 3-minute wait | Send automatically, or require the user to ask again. | Team |
 | 11 | Boot grace period length | Time after boot before automation may act. | Team |
 | 12 | "Too hot" threshold, energy estimate method | Needed for notifications and history. | Team |
+| 13 | Presence when the radar UART is lost (OUT pin only, `degraded`) | May automation turn the AC off on a degraded `Empty`, or wait until the UART is back? | Raden |
 
 ## 13. Sources
 
