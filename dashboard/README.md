@@ -124,6 +124,22 @@ Remove-NetFirewallRule -DisplayName "AURA team test"
 
 To remove a member, delete the account with `mosquitto_passwd.exe -D C:\aura-broker\passwords.txt member@example.com` and restart Mosquitto. A restart also ends a connection that is still open.
 
+## Online (Vercel)
+
+A merge to `main` puts the page online. Vercel reads `vercel.ts`. Settings of the Vercel project:
+
+| Setting | Value |
+|---|---|
+| Root Directory | `dashboard` |
+| Environment variable `VITE_MQTT_URL` (Production) | The `wss://` address of the broker, the same as in `.env` |
+| Environment variable `VITE_AURA_DEVICE_ID` (Production) | `aura-01` |
+
+After a change of a variable, deploy again: the values are a part of the built files.
+
+Before the first deploy, check the last access rule of EMQX (All Users, `#`, Deny) and replace every temporary password. See section 9 of the design.
+
+To install it on a phone, open the page and choose "Add to Home screen" in the menu of the browser (Android) or in the share menu (iPhone). Choose "Ingat perangkat ini" at the login, or the phone asks again every time.
+
 ## Checks
 
 | Command | What it does |
@@ -164,5 +180,4 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`).
 
 - Radar page with real data (needs new firmware and SCHEMA v0.3, see section 12 of the design)
 - Test with the real device (part 3)
-- Hosting, TLS, and installing it as an app (part 4)
 - Android app, and control without internet (part 5)

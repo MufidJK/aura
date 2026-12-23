@@ -16,6 +16,7 @@ export function securityHeaders(brokerUrl: string | undefined): Record<string, s
     "style-src 'self'",
     "img-src 'self' data:",
     "font-src 'self'",
+    "manifest-src 'self'",
     `connect-src 'self'${brokerSource(brokerUrl)}`,
     // MQTT.js runs its keepalive timer in a worker that it makes from a blob.
     "worker-src 'self' blob:",

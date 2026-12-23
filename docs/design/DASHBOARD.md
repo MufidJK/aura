@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Proposed.** Decisions marked Decided were made by the team; the rest is for review. |
-| Last updated | 23 December 2026 |
+| Last updated | 24 December 2026 |
 | Owner | Mufid (software) |
 | Message contract | [SCHEMA.md](../specs/SCHEMA.md), **version 0.2** (on the branch `mufid/firmware-ir-flash` until PR #26 is merged) |
 | Visual design | [dashboard/DESIGN.md](../../dashboard/DESIGN.md) |
@@ -19,7 +19,7 @@ The five members of BIPANG want to open one page and see the condition of the ro
 | | |
 |---|---|
 | **In version 1** | Login. Live temperature, humidity, light, presence, AC state. AC on and off. Compressor countdown. Sensor and connection problems. Events since the page was opened. Three settings: empty-room off, its timeout, quiet mode. A Radar page with **sample data**, which the page says itself. |
-| **Later** | Radar page with real data (section 12, question 8), Android app (Capacitor), hosted web app and PWA, control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18), English UI. |
+| **Later** | Radar page with real data (section 12, question 8), Android app (Capacitor), control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18), English UI. |
 | **Not possible yet** | AC temperature, mode, and fan speed. The firmware refuses them as `unsupported`, so the dashboard has no control for them. |
 | **Must never happen** | An AC command that arrives later than the moment the user pressed the button. An old value that looks live. A password in the repository or in the built files. |
 
@@ -33,7 +33,8 @@ The five members of BIPANG want to open one page and see the condition of the ro
 | 4 | Mosquitto on a laptop first, EMQX Cloud Serverless once the system is stable. | Decided (21 Dec, Mufid, Raden, Faiz) |
 | 5 | No TLS is allowed only for a broker on the LAN. | Decided (21 Dec, Raden, SR-10) |
 | 6 | First screen: room conditions, current values. History later. | Decided (22 Dec, Raden, Mufid) |
-| 7 | Everything below in this document. | Proposed |
+| 7 | The page is hosted on Vercel, and `main` goes online by itself. | Decided (24 Dec, Mufid) |
+| 8 | Everything below in this document. | Proposed |
 
 ### Login: the ways considered
 
@@ -51,13 +52,23 @@ The screens talk to a `Transport` interface, not to MQTT, so a move from A to B 
 |---|---|---|---|
 | 1. Development | `http://localhost:5173` on the laptop | Development broker (JavaScript, `127.0.0.1` only) | Simulated device |
 | 2. Team test at home | `http://<laptop-ip>:4173`, opened by any phone or laptop on the same WiFi | Mosquitto on the laptop, ports 1883 and 9001 | Simulated, then the real ESP32 |
-| 3. Hosted | `https://` on a static host (Vercel proposed) | EMQX, `wss://` on port 8084 | Real ESP32 over TLS |
+| 3. Hosted | `https://` on Vercel | EMQX, `wss://` on port 8084 | Real ESP32 over TLS |
 
 - In stages 1 and 2 the laptop must stay on. Only stage 3 runs 24 hours without it.
 - **Broker address.** If `VITE_MQTT_URL` is empty, the page uses `ws://<the host in the address bar>:9001`. The same build then works on the laptop and on every phone, also when the laptop gets a new IP address. If it is set, that value is used.
 - **Same TLS rule as the firmware:** `ws://` is refused unless the host is `localhost`, `127.0.0.1`, a private IPv4 address, or a name that ends in `.local`. An `https://` page always needs a `wss://` address.
 - **Stage 2 uses the built files** (`vite build`, then `vite preview --host`), never the development server on the network. The development server gives access to source files and is only for `localhost`.
 - **No secure context in stage 2.** On `http://<ip>` the browser has no `crypto.randomUUID`, no `crypto.subtle`, and no service worker (tested). Command IDs use `crypto.getRandomValues`, and installing as a PWA only works from stage 3.
+
+### Hosting (stage 3)
+
+`dashboard/vercel.ts` tells Vercel how to build and serve the page.
+
+- **Only `main` goes online.** Pull requests are checked by GitHub Actions, not by a preview on Vercel.
+- **The same security headers** as in the team test: both come from `tools/security-headers.ts`. The policy names the broker, so the file reads `VITE_MQTT_URL` from the settings of the Vercel project. The address is not in this repository.
+- **A build stops** when `VITE_MQTT_URL` is missing or not `wss://`.
+- **It can be installed** on a phone: there is a manifest and an icon. There is no service worker, on purpose. The page is useless without the broker, and a kept copy could show an old version.
+- The page is public, but it is empty without a login, and it asks search engines to stay away.
 
 ## 5. Parts
 
@@ -97,7 +108,7 @@ Rules:
 - **Missing sensor.** `null` or `ok: false` shows "sensor error", never `0`. The outlet probe is optional: when it was never seen working, it is left out.
 - **AC truth.** `ac.confirmed: false` means AURA knows what it sent, not what the AC did. The screen says so.
 - **Compressor countdown.** Start from `compressor_wait_s` and count down on the screen. For a retained `state`, subtract the time since `ts` if `ts` is known. The countdown is only a display; the device decides.
-- **Presence.** `leaving` is shown as "nobody detected, waiting", not as "empty".
+- **Presence.** `leaving` is shown as "nobody detected, waiting", not as "empty". When the radar does not work (`radar.ok: false`), `leaving` and `empty` are shown as "not known".
 
 ### The Radar page
 
@@ -197,7 +208,7 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 2. **Part 2:** AC button with all answers, settings, browser tests, security diff review. This part sends commands, so Raden reviews it.
 3. **Part 2b:** Radar page with sample data, and icons for the theme choices. It sends nothing. Built before part 3, because it does not need the device.
 4. **Part 3:** test with the real device on Mosquitto.
-5. **Part 4:** hosting, EMQX with TLS and the deny rule, PWA.
+5. **Part 4:** hosting, EMQX with TLS and the deny rule, installing the page on a phone.
 6. **Part 5:** Android APK and control without internet (ARCHITECTURE open decision 3).
 
 ## 12. Open
@@ -205,7 +216,6 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 | # | Question | Owner |
 |---|---|---|
 | 1 | Control when the internet is down (FR-11): how the phone reaches the device. | Mufid |
-| 2 | Hosting for stage 3: Vercel (proposed) or Cloudflare Pages. | Mufid |
 | 3 | Light words such as "dim" or "bright" next to the lux value need limits measured in a real room. | Team |
 | 4 | A command can still arrive late when **the network**, not our code, holds it: the WiFi stops without closing the connection, and the operating system or the broker delivers the message seconds later. Only the device can refuse it. Proposal for SCHEMA v0.3: a send time in `cmd`, and the device refuses a command older than about 10 s. | Mufid, Raden |
 | 5 | The settings menu on the device and the retained `config`: a change on the device is replaced by the last setting of the app at the next connect. Decide who wins. | Mufid, Raden |

@@ -1,5 +1,16 @@
 import { DEV_MEMBER, drawnColors, expect, logIn, test, tokenColor } from './fixtures.ts'
 
+test('the browser accepts the manifest, so the page can be installed', async ({ page, context }) => {
+  await page.goto('/')
+  const browser = await context.newCDPSession(page)
+  const { url, errors } = await browser.send('Page.getAppManifest')
+  expect(new URL(url).pathname).toBe('/manifest.webmanifest')
+  expect(errors).toEqual([])
+  const { installabilityErrors } = await browser.send('Page.getInstallabilityErrors')
+  // The tests run in a private window, where no page can be installed.
+  expect(installabilityErrors.map((error) => error.errorId).filter((id) => id !== 'in-incognito')).toEqual([])
+})
+
 test('the checkbox "Ingat perangkat ini" looks checked after a click', async ({ page }) => {
   await page.goto('/')
   const box = page.getByRole('checkbox', { name: 'Ingat perangkat ini' })

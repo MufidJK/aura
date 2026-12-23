@@ -95,7 +95,7 @@ Kejadian terakhir
 - **Both AC buttons** when the state is unknown: side by side, and one under the other when they do not fit.
 - **Pengaturan** has no cards: four sections with lines (Alat, Tampilan, Info alat, Akun). Switches are 52 x 32 px, and the list of times is the select of the browser, so a phone shows its own. The three theme choices are buttons of the same size with an icon above the word, and the icons are in one row. The chosen one has a 2 px outline in `primary`, bold text, and its icon in `primary`.
 - **Radar** has no cards. First the title with the button "Jeda", then the notice about the sample data over the full width, then eight sections with lines: distance, time since the page was opened, energy per zone (moving, still), the last 2 minutes (distance, light), the log, and the settings of the radar. On a phone they are one column in this order.
-- There is no logo. The name is set in type. Do not invent a logo.
+- There is no logo. The name is set in type. Do not invent a logo. The icon on a home screen is only the "A" of the name in Plus Jakarta Sans, white on the light `primary`, until there is a logo (`public/icon-*.png`, `public/apple-touch-icon.png`).
 
 ## 5. States
 
@@ -107,7 +107,7 @@ Kejadian terakhir
 | Device offline | Red "Offline" with icon, a banner with the time of the last data, values muted, AC button off. |
 | Broker connection lost | Banner "Koneksi terputus, mencoba lagi", values muted, AC button off. |
 | One sensor failed | Only that value changes to "Sensor bermasalah" with a warning icon. |
-| Presence unknown | "Keberadaan orang belum diketahui", without the distance line. |
+| Presence unknown, or nobody is seen but the radar does not work | "Keberadaan orang belum diketahui", without the distance line. |
 | Radar has no distance | The text without the distance line. |
 | AC state unknown | "Status AC belum diketahui" and both buttons. |
 | No AC state yet | "Menunggu status AC", no button. |

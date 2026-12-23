@@ -125,6 +125,9 @@ describe('presence', () => {
       radarOk: false,
     })
   })
+  test.each(['leaving', 'empty', 'unknown'])('a failed radar cannot say that nobody is there: %s', (presence) => {
+    expect(view({ presence, ...radar({ target: null, ok: false }) })).toEqual({ kind: 'unknown', radarOk: false })
+  })
   test('without the device or our connection nobody knows, and there is no distance', () => {
     const live = play([[msg('status', fx.online)], [telemetry()]])
     const unknown = { kind: 'unknown', radarOk: true }

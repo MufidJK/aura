@@ -8,8 +8,10 @@
     <meta name="theme-color" content="#0d191d" media="(prefers-color-scheme: dark)" data-scheme="dark" />
     <!-- Not a module: it has to run before the first paint, or the wrong theme flashes. -->
     <script src="/theme.js"></script>
-    <!-- AURA has no logo yet, so the page asks for no icon. -->
-    <link rel="icon" href="data:," />
+    <!-- AURA has no logo yet: the icon is the first letter of the name. See DESIGN.md. -->
+    <link rel="icon" type="image/png" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>AURA</title>
   </head>
   <body>
