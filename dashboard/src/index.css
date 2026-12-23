@@ -1,38 +1,43 @@
 @import "tailwindcss";
 @import "@fontsource-variable/plus-jakarta-sans";
 
-/* The tokens of DESIGN.md section 2. The theme follows the system. */
+/*
+ * The tokens of DESIGN.md section 2, each as light-dark(light, dark). Which of the two is used
+ * follows `color-scheme`: the system, or the choice on the settings page (theme.ts).
+ */
 :root {
   color-scheme: light dark;
-  --background: #e9eff0;
-  --surface: #fbfdfd;
-  --foreground: #12262b;
-  --muted-foreground: #4c6167;
-  --border: #c3d0d3;
-  --control: #6f858b;
-  --primary: #0b5e66;
-  --on-primary: #ffffff;
-  --warning: #8a4b00;
-  --warning-surface: #fbebd3;
-  --danger: #a3231b;
-  --danger-surface: #fbe3e0;
+  --background: light-dark(#e9eff0, #0d191d);
+  --surface: light-dark(#fbfdfd, #15262b);
+  --foreground: light-dark(#12262b, #e7f0f1);
+  --muted-foreground: light-dark(#4c6167, #9fb4b9);
+  --border: light-dark(#c3d0d3, #2b4148);
+  --control: light-dark(#6f858b, #6d878e);
+  --primary: light-dark(#0b5e66, #7ccfd4);
+  --on-primary: light-dark(#ffffff, #06252a);
+  --warning: light-dark(#8a4b00, #f2b45c);
+  --warning-surface: light-dark(#fbebd3, #33260f);
+  --danger: light-dark(#a3231b, #ff9c93);
+  --danger-surface: light-dark(#fbe3e0, #3a1917);
 }
 
-@media (prefers-color-scheme: dark) {
+/* 60 px, and the part of the screen that a phone keeps for itself. */
+:root {
+  --bottom-bar: calc(60px + env(safe-area-inset-bottom));
+}
+
+@media (width >= 900px) {
   :root {
-    --background: #0d191d;
-    --surface: #15262b;
-    --foreground: #e7f0f1;
-    --muted-foreground: #9fb4b9;
-    --border: #2b4148;
-    --control: #6d878e;
-    --primary: #7ccfd4;
-    --on-primary: #06252a;
-    --warning: #f2b45c;
-    --warning-surface: #33260f;
-    --danger: #ff9c93;
-    --danger-surface: #3a1917;
+    --bottom-bar: 0px;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 /* Tailwind's own colors, sizes, and radii are removed: only the design tokens exist. */
@@ -65,6 +70,11 @@
 }
 
 @layer base {
+  /* The bar at the bottom of a phone must not cover what the keyboard moves to. */
+  :root {
+    scroll-padding-bottom: calc(var(--bottom-bar) + 16px);
+  }
+
   body {
     @apply bg-background font-sans text-sm font-medium text-foreground;
     font-variant-numeric: tabular-nums;
@@ -81,6 +91,7 @@
   }
 
   button,
+  select,
   label[for] {
     cursor: pointer;
   }
@@ -95,5 +106,20 @@
   .page-padding {
     padding-inline: max(20px, env(safe-area-inset-left), env(safe-area-inset-right));
     padding-block: max(16px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-bottom));
+  }
+
+  .bottom-bar {
+    height: var(--bottom-bar);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+
+  /* On a phone, the content ends above the navigation bar. */
+  .above-bottom-bar {
+    padding-bottom: calc(var(--bottom-bar) + 32px);
+
+    @media (width >= 900px) {
+      padding-bottom: max(32px, env(safe-area-inset-bottom));
+    }
   }
 }

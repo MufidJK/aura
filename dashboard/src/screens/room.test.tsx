@@ -4,8 +4,9 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import * as fx from '../contract/fixtures.ts'
 import type { DeviceMessage } from '../contract/messages.ts'
 import { initialDeviceState, reduce, type DeviceState } from '../device/reduce.ts'
+import type { AcCommand } from '../device/control.ts'
 import type { RoomConnection } from '../session/session.ts'
-import { RoomScreen } from './room.tsx'
+import { SignedInScreen } from './signed-in.tsx'
 
 afterEach(cleanup)
 
@@ -29,20 +30,44 @@ const play = (steps: Step[]) =>
     initialDeviceState,
   )
 
-function show(steps: Step[], { now = T0, connection = 'connected' as RoomConnection, connectedAt = T0 } = {}) {
-  const onLogout = vi.fn()
-  render(
-    <RoomScreen
+interface Look {
+  now?: number
+  connection?: RoomConnection
+  connectedAt?: number
+  command?: AcCommand | null
+}
+
+function show(steps: Step[], { now = T0, connection = 'connected', connectedAt = T0, command = null }: Look = {}) {
+  const onAc = vi.fn()
+  const view = (next: { steps: Step[]; command: AcCommand | null; now: number }) => (
+    <SignedInScreen
+      page="room"
       deviceId="aura-01"
       connection={connection}
       connectedAt={connectedAt}
-      device={play(steps)}
-      now={now}
-      onLogout={onLogout}
-    />,
+      device={play(next.steps)}
+      email="member@example.com"
+      command={next.command}
+      settings={null}
+      theme="system"
+      now={next.now}
+      onAc={onAc}
+      onSetting={() => {}}
+      onTheme={() => {}}
+      onLogout={() => {}}
+    />
   )
-  return { onLogout }
+  const { rerender } = render(view({ steps, command, now }))
+  return {
+    onAc,
+    update: (next: { steps?: Step[]; command?: AcCommand | null; now?: number }) =>
+      rerender(view({ steps, command, now, ...next })),
+  }
 }
+const buttons = () => screen.queryAllByRole('button').map((button) => button.textContent)
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const isLocked = (name: string | RegExp) => button(name).getAttribute('aria-disabled') === 'true'
+const liveRegion = () => screen.getByRole('status').textContent
 const region = (name: string) => within(screen.getByRole('region', { name }))
 const line = () => document.querySelector('[data-slot="distance-line"]')
 const page = () => document.body.textContent
@@ -174,7 +199,7 @@ describe('AC panel', () => {
     show([online])
     expect(screen.getByRole('heading', { name: 'Menunggu status AC' })).toBeTruthy()
   })
-  test('compressor countdown as text, gone at zero', () => {
+  test('compressor countdown with its reason, gone at zero', () => {
     const steps = [online, acState({ power: 'off' }, { compressor_wait_s: 134 })]
     show(steps)
     expect(screen.getByText('Bisa dinyalakan 2:14 lagi')).toBeTruthy()
@@ -192,9 +217,136 @@ describe('AC panel', () => {
     expect(screen.getByRole('heading', { name: 'Status AC belum diketahui' })).toBeTruthy()
     expect(screen.queryByText('Status terakhir yang diketahui.')).toBeNull()
   })
-  test('has no button in this version', () => {
-    show([online, telemetry(), acState()])
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Keluar'])
+})
+
+describe('AC button', () => {
+  const known = (power: string, wait = 0) => [online, acState({ power }, { compressor_wait_s: wait })]
+  const sending = (power: 'on' | 'off'): AcCommand => ({ phase: 'sending', id: 'c-1', power })
+  const refused = (power: 'on' | 'off', reason: string | null, retryAfterS = 0): AcCommand => ({
+    phase: 'refused',
+    id: 'c-1',
+    power,
+    reason,
+    retryAfterS,
+    at: T0,
+  })
+
+  test.each([
+    ['on', ['Matikan AC']],
+    ['off', ['Nyalakan AC']],
+    ['unknown', ['Nyalakan AC', 'Matikan AC']],
+  ])('AC %s: %j', (power, names) => {
+    show(known(power))
+    expect(buttons()).toEqual(names)
+    for (const name of names) expect(isLocked(name)).toBe(false)
+  })
+  test('no button before the first state', () => {
+    show([online])
+    expect(buttons()).toEqual([])
+  })
+  test('a press asks for exactly that', async () => {
+    const { onAc } = show(known('unknown'))
+    await userEvent.click(button('Matikan AC'))
+    expect(onAc.mock.calls).toEqual([['off']])
+  })
+  test('compressor wait: the time is only in the button, and pressing it does nothing', async () => {
+    const { onAc } = show(known('off', 134))
+    expect(isLocked('Bisa dinyalakan 2:14 lagi')).toBe(true)
+    expect(page()!.match(/2:14/g)).toHaveLength(1)
+    await userEvent.click(button(/^Bisa dinyalakan/))
+    await userEvent.tab()
+    await userEvent.keyboard('{Enter} ')
+    expect(onAc).not.toHaveBeenCalled()
+  })
+  test('a locked button can still be reached with the keyboard', async () => {
+    show(known('off', 134))
+    for (let i = 0; i < 10 && document.activeElement !== button(/^Bisa/); i++) await userEvent.tab()
+    expect(document.activeElement).toBe(button(/^Bisa/))
+  })
+  test('"off" stays usable during the wait', () => {
+    show(known('unknown', 134))
+    expect(isLocked(/^Bisa dinyalakan/)).toBe(true)
+    expect(isLocked('Matikan AC')).toBe(false)
+    cleanup()
+    show(known('on', 134))
+    expect(buttons()).toEqual(['Matikan AC'])
+    expect(isLocked('Matikan AC')).toBe(false)
+  })
+  test('while it is sent: "Mengirim" in the pressed button, the other one locked', async () => {
+    const { onAc } = show(known('unknown'), { command: sending('on') })
+    expect(buttons()).toEqual(['Mengirim', 'Matikan AC'])
+    for (const each of screen.getAllByRole('button')) await userEvent.click(each)
+    expect(onAc).not.toHaveBeenCalled()
+  })
+  test('the pressed button stays when the state changes before the answer', () => {
+    show(known('off'), { command: sending('off') })
+    expect(buttons()).toEqual(['Mengirim'])
+  })
+  test('offline or no connection: locked', () => {
+    show([...known('on'), offline])
+    expect(isLocked('Matikan AC')).toBe(true)
+    cleanup()
+    show(known('on'), { connection: 'reconnecting' })
+    expect(isLocked('Matikan AC')).toBe(true)
+  })
+  test('the focus stays on the button when the pressed one is gone', async () => {
+    const { update } = show(known('unknown'))
+    await userEvent.click(button('Matikan AC'))
+    update({ command: sending('off') })
+    update({ steps: known('off', 180), command: { phase: 'accepted', id: 'c-1', power: 'off', at: T0 } })
+    expect(document.activeElement).toBe(button('Bisa dinyalakan 3:00 lagi'))
+  })
+
+  describe('answer', () => {
+    const line = 'Perintah sudah dikirim ke AC.'
+    test('accepted: for 30 s, and in the live region', () => {
+      const command: AcCommand = { phase: 'accepted', id: 'c-1', power: 'on', at: T0 }
+      const { update } = show(known('on'), { command })
+      expect(region('AC menyala').getByText(line)).toBeTruthy()
+      expect(liveRegion()).toContain(line)
+      update({ now: T0 + 30_000 })
+      expect(page()).not.toContain(line)
+    })
+    test('refused with a time that counts down, and is not read aloud every second', () => {
+      const command = refused('off', 'too_fast', 12)
+      const { update } = show(known('on'), { command })
+      expect(region('AC menyala').getByText(/Coba lagi dalam 0:12\.$/)).toBeTruthy()
+      expect(isLocked('Matikan AC')).toBe(true)
+      const spoken = liveRegion()
+      update({ now: T0 + 1000 })
+      expect(region('AC menyala').getByText(/Coba lagi dalam 0:11\.$/)).toBeTruthy()
+      expect(liveRegion()).toBe(spoken)
+      update({ now: T0 + 12_000 })
+      expect(page()).not.toContain('Coba lagi')
+      expect(isLocked('Matikan AC')).toBe(false)
+    })
+    test('refused for the compressor: the time is in the button', () => {
+      show(known('off'), { command: refused('on', 'compressor_wait', 95) })
+      expect(isLocked('Bisa dinyalakan 1:35 lagi')).toBe(true)
+      expect(page()!.match(/1:35/g)).toHaveLength(1)
+      expect(region('AC mati').getByText(/^AC belum dinyalakan: jeda 3 menit/)).toBeTruthy()
+    })
+    test.each([
+      ['no_code', /^AC belum dinyalakan: kode remote AC belum direkam di alat\. Rekam kode remote di alat dulu\.$/],
+      ['moon', /^AC belum dinyalakan: alasannya belum dikenal\.$/],
+      [null, /^AC belum dinyalakan: alasannya belum dikenal\.$/],
+    ])('refused: %s', (reason, words) => {
+      show(known('off'), { command: refused('on', reason) })
+      expect(region('AC mati').getByText(words)).toBeTruthy()
+    })
+    test('not sent, and unknown, are not the same', () => {
+      show(known('off'), { command: { phase: 'not_sent', power: 'on' } })
+      expect(region('AC mati').getByText('Perintah tidak dikirim karena koneksi terputus.')).toBeTruthy()
+      cleanup()
+      show(known('off'), { command: { phase: 'unknown', id: 'c-1', power: 'on' } })
+      expect(region('AC mati').getByText(/^Alat belum menjawab\. Perintah mungkin tetap sampai/)).toBeTruthy()
+      expect(page()).not.toContain('tidak dikirim')
+    })
+    test('is gone while the next command is sent', () => {
+      const { update } = show(known('off'), { command: refused('on', 'no_code') })
+      update({ command: sending('on') })
+      expect(page()).not.toContain('AC belum')
+    })
   })
 })
 
@@ -217,10 +369,16 @@ describe('events', () => {
   })
 })
 
-test('one h1, one polite live region with the status only, and log out', async () => {
-  const { onLogout } = show([online, telemetry(), acState()])
+test('one h1, and one polite live region with the status', () => {
+  show([online, telemetry(), acState()])
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   expect(screen.getAllByRole('status').map((node) => node.textContent)).toEqual(['Alat online'])
-  await userEvent.click(screen.getByRole('button', { name: 'Keluar' }))
-  expect(onLogout).toHaveBeenCalledOnce()
+})
+
+test.each(['offline', 'reconnecting'])('%s: nobody knows whether somebody is there, the readings stay', (how) => {
+  if (how === 'offline') show([online, telemetry(), offline])
+  else show([online, telemetry()], { connection: 'reconnecting' })
+  expect(screen.getByRole('heading', { name: 'Keberadaan orang belum diketahui' })).toBeTruthy()
+  expect(line()).toBeNull()
+  expect(screen.getByText('29,5')).toBeTruthy()
 })

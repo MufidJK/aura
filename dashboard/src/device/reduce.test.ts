@@ -100,10 +100,10 @@ describe('readings', () => {
 })
 
 describe('presence', () => {
-  const view = (change: object) => presenceView(play([[telemetry(change)]]))
+  const view = (change: object) => presenceView(play([[telemetry(change)]]), false)
   const radar = (r: object) => ({ radar: { target: 'none', moving_cm: null, still_cm: null, ok: true, ...r } })
   test('waiting', () => {
-    expect(presenceView(initialDeviceState)).toEqual({ kind: 'waiting' })
+    expect(presenceView(initialDeviceState, false)).toEqual({ kind: 'waiting' })
   })
   test('a still person with a distance', () => {
     expect(view({})).toEqual({ kind: 'occupied', movement: 'still', distanceCm: 180, radarOk: true })
@@ -124,6 +124,14 @@ describe('presence', () => {
       distanceCm: null,
       radarOk: false,
     })
+  })
+  test('without the device or our connection nobody knows, and there is no distance', () => {
+    const live = play([[msg('status', fx.online)], [telemetry()]])
+    const unknown = { kind: 'unknown', radarOk: true }
+    expect(presenceView(live, false)).toMatchObject({ kind: 'occupied' })
+    expect(presenceView(connectionLost(live), true)).toEqual(unknown)
+    expect(presenceView(play([[msg('status', fx.offline)]], live), false)).toEqual(unknown)
+    expect(presenceView(initialDeviceState, true)).toEqual(unknown)
   })
   test('leaving is not empty', () => {
     expect(view({ presence: 'leaving' })).toEqual({ kind: 'leaving', radarOk: true })
@@ -215,7 +223,42 @@ describe('events', () => {
   })
 })
 
-test('config/current is kept, cmd/result changes nothing yet', () => {
+describe('AC changes without an event of their own', () => {
+  const T1 = T0 + 60_000
+  const before = play([[msg('status', fx.online), T0, true], [acState({ power: 'off', source: 'remote' }), T0, true]])
+  const on = (source: string, change: object = {}) => acState({ power: 'on', source }, { ts: TS + 60, ...change })
+
+  test.each(['app', 'button', 'local'])('changed by "%s": one line, with the time of the device', (source) => {
+    expect(play([[on(source), T1 + 400]], before).events).toEqual([
+      { key: 0, at: T1, type: 'ac_changed', detail: { power: 'on', source } },
+    ])
+  })
+  test.each(['automation', 'remote', 'schedule', null])('changed by "%s": no line, or there would be two', (source) => {
+    expect(play([[acState({ power: 'on', source }, { ts: TS + 60 }), T1]], before).events).toEqual([])
+  })
+  test('the same state again, or only another source, is no change', () => {
+    const changed = play([[on('app'), T1], [on('app', { ts: TS + 65 }), T1 + 5000], [on('button', { ts: TS + 70 }), T1 + 9000]], before)
+    expect(changed.events).toHaveLength(1)
+  })
+  test('no line when the change can have been missed', () => {
+    expect(play([[on('app'), T0, true]], before).events).toEqual([])
+    expect(play([[on('app')]]).events).toEqual([])
+    expect(play([[on('app'), T1]], connectionLost(before)).events).toEqual([])
+    expect(play([[msg('status', fx.offline)], [msg('status', fx.online)], [on('app'), T1]], before).events).toEqual([])
+  })
+  test('no line when the AC became unknown', () => {
+    expect(play([[acState({ power: 'unknown', source: 'app' }), T1]], before).events).toEqual([])
+  })
+})
+
+test('the firmware version is the last one seen, also when the device is gone', () => {
+  expect(initialDeviceState.firmware).toBeNull()
+  const gone = play([[msg('status', fx.online)], [msg('status', fx.offline)]])
+  expect(gone.firmware).toBe('0.1.0')
+  expect(connectionLost(gone).firmware).toBe('0.1.0')
+})
+
+test('config/current is kept, cmd/result changes nothing here: control.ts follows it', () => {
   expect(play([[msg('config/current', fx.currentConfig)]]).config).toEqual(fx.currentConfig)
   expect(play([[msg('cmd/result', fx.okResult)]])).toBe(initialDeviceState)
 })

@@ -37,7 +37,7 @@ export function LoginScreen({ busy, error, onLogin }: LoginScreenProps) {
 
   return (
     <main className="page-padding mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center">
-      <PageTitle className="text-[32px] leading-tight font-bold" />
+      <PageTitle className="text-[32px] leading-tight font-bold">{text.appName}</PageTitle>
       <p className="mt-1 text-muted-foreground">{text.login.intro}</p>
 
       <form noValidate onSubmit={submit} className="mt-8 flex flex-col">

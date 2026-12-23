@@ -9,7 +9,8 @@ import type {
 export interface DeviceEvent {
   key: number
   at: number
-  type: EventMessage['type']
+  /** `ac_changed` is not a message: the device sends no event for these, see `reduce`. */
+  type: EventMessage['type'] | 'ac_changed'
   detail: EventMessage['detail']
 }
 
@@ -21,6 +22,8 @@ export interface ChangeTime {
 
 export interface DeviceState {
   status: StatusMessage | null
+  /** The last version seen: the offline message has none. */
+  firmware: string | null
   telemetry: { body: TelemetryMessage; receivedAt: number } | null
   outletSeen: boolean
   ac: {
@@ -38,9 +41,12 @@ export interface DeviceState {
 }
 
 const MAX_EVENTS = 50
+// `automation` and `remote` have their own event, so they would give two lines for one change.
+const SOURCES_WITHOUT_EVENT = ['app', 'button', 'local']
 
 export const initialDeviceState: DeviceState = {
   status: null,
+  firmware: null,
   telemetry: null,
   outletSeen: false,
   ac: null,
@@ -66,7 +72,8 @@ export function reduce(
     case 'status': {
       // A live status means that the device came or went, so an AC change can have been missed.
       const acFollowed = state.acFollowed && retained
-      return { ...state, status: message.body, acFollowed }
+      const firmware = message.body.online ? message.body.fw : state.firmware
+      return { ...state, status: message.body, firmware, acFollowed }
     }
     case 'telemetry': {
       // The contract does not retain telemetry. If a broker does, its age is unknown.
@@ -82,24 +89,43 @@ export function reduce(
     case 'state': {
       const { body } = message
       const changed = changeTime(state, body, receivedAt, retained)
-      return { ...state, ac: { body, receivedAt, retained, changed }, acFollowed: true }
+      const next = { ...state, ac: { body, receivedAt, retained, changed }, acFollowed: true }
+      const { power, source } = body.ac
+      const seen = isFollowed(state, retained) && state.ac?.body.ac.power !== power && power !== 'unknown'
+      if (!seen || source === null || !SOURCES_WITHOUT_EVENT.includes(source)) return next
+      return addEvent(next, body.ts, receivedAt, 'ac_changed', { power, source })
     }
     case 'event': {
       if (retained) return state
       const { ts, type, detail } = message.body
-      const event = { key: state.nextEventKey, at: shownTime(ts, receivedAt), type, detail }
-      return {
-        ...state,
-        events: [event, ...state.events].slice(0, MAX_EVENTS),
-        nextEventKey: state.nextEventKey + 1,
-      }
+      return addEvent(state, ts, receivedAt, type, detail)
     }
     case 'config/current':
       return { ...state, config: message.body }
     case 'cmd/result':
-      // This version sends no commands, so there is nothing to match an answer to.
+      // An answer belongs to a command of this page: control.ts follows it.
       return state
   }
+}
+
+function addEvent(
+  state: DeviceState,
+  ts: number | null,
+  receivedAt: number,
+  type: DeviceEvent['type'],
+  detail: DeviceEvent['detail'],
+): DeviceState {
+  const event = { key: state.nextEventKey, at: shownTime(ts, receivedAt), type, detail }
+  return {
+    ...state,
+    events: [event, ...state.events].slice(0, MAX_EVENTS),
+    nextEventKey: state.nextEventKey + 1,
+  }
+}
+
+/** This live `state` is the next one after the one we have: no change was missed in between. */
+function isFollowed(state: DeviceState, retained: boolean): boolean {
+  return state.ac !== null && state.acFollowed && !retained
 }
 
 // `state.ts` is when the message was sent. The device also sends it at every connection
@@ -111,9 +137,10 @@ function changeTime(
   retained: boolean,
 ): ChangeTime | null {
   const previous = state.ac
-  const followed = previous !== null && state.acFollowed && !retained
+  const followed = isFollowed(state, retained)
   if (
     followed &&
+    previous !== null &&
     previous.body.ac.power === next.ac.power &&
     previous.body.ac.source === next.ac.source
   ) {

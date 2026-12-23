@@ -71,7 +71,9 @@ export function readings(state: DeviceState): Readings {
   }
 }
 
-export function presenceView(state: DeviceState): PresenceView {
+/** `lost`: our connection to the broker is gone. An old "somebody is there" would be a guess. */
+export function presenceView(state: DeviceState, lost: boolean): PresenceView {
+  if (lost || deviceOnline(state) === false) return { kind: 'unknown', radarOk: true }
   if (state.telemetry === null) return { kind: 'waiting' }
   const { presence, radar } = state.telemetry.body
   if (presence !== 'occupied') return { kind: presence, radarOk: radar.ok }

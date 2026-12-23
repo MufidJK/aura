@@ -1,10 +1,12 @@
-// Simulated AURA device (SCHEMA v0.2): `npm run dev:device`. It answers no commands yet.
+// Simulated AURA device (SCHEMA v0.2): `npm run dev:device`. Only the keys and the timers
+// are here: device-simulator.ts knows how the device behaves, device-client.ts sends and receives.
 import { emitKeypressEvents } from 'node:readline'
 import { parseArgs } from 'node:util'
-import mqtt, { type MqttClient } from 'mqtt'
+import type { Power, Settings } from '../src/contract/outgoing.ts'
 import { isDeviceId } from '../src/contract/topics.ts'
 import { DEV_DEVICE } from './broker.ts'
-import { DeviceSimulator, type Outgoing } from './device-simulator.ts'
+import { createDeviceClient } from './device-client.ts'
+import { DeviceSimulator } from './device-simulator.ts'
 
 const HELP = `Options (or the environment variable):
   --host      AURA_MQTT_HOST      broker host, default 127.0.0.1
@@ -19,8 +21,15 @@ const KEYS = `Keys:
   m moving     s still     + farther   - nearer (50 cm)
   t temperature sensor error on/off
   a AC on      f AC off    (like the button on the device)
+  i remote codes of the AC learned or not     n answer commands or stay silent
+  settings menu on the device:
+  1 automatic off on/off   2 next timeout     3 quiet mode on/off
+  4 timeout of 2 minutes, which only the serial console allows
   x lose the connection without a goodbye     c come back
   h these keys             q quit`
+
+const MENU_TIMEOUTS_S = [300, 600, 900, 1800, 3600, 7200]
+const CONSOLE_TIMEOUT_S = 120
 
 const { values } = parseArgs({
   options: {
@@ -44,62 +53,44 @@ if (!isDeviceId(values.device)) {
 }
 
 const simulator = new DeviceSimulator(values.device)
-let client: MqttClient | null = null
 
 const say = (line: string) => console.log(`${new Date().toLocaleTimeString('en-GB')}  ${line}`)
 
-function send(messages: Outgoing[]): void {
-  // Like the real device: what cannot be sent now is not sent later.
-  if (!client?.connected) return
-  for (const { topic, body, qos, retain } of messages) {
-    client.publish(topic, JSON.stringify(body), { qos, retain })
-  }
-}
+const device = createDeviceClient({
+  simulator,
+  deviceId: values.device,
+  host: values.host,
+  port: Number(values.port),
+  username: values.user,
+  password: values.password,
+  log: say,
+  onLoginRefused: () => process.exit(1),
+})
 
-const sendTelemetry = () => send([simulator.telemetry(Date.now())])
-
-function connect(): void {
-  if (client) return say('already connected')
-  const will = simulator.will()
-  const next = mqtt.connect({
-    protocol: 'mqtt',
-    host: values.host,
-    port: Number(values.port),
-    username: values.user,
-    password: values.password,
-    clientId: `sim-${values.device}`,
-    clean: true,
-    keepalive: 60,
-    reconnectPeriod: 3000,
-    queueQoSZero: false,
-    will: { ...will, payload: Buffer.from(JSON.stringify(will.body)) },
-  })
-  client = next
-  next.on('connect', () => {
-    say(`connected to ${values.host}:${values.port} as ${values.device}`)
-    send(simulator.connect(Date.now()))
-    sendTelemetry()
-  })
-  next.on('error', (error) => {
-    say(`connection problem: ${error.message || 'the broker cannot be reached'}`)
-    if ('code' in error && (error.code === 4 || error.code === 5)) process.exit(1)
-  })
-}
+const sendTelemetry = () => device.send([simulator.telemetry(Date.now())])
 
 function loseConnection(): void {
-  if (!client) return say('already disconnected')
-  const lost = client
-  client = null
-  lost.options.reconnectPeriod = 0
-  lost.stream.destroy()
+  device.lose()
   say('connection lost: the broker sends the Last Will. Press c to come back.')
 }
 
-function pressAcButton(power: 'on' | 'off'): void {
-  const { messages, waitSeconds } = simulator.pressAcButton(power, Date.now())
-  if (messages.length === 0) return say(`AC on refused: compressor rest, ${waitSeconds} s left`)
-  send(messages)
+function pressAcButton(power: Power): void {
+  const { messages, refused, waitSeconds } = simulator.pressAcButton(power, Date.now())
+  if (refused) return say(`AC ${power} refused: ${refused}${waitSeconds > 0 ? `, ${waitSeconds} s left` : ''}`)
+  device.send(messages)
   say(`AC ${power}`)
+}
+
+/** The settings menu on the device, or its serial console. */
+function changeSettings(change: Partial<Settings>): void {
+  device.send(simulator.changeSettings(change, Date.now()))
+  const { empty_off, empty_timeout_s, quiet_mode } = simulator.settingsInUse
+  say(`settings: automatic off ${empty_off ? 'on' : 'off'} after ${empty_timeout_s} s, quiet mode ${quiet_mode ? 'on' : 'off'}`)
+}
+
+function nextTimeout(): number {
+  const seconds = simulator.settingsInUse.empty_timeout_s
+  return MENU_TIMEOUTS_S.find((choice) => choice > seconds) ?? MENU_TIMEOUTS_S[0]!
 }
 
 /** Changes what the sensors see, and sends it at once. */
@@ -121,26 +112,32 @@ const actions: Record<string, () => void> = {
   '+': change('radar: 50 cm farther', () => simulator.changeDistance(50)),
   '-': change('radar: 50 cm nearer', () => simulator.changeDistance(-50)),
   t: change('temperature sensor: switched between error and ok', () =>
-    send(simulator.toggleSensorError(Date.now())),
+    device.send(simulator.toggleSensorError(Date.now())),
   ),
   a: () => pressAcButton('on'),
   f: () => pressAcButton('off'),
+  i: () => say(`remote codes of the AC: ${simulator.toggleCodes() ? 'learned' : 'not learned'}`),
+  n: () => say(simulator.toggleSilent() ? 'silent: receives commands, does and says nothing' : 'answers again'),
+  1: () => changeSettings({ empty_off: !simulator.settingsInUse.empty_off }),
+  2: () => changeSettings({ empty_timeout_s: nextTimeout() }),
+  3: () => changeSettings({ quiet_mode: !simulator.settingsInUse.quiet_mode }),
+  4: () => changeSettings({ empty_timeout_s: CONSOLE_TIMEOUT_S }),
   x: loseConnection,
-  c: connect,
+  c: device.connect,
   h: () => console.log(KEYS),
   q: quit,
 }
 
 function quit(): void {
   // A device never says goodbye: without power it is simply gone, and the Last Will is sent.
-  client?.stream.destroy()
+  device.lose()
   setTimeout(() => process.exit(0), 100)
 }
 
 console.log(KEYS)
-connect()
+device.connect()
 setInterval(sendTelemetry, values.fast ? 3_000 : 30_000)
-setInterval(() => send(simulator.tick(Date.now())), 1_000)
+setInterval(() => device.send(simulator.tick(Date.now())), 1_000)
 
 emitKeypressEvents(process.stdin)
 if (process.stdin.isTTY) process.stdin.setRawMode(true)

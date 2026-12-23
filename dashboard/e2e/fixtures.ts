@@ -1,0 +1,135 @@
+import { expect, test as base, type Locator, type Page } from '@playwright/test'
+import { createDevBroker, DEV_DEVICE, DEV_MEMBER, type DevBroker } from '../tools/broker.ts'
+import { createDeviceClient } from '../tools/device-client.ts'
+import { DeviceSimulator, type Outgoing } from '../tools/device-simulator.ts'
+import { BROKER_PORT, PAGE_PORT } from './ports.ts'
+
+const DEVICE_ID = 'aura-01'
+const LONG_AGO_MS = 10 * 60_000
+
+export interface Home {
+  broker: DevBroker
+  simulator: DeviceSimulator
+  /** The clock of the device. */
+  now: () => number
+  send: (messages: Outgoing[]) => void
+  /** Moves the clock of the device to the end of the compressor rest. */
+  finishRest: () => void
+  loseDevice: () => void
+}
+
+/** Problems that the browser reports. Empty at the end of every test. */
+type Problems = string[]
+
+export const test = base.extend<{ home: Home; problems: Problems }>({
+  // oxlint-disable-next-line no-empty-pattern
+  baseURL: async ({}, provide, { parallelIndex }) => {
+    await provide(`http://127.0.0.1:${PAGE_PORT + parallelIndex}`)
+  },
+
+  // Playwright reads which fixtures are needed from this pattern, so it must be here.
+  // oxlint-disable-next-line no-empty-pattern
+  home: async ({}, provide, { parallelIndex }) => {
+    const broker = await createDevBroker({ mqttPort: 0, wsPort: BROKER_PORT + parallelIndex, deviceId: DEVICE_ID })
+    const simulator = new DeviceSimulator(DEVICE_ID)
+    let ahead = 0
+    const now = () => Date.now() + ahead
+    // It has been on for a while, so the compressor has already rested.
+    simulator.connect(now() - LONG_AGO_MS)
+    const device = createDeviceClient({
+      simulator,
+      deviceId: DEVICE_ID,
+      host: '127.0.0.1',
+      port: broker.mqttPort,
+      ...DEV_DEVICE,
+      now,
+    })
+    device.connect()
+    await provide({
+      broker,
+      simulator,
+      now,
+      send: device.send,
+      finishRest: () => {
+        ahead += 180_000
+        device.send(simulator.tick(now()))
+      },
+      loseDevice: device.lose,
+    })
+    if (device.isConnected()) device.lose()
+    await broker.close()
+  },
+
+  problems: [
+    async ({ page }, provide) => {
+      const problems: Problems = []
+      page.on('console', (message) => {
+        if (message.type() === 'error' || message.type() === 'warning') problems.push(message.text())
+      })
+      page.on('pageerror', (error) => problems.push(error.message))
+      await page.exposeFunction('reportViolation', (what: string) => problems.push(`CSP: ${what}`))
+      await page.addInitScript(() => {
+        document.addEventListener('securitypolicyviolation', (event) => {
+          const { reportViolation } = window as unknown as { reportViolation: (what: string) => void }
+          reportViolation(`${event.violatedDirective} ${event.blockedURI}`)
+        })
+      })
+      await provide(problems)
+      expect(problems, 'console errors and CSP violations').toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+export async function logIn(page: Page): Promise<void> {
+  await page.goto('/')
+  await page.getByLabel('Email').fill(DEV_MEMBER.username)
+  await page.getByLabel('Kata sandi AURA').fill(DEV_MEMBER.password)
+  await page.getByRole('button', { name: 'Masuk' }).click()
+  await expect(page.getByText('Online', { exact: true })).toBeVisible()
+}
+
+/** One of the two navigations is hidden, and a hidden one has no role. */
+export const goTo = (page: Page, name: 'Kamar' | 'Pengaturan') => page.getByRole('link', { name }).click()
+
+export const acPanel = (page: Page) => page.getByRole('region', { name: /AC/ })
+
+/** The colors that are really drawn for an element, each with its share of the area. */
+export async function drawnColors(locator: Locator): Promise<Map<string, number>> {
+  const image = (await locator.screenshot({ animations: 'disabled' })).toString('base64')
+  // An empty page of its own, so that the page under test and its CSP have no part in it.
+  const reader = await locator.page().context().newPage()
+  const counts = await reader.evaluate(async (data) => {
+    const picture = new Image()
+    picture.src = `data:image/png;base64,${data}`
+    await picture.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = picture.width
+    canvas.height = picture.height
+    const context = canvas.getContext('2d')!
+    context.drawImage(picture, 0, 0)
+    const { data: bytes } = context.getImageData(0, 0, canvas.width, canvas.height)
+    const found: Record<string, number> = {}
+    for (let i = 0; i < bytes.length; i += 4) {
+      const color = `rgb(${bytes[i]}, ${bytes[i + 1]}, ${bytes[i + 2]})`
+      found[color] = (found[color] ?? 0) + 4 / bytes.length
+    }
+    return found
+  }, image)
+  await reader.close()
+  return new Map(Object.entries(counts))
+}
+
+/** What a token of index.css is now, as rgb(). */
+export function tokenColor(page: Page, token: string): Promise<string> {
+  return page.evaluate((name) => {
+    const probe = document.createElement('i')
+    probe.style.color = `var(--${name})`
+    document.body.append(probe)
+    const { color } = getComputedStyle(probe)
+    probe.remove()
+    return color
+  }, token)
+}
+
+export { DEV_MEMBER, expect }

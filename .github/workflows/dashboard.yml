@@ -1,4 +1,5 @@
-# Dashboard checks: lint, types, tests, build, and known problems in packages.
+# Dashboard checks: lint, types, tests, build, known problems in packages, and the built
+# page in a real browser.
 # On a push it runs only when something under dashboard/ (or this file) changes.
 # On a pull request to main it always runs, so the check "dashboard-ok" also shows up
 # on pull requests that change only docs or firmware.
@@ -60,17 +61,44 @@ jobs:
       - name: Check production packages for known problems
         run: npm audit --omit=dev --audit-level=high
 
-  # One check for branch protection: fails if the job above failed or was
+  browser:
+    name: browser
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install the exact packages of the lockfile
+        run: npm ci
+
+      - name: Install the browser that belongs to this Playwright version
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Run the browser tests
+        run: npm run test:e2e
+
+  # One check for branch protection: fails if a job above failed or was
   # cancelled. Set "dashboard-ok" as a required status check on main.
   dashboard-ok:
     name: dashboard-ok
     if: always()
     needs:
       - checks
+      - browser
     runs-on: ubuntu-latest
     steps:
       - name: Fail if a dashboard check failed
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
       - name: All dashboard checks passed
-        run: echo "lint, types, tests, build, and audit passed"
+        run: echo "lint, types, tests, build, audit, and browser tests passed"
