@@ -3,6 +3,7 @@ import type { BrokerUrl } from '../connection/broker-url.ts'
 import type { TransportListeners, TransportOptions } from '../connection/transport.ts'
 import * as fx from '../contract/fixtures.ts'
 import { ANSWER_MS } from '../device/control.ts'
+import { WINDOW_MS, type RadarFrame } from '../radar/types.ts'
 import { createSession } from './session.ts'
 import { loadLogin, saveLogin, type LoginStores } from './storage.ts'
 
@@ -31,15 +32,16 @@ interface Link {
 }
 let links: Link[]
 let tabs: { told: number; hear: (() => void) | null }
+let tab: { visible: boolean; hear: (() => void) | null }
 let stores: LoginStores
 let now: number
 beforeEach(() => {
   links = []
-  const tab = memoryStore()
-  const device = memoryStore()
-  stores = { tab: () => tab, device: () => device }
+  const [inTab, onDevice] = [memoryStore(), memoryStore()]
+  stores = { tab: () => inTab, device: () => onDevice }
   now = 1000
   tabs = { told: 0, hear: null }
+  tab = { visible: true, hear: null }
 })
 
 function create(brokerUrl: BrokerUrl = { ok: true, url: 'ws://localhost:9001/' }) {
@@ -53,6 +55,13 @@ function create(brokerUrl: BrokerUrl = { ok: true, url: 'ws://localhost:9001/' }
       onLogout: (listener) => {
         tabs.hear = listener
         return () => void (tabs.hear = null)
+      },
+    },
+    visibility: {
+      isVisible: () => tab.visible,
+      onChange: (listener) => {
+        tab.hear = listener
+        return () => void (tab.hear = null)
       },
     },
     openTransport: (options, on) => {
@@ -515,4 +524,387 @@ describe('other tabs', () => {
 
 test('the room has the email of the login for the settings page', () => {
   expect(control().room().email).toBe(login.email)
+})
+
+/** The room of `control`, with firmware that knows live radar data. */
+function radarRoom() {
+  const all = control()
+  send('radar/setup', fx.radarSetup, true)
+  const requests = () => links.flatMap((link) => link.published).filter(({ body }) => body.type === 'radar_live')
+  const answerRadar = (body: object = { ok: true }) =>
+    send('cmd/result', { v: 1, id: requests().at(-1)!.body.id, ...body })
+  const show = (visible: boolean) => {
+    tab.visible = visible
+    tab.hear?.()
+  }
+  const live = (change: object = {}, retained = false) => send('radar/live', { ...fx.radarLive, ...change }, retained)
+  /** Every second, so that `now` is right when a timer fires. */
+  const seconds = (count: number) => {
+    for (let i = 0; i < count; i++) all.pass(1000)
+  }
+  return { ...all, requests, answerRadar, show, live, seconds }
+}
+
+describe('asking for live radar data', () => {
+  let leave = () => {}
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => {
+    leave()
+    leave = () => {}
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
+  })
+  const enter = (session: ReturnType<typeof create>, onFrame: (frame: RadarFrame) => void = () => {}) => {
+    leave = session.radar.start(onFrame)
+  }
+
+  test('nothing before the page is open, then at once and every 30 s, and nothing after it', () => {
+    const { session, published, requests, answerRadar, seconds } = radarRoom()
+    seconds(60)
+    expect(published()).toEqual([])
+    enter(session)
+    expect(published()).toEqual([
+      { kind: 'cmd', body: { v: 1, id: expect.stringMatching(/^c-[0-9a-f]{16}$/), type: 'radar_live' }, withdrawn: false },
+    ])
+    answerRadar()
+    seconds(29)
+    expect(requests()).toHaveLength(1)
+    seconds(1)
+    expect(requests()).toHaveLength(2)
+    leave()
+    leave()
+    expect(vi.getTimerCount()).toBe(0)
+    seconds(120)
+    expect(requests()).toHaveLength(2)
+  })
+  test('one hour of an open page is 120 requests and the one at the start', () => {
+    const { session, published, answerRadar, seconds } = radarRoom()
+    enter(session)
+    for (let half = 0; half < 120; half++) {
+      answerRadar()
+      seconds(30)
+    }
+    expect(published()).toHaveLength(121)
+  })
+  test('leaving twice does not end a new visit', () => {
+    const { session, requests, seconds } = radarRoom()
+    const first = session.radar.start(() => {})
+    first()
+    enter(session)
+    first()
+    seconds(5)
+    expect(requests()).toHaveLength(2)
+  })
+  test('a hidden tab asks for nothing, and a visible one at once', () => {
+    const { session, requests, show, seconds } = radarRoom()
+    show(false)
+    enter(session)
+    seconds(60)
+    expect(requests()).toHaveLength(0)
+    show(true)
+    expect(requests()).toHaveLength(1)
+    show(false)
+    seconds(60)
+    show(true)
+    expect(requests()).toHaveLength(2)
+  })
+  test('the tab is watched only while the page is open', () => {
+    const { session } = radarRoom()
+    expect(tab.hear).toBeNull()
+    enter(session)
+    expect(tab.hear).not.toBeNull()
+    leave()
+    expect(tab.hear).toBeNull()
+  })
+  test('never more than one request in 5 s, however often the page is opened', () => {
+    const { session, requests, seconds } = radarRoom()
+    enter(session)
+    seconds(1)
+    leave()
+    seconds(1)
+    enter(session)
+    seconds(2)
+    expect(requests()).toHaveLength(1)
+    seconds(1)
+    expect(requests()).toHaveLength(2)
+  })
+  test('older firmware sends no radar/setup, and is never asked', () => {
+    const { session, published, pass } = control()
+    enter(session)
+    pass(60_000)
+    expect(published()).toEqual([])
+    send('radar/setup', fx.radarSetupUnknown)
+    expect(published()).toHaveLength(1)
+  })
+  test('after a reconnect it asks as soon as the device is known to be online', () => {
+    const { session, requests, seconds } = radarRoom()
+    enter(session)
+    seconds(8)
+    links[0]!.on.onState('reconnecting')
+    expect(requests()).toMatchObject([{ withdrawn: true }])
+    seconds(60)
+    links[0]!.on.onState('connected')
+    expect(requests()).toHaveLength(1)
+    send('status', fx.online, true)
+    expect(requests()).toHaveLength(2)
+  })
+  test('nothing while the device is offline, and at once when it is back', () => {
+    const { session, requests, answerRadar, seconds } = radarRoom()
+    enter(session)
+    answerRadar()
+    seconds(8)
+    send('status', fx.offline)
+    seconds(60)
+    expect(requests()).toHaveLength(1)
+    send('status', fx.online)
+    expect(requests()).toHaveLength(2)
+    answerRadar()
+    seconds(29)
+    expect(requests()).toHaveLength(2)
+  })
+  test('a device that restarted without "offline" has lost its live session: asked again', () => {
+    const { session, requests, answerRadar, seconds } = radarRoom()
+    enter(session)
+    answerRadar()
+    seconds(8)
+    send('status', fx.online, true)
+    expect(requests()).toHaveLength(1)
+    send('status', fx.online)
+    expect(requests()).toHaveLength(2)
+    seconds(1)
+    send('status', fx.online)
+    seconds(3)
+    expect(requests()).toHaveLength(2)
+    seconds(1)
+    expect(requests()).toHaveLength(3)
+  })
+  test('no answer in 10 s: withdrawn, never sent again, and nothing of it on the screen', () => {
+    const { session, room, requests, seconds } = radarRoom()
+    enter(session)
+    const before = room()
+    seconds(9)
+    expect(requests()).toMatchObject([{ withdrawn: false }])
+    seconds(1)
+    expect(requests()).toMatchObject([{ withdrawn: true }])
+    seconds(20)
+    expect(new Set(requests().map(({ body }) => body.id)).size).toBe(2)
+    expect(room()).toBe(before)
+  })
+  test('nothing could be sent: again after 5 s', () => {
+    const { session, requests, seconds } = radarRoom()
+    links[0]!.writable = false
+    enter(session)
+    seconds(4)
+    links[0]!.writable = true
+    expect(requests()).toHaveLength(0)
+    seconds(1)
+    expect(requests()).toHaveLength(1)
+  })
+  test('refused: no more requests, until the page is opened again', () => {
+    const { session, room, requests, answerRadar, seconds } = radarRoom()
+    expect(room().radarRefused).toBe(false)
+    enter(session)
+    answerRadar({ ok: false, reason: 'unsupported' })
+    expect(room()).toMatchObject({ radarRefused: true, command: null, settings: null })
+    seconds(60)
+    send('status', fx.online)
+    seconds(60)
+    expect(requests()).toHaveLength(1)
+    leave()
+    expect(room().radarRefused).toBe(true)
+    enter(session)
+    expect(room().radarRefused).toBe(false)
+    expect(requests()).toHaveLength(2)
+  })
+  test('a refusal after more than 10 s is still a refusal', () => {
+    const { session, room, requests, answerRadar, seconds } = radarRoom()
+    enter(session)
+    seconds(12)
+    answerRadar({ ok: false })
+    expect(room().radarRefused).toBe(true)
+    seconds(60)
+    expect(requests()).toHaveLength(1)
+  })
+  test.each(['logout', 'stop', 'refused login'])('%s ends it, also while the page is still open', (how) => {
+    const { session, requests, seconds } = radarRoom()
+    enter(session)
+    if (how === 'logout') session.logout()
+    if (how === 'stop') session.stop()
+    if (how === 'refused login') links[0]!.on.onState('refused')
+    expect(vi.getTimerCount()).toBe(0)
+    seconds(60)
+    expect(requests()).toHaveLength(1)
+  })
+
+  describe('next to an AC command or a setting', () => {
+    const steps = ['radar', 'ac', 'state'] as const
+    const orders = steps.flatMap((a) =>
+      steps.filter((b) => b !== a).map((b) => [a, b, steps.find((c) => c !== a && c !== b)!] as const),
+    )
+    test.each(orders)('answers in the order %s, %s, %s', (...order) => {
+      const { session, room, published, acIs } = radarRoom()
+      session.sendAc('on')
+      const ac = published().at(-1)!.body.id
+      enter(session)
+      const radar = published().at(-1)!.body.id
+      expect(room().command).toMatchObject({ phase: 'sending', id: ac })
+      for (const step of order) {
+        const before = room()
+        if (step === 'ac') send('cmd/result', { v: 1, id: ac, ok: true })
+        if (step === 'state') acIs('on')
+        if (step === 'radar') {
+          send('cmd/result', { v: 1, id: radar, ok: true })
+          expect(room()).toBe(before)
+        }
+      }
+      expect(room().command).toMatchObject({ phase: 'accepted', id: ac })
+    })
+    test('a refused radar request leaves the AC command waiting, with its own 10 s', () => {
+      const { session, room, published, answerRadar, seconds } = radarRoom()
+      session.sendAc('on')
+      seconds(4)
+      enter(session)
+      answerRadar({ ok: false, reason: 'unsupported' })
+      expect(room().command).toMatchObject({ phase: 'sending' })
+      seconds(5)
+      expect(room().command).toMatchObject({ phase: 'sending' })
+      seconds(1)
+      expect(room().command).toMatchObject({ phase: 'unknown' })
+      expect(published()).toMatchObject([{ withdrawn: true }, { withdrawn: false }])
+    })
+    test('an answered AC command leaves the radar request waiting, with its own 10 s', () => {
+      const { session, room, published, requests, acIs, seconds } = radarRoom()
+      enter(session)
+      seconds(4)
+      session.sendAc('on')
+      send('cmd/result', { v: 1, id: published().at(-1)!.body.id, ok: true })
+      acIs('on')
+      expect(room().command).toMatchObject({ phase: 'accepted' })
+      seconds(5)
+      expect(requests()).toMatchObject([{ withdrawn: false }])
+      seconds(1)
+      expect(requests()).toMatchObject([{ withdrawn: true }])
+      expect(room().command).toMatchObject({ phase: 'accepted' })
+    })
+    test('a radar request that waits does not block the AC button', () => {
+      const { session, room, published, answer } = radarRoom()
+      enter(session)
+      expect(room().command).toBeNull()
+      session.sendAc('on')
+      expect(published().map(({ body }) => body.type)).toEqual(['radar_live', 'ac_set'])
+      answer({ ok: false })
+    })
+    test('a refused radar request does not refuse a setting that is being saved', () => {
+      const { session, room, requests, answerRadar } = radarRoom()
+      session.changeSetting({ field: 'quiet_mode', value: true })
+      enter(session)
+      const { id } = requests()[0]!.body
+      send('event', { v: 1, ts: null, type: 'cmd_refused', detail: { reason: 'unsupported', source: 'app', id } })
+      answerRadar({ ok: false, reason: 'unsupported' })
+      expect(room().settings).toMatchObject({ phase: 'saving' })
+      send('config/current', { ...fx.currentConfig, quiet_mode: true })
+      expect(room().settings).toMatchObject({ phase: 'saved' })
+    })
+  })
+})
+
+describe('live radar data', () => {
+  const T0 = 1000
+  const secondsOf = (frames: readonly RadarFrame[]) => frames.map(({ at }) => (at - T0) / 1000)
+
+  test('60 messages reach the page, and the rest of the app hears nothing', () => {
+    const { session, live } = radarRoom()
+    const heard = vi.fn()
+    session.subscribe(heard)
+    const frames: RadarFrame[] = []
+    const stop = session.radar.start((frame) => frames.push(frame))
+    const before = session.getSnapshot()
+    for (let second = 1; second <= 60; second++) {
+      now = T0 + second * 1000
+      live({ still_cm: 100 + second })
+    }
+    expect(frames.map(({ distanceCm }) => distanceCm)).toEqual(Array.from({ length: 60 }, (_, i) => 101 + i))
+    expect(frames[0]).toMatchObject({ at: T0 + 1000, ok: true, still: true })
+    expect(session.getSnapshot()).toBe(before)
+    expect(heard).not.toHaveBeenCalled()
+    stop()
+    live()
+    expect(frames).toHaveLength(60)
+  })
+  test('the answer "ok" to a request is not heard either', () => {
+    const { session, answerRadar } = radarRoom()
+    const stop = session.radar.start(() => {})
+    const heard = vi.fn()
+    session.subscribe(heard)
+    const before = session.getSnapshot()
+    answerRadar()
+    expect(session.getSnapshot()).toBe(before)
+    expect(heard).not.toHaveBeenCalled()
+    stop()
+  })
+  test('a retained one is ignored, a broken one is counted', () => {
+    const { session, room, live } = radarRoom()
+    const onFrame = vi.fn()
+    const stop = session.radar.start(onFrame)
+    live({}, true)
+    live({ move_energy: [1, 2] })
+    expect(onFrame).not.toHaveBeenCalled()
+    expect(session.radar.past(now)).toEqual([])
+    expect(room().device.rejected).toBe(1)
+    stop()
+  })
+  test('the past has what came while no page was open, for 2 minutes', () => {
+    const { session, live } = radarRoom()
+    for (let second = 0; second <= 200; second++) {
+      now = T0 + second * 1000
+      live()
+    }
+    const past = session.radar.past(now)
+    expect(past).toHaveLength(WINDOW_MS / 1000 + 1)
+    expect(past[0]?.at).toBe(T0 + 80_000)
+    expect(session.radar.past(now + 119_000)).toHaveLength(2)
+    expect(session.radar.past(now + 121_000)).toEqual([])
+  })
+  test('stays when only the connection is lost', () => {
+    const { session, live } = radarRoom()
+    live()
+    links[0]!.on.onState('reconnecting')
+    expect(session.radar.past(now)).toHaveLength(1)
+  })
+  test('a clock that is set back drops the old frames, a small step does not', () => {
+    const { session, live } = radarRoom()
+    now = T0 + 3_600_000
+    live()
+    now -= 1000
+    live()
+    expect(secondsOf(session.radar.past(now))).toEqual([3600, 3600.001])
+    now = T0
+    expect(session.radar.past(now)).toEqual([])
+    live()
+    expect(secondsOf(session.radar.past(now))).toEqual([0])
+  })
+  test.each(['logout', 'stop', 'refused login'])('is gone after: %s', (how) => {
+    const { session, live } = radarRoom()
+    live()
+    if (how === 'logout') session.logout()
+    if (how === 'stop') session.stop()
+    if (how === 'refused login') links[0]!.on.onState('refused')
+    expect(session.radar.past(now)).toEqual([])
+    expect(session.radar.limits).toBeNull()
+    live()
+    expect(session.radar.past(now)).toEqual([])
+  })
+  test('the limits follow the setup, and are the same object until it changes', () => {
+    const { session } = radarRoom()
+    const { radar } = session
+    const { limits } = radar
+    expect(limits).toEqual({ move: fx.radarSetup.move_limits, still: fx.radarSetup.still_limits })
+    send('telemetry', fx.telemetry)
+    expect(session.radar).toBe(radar)
+    expect(radar.limits).toBe(limits)
+    send('radar/setup', { ...fx.radarSetup, max_move_zone: 0 })
+    expect(radar.limits?.move).toEqual([50, 0, 0, 0, 0, 0, 0, 0, 0])
+    send('radar/setup', fx.radarSetupUnknown)
+    expect(radar.limits).toBeNull()
+  })
 })

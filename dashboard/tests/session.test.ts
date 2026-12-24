@@ -25,6 +25,7 @@ beforeEach(async () => {
     now: () => Date.now(),
     openTransport: (options, listeners) => openMqttTransport(options, listeners, { reconnectPeriod: 100 }),
     tabs: { tellLogout: () => {}, onLogout: () => () => {} },
+    visibility: { isVisible: () => true, onChange: () => () => {} },
   })
   session.start()
 })

@@ -5,7 +5,7 @@
 | Status | **Proposed.** Decisions marked Decided were made by the team; the rest is for review. |
 | Last updated | 24 December 2026 |
 | Owner | Mufid (software) |
-| Message contract | [SCHEMA.md](../specs/SCHEMA.md), **version 0.2** (on the branch `mufid/firmware-ir-flash` until PR #26 is merged) |
+| Message contract | [SCHEMA.md](../specs/SCHEMA.md), **version 0.3** (on the branch `mufid/firmware-radar-live` until it is merged) |
 | Visual design | [dashboard/DESIGN.md](../../dashboard/DESIGN.md) |
 
 How the dashboard works, how it stays safe, and in which order it is built. Labels are the same as in [ARCHITECTURE.md](ARCHITECTURE.md): **Decided**, **Proposed**, **Open**.
@@ -18,8 +18,8 @@ The five members of BIPANG want to open one page and see the condition of the ro
 
 | | |
 |---|---|
-| **In version 1** | Login. Live temperature, humidity, light, presence, AC state. AC on and off. Compressor countdown. Sensor and connection problems. Events since the page was opened. Three settings: empty-room off, its timeout, quiet mode. A Radar page with **sample data**, which the page says itself. |
-| **Later** | Radar page with real data (section 12, question 8), Android app (Capacitor), control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18), English UI. |
+| **In version 1** | Login. Live temperature, humidity, light, presence, AC state. AC on and off. Compressor countdown. Sensor and connection problems. Events since the page was opened. Three settings: empty-room off, its timeout, quiet mode. A Radar page with live data of the radar, every second while it is open. |
+| **Later** | Android app (Capacitor), control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18), English UI. |
 | **Not possible yet** | AC temperature, mode, and fan speed. The firmware refuses them as `unsupported`, so the dashboard has no control for them. |
 | **Must never happen** | An AC command that arrives later than the moment the user pressed the button. An old value that looks live. A password in the repository or in the built files. |
 
@@ -75,13 +75,14 @@ The screens talk to a `Transport` interface, not to MQTT, so a move from A to B 
 
 ```text
 dashboard/
-  src/contract/     SCHEMA v0.2 as code: topics, message checks, reasons. Pure.
+  src/contract/     SCHEMA v0.3 as code: topics, message checks, reasons. Pure.
   src/device/       Device state: one pure reducer, plus the rules "is it fresh?" and
                     "what may the AC button do now?". Pure.
-  src/radar/        The data of the Radar page: types, the sample, the history of 2 minutes.
-                    Pure, except the timer of the sample.
+  src/radar/        The data of the Radar page: types, from a message to a frame, the history of
+                    2 minutes, and which state the page shows. Pure.
   src/connection/   Transport interface, the MQTT transport, broker address rules.
-  src/session/      Login, logout, and where the credentials are kept.
+  src/session/      Login, logout, where the credentials are kept, and when to ask for
+                    live radar data.
   src/screens/      Login, Room, Radar, Settings.
   src/text/         All UI text (Indonesian), so English can be added later.
   tools/            Simulated device, development broker, Mosquitto example files.
@@ -96,15 +97,17 @@ Everything that arrives is checked against the schema first. A message that does
 | Topic | Kept by the broker | What the dashboard does |
 |---|---|---|
 | `status` | yes | Online or offline. The offline message has no time. |
-| `telemetry` | **no**, every 30 s | The first values can take up to 30 s: show "waiting for data", not zeros. |
+| `telemetry` | **no**, every 15 s | The first values can take up to 15 s: show "waiting for data", not zeros. |
 | `state` | yes | AC state, who changed it, compressor wait, automation, quiet mode. |
 | `event` | no | Added to the list, newest first, at most 50, only since the page was opened. |
 | `cmd/result` | no | Matched to the command by `id`. |
 | `config/current` | yes | The settings that are really in use. |
+| `radar/setup` | yes | The limits and settings of the radar, read-only. Without this message the firmware does not know `radar_live`. |
+| `radar/live` | no, every 1 s on request | Only for the Radar page. It has its own way to that page, so the rest of the app is not drawn again. A retained one is ignored, because its age is not known. |
 
 Rules:
 
-- **Freshness.** A reading is live for 90 s (three missed telemetry messages). After that, or when the device is offline, the value stays on screen but is marked as the last known value, with its time.
+- **Freshness.** A reading is live for 90 s (six telemetry messages). After that, or when the device is offline, the value stays on screen but is marked as the last known value, with its time.
 - **Time.** The arrival time decides freshness. `ts` is used for display, and may be `null` when the device clock is not set.
 - **Missing sensor.** `null` or `ok: false` shows "sensor error", never `0`. The outlet probe is optional: when it was never seen working, it is left out.
 - **AC truth.** `ac.confirmed: false` means AURA knows what it sent, not what the AC did. The screen says so.
@@ -113,13 +116,25 @@ Rules:
 
 ### The Radar page
 
-The Radar page shows what the radar sees every second: distance, energy per zone with its limit, light, and a log. The device does not send this yet, so **the page makes its own sample data and always says so**. No setting or address hides that notice.
+The Radar page shows what the radar of the device sees every second: distance, energy per zone with its limit, light, and a log.
 
-- **Nothing is read from the device and nothing is sent to it.** The radar code does not import the connection, the session, or MQTT. The page looks the same when the device is offline.
-- **One place decides the source:** the default of `source` in `src/screens/radar.tsx`. A source is a `RadarSource` (`src/radar/types.ts`): the limits of the zones, the frames of the 2 minutes before a moment (`past`, can be empty; it is read when the page opens and after the browser has slowed down a hidden page), and `start`, which gives one frame per second until it is stopped.
-- The page keeps 2 minutes of frames in memory and nothing after it is closed. The counters start at 0 on every visit.
+**Asking for the data.** The device sends `radar/live` only on request, because EMQX Serverless has a limit of 1 GB per month. The command `radar_live` starts it for 60 seconds, and without a new request it ends by itself, so a closed laptop can never leave it running. The session does the asking (`src/session/radar-requests.ts`), because it owns the connection. The page only says that it is open or gone.
 
-What the real source needs: the energy per zone from the device (section 12, question 8), the limits and the settings of the radar from the device instead of the fixed ones, the start and stop of the messages when the page opens and closes, and a state for "offline" and for old values, because then the values can be old. The notice goes away in the same change, not earlier.
+- One request at once when the page is open **and** the browser tab is visible, and then one every 30 s. That is 121 messages in an hour. Nothing is sent to stop it.
+- Only when we are connected, the device is online, and `radar/setup` was received. Older firmware would refuse the command and write an event that every member sees.
+- At once again after a reconnect, when the device comes back, and when the tab is visible again, but never more than one in 5 seconds.
+- The rules against late messages are the same as for an AC command (section 7). A request and its answer never touch the AC command or the settings on the screen.
+- When the device refuses it, the page does not ask again until it is opened again.
+
+**From a message to the screen.** `session.radar` is the only `RadarSource` (`src/radar/types.ts`): the limits of the zones, the frames of the last 2 minutes (`past`), and `start`, which gives each new frame until the page is gone.
+
+- The time of a frame is its arrival, because `ts` has whole seconds and can be `null`.
+- The session keeps 2 minutes of frames in memory, so a visit to Kamar does not empty the charts. They are gone after a logout. The counters start at 0 on every visit.
+- A time of more than 3 s without a message is a gap in the charts and is not counted.
+- `ok: false` means that the radar gives nothing. That is not an empty room: it is not counted, has no line in the log, and is a gap in both time charts, also in the one for light.
+- Missing energies stay missing. They are never shown as zeros.
+- **Old numbers never look live.** After 5 s without a message, or when the device is offline, the distance, "Bergerak", "Diam", and the energies say "Belum ada data". One box says why (DESIGN.md, section 5).
+- "Jeda" stops only what is drawn. Requests and counters go on, and the page says at which time it was paused.
 
 ## 7. AC commands
 
@@ -180,6 +195,8 @@ topic write aura/aura-01/state
 topic write aura/aura-01/event
 topic write aura/aura-01/cmd/result
 topic write aura/aura-01/config/current
+topic write aura/aura-01/radar/live
+topic write aura/aura-01/radar/setup
 topic read aura/aura-01/cmd
 topic read aura/aura-01/config
 
@@ -200,14 +217,14 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 |---|---|---|
 | Unit | Vitest | Message checks (good, broken, missing, too long), reducer, freshness, countdown, button rules, broker address rules, every `reason` has a text |
 | Integration | Vitest with the development broker | Login right and wrong, commands and answers, **no late command** in both cases, reconnect |
-| Browser | Playwright with Chromium, on the built page with its security headers | Login to AC command, refused, no answer, lost connection, settings, theme without a flash, keyboard only, no sideways scrolling, no console error. On a phone and a laptop size, in both themes |
+| Browser | Playwright with Chromium, on the built page with its security headers | Login to AC command, refused, no answer, lost connection, live radar data and all its states, settings, theme without a flash, keyboard only, no sideways scrolling, no console error. On a phone and a laptop size, in both themes |
 | CI | GitHub Actions, job `dashboard-ok` | Lint, types, unit and integration tests, build, `npm audit` for production packages, browser tests |
 
 ## 11. Build order
 
 1. **Part 1 (read-only):** project setup, contract, connection, login, live Room screen with events, simulated device and development broker, CI. It cannot send anything to the device.
 2. **Part 2:** AC button with all answers, settings, browser tests, security diff review. This part sends commands, so Raden reviews it.
-3. **Part 2b:** Radar page with sample data, and icons for the theme choices. It sends nothing. Built before part 3, because it does not need the device.
+3. **Part 2b:** Radar page and icons for the theme choices. The page was first built with made-up numbers, and shows the real radar since 24 December 2026 (SCHEMA v0.3).
 4. **Part 3:** test with the real device on Mosquitto.
 5. **Part 4:** hosting, EMQX with TLS and the deny rule, installing the page on a phone.
 6. **Part 5:** Android APK and control without internet (ARCHITECTURE open decision 3).
@@ -222,11 +239,11 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 | 5 | The settings menu on the device and the retained `config`: a change on the device is replaced by the last setting of the app at the next connect. Decide who wins. | Mufid, Raden |
 | 6 | SCHEMA v0.3 could send the time of the last AC change. Today the page only knows it when it saw the change, and otherwise says "before 09.12". | Mufid, Raden |
 | 7 | If AURA believes that the AC is off while it is on, the page offers only "Nyalakan AC" (turn on). Is a way to send "off" again needed? | Mufid, Raden |
-| 8 | Real data for the Radar page: the energy per zone needs a new radar command in the firmware (engineering mode) and a new message in SCHEMA v0.3, once per second and only while a Radar page is open, because EMQX Serverless has a limit of 1 GB per month. | Mufid, Raden |
+| 8 | **Answered on 24 December 2026:** engineering mode of the radar is approved, and live data is sent only on request (SCHEMA v0.3, `radar_live`). See "The Radar page" in section 6. | Mufid, Raden |
 
 ## 13. Sources
 
-- [SCHEMA.md](../specs/SCHEMA.md) v0.2, [PRD.md](../specs/PRD.md), [ARCHITECTURE.md](ARCHITECTURE.md)
+- [SCHEMA.md](../specs/SCHEMA.md) v0.3, [PRD.md](../specs/PRD.md), [ARCHITECTURE.md](ARCHITECTURE.md)
 - [MQTT.js README](https://github.com/mqttjs/MQTT.js/blob/main/README.md), [Vite server options](https://vite.dev/config/server-options), [Vite env variables](https://vite.dev/guide/env-and-mode)
 - [EMQX Cloud default authorization](https://docs.emqx.com/en/cloud/latest/deployments/default_authz.html)
 - Tests on 22 December 2026 with MQTT.js 5.18.0, Mosquitto 2.0.18, and Chromium

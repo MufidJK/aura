@@ -1,4 +1,4 @@
-/** Example messages from SCHEMA v0.2, for tests only. */
+/** Example messages from SCHEMA v0.3, for tests only. */
 export const online = { v: 1, online: true, fw: '0.1.0', ts: 1798790400 }
 export const offline = { v: 1, online: false }
 export const telemetry = {
@@ -45,4 +45,44 @@ export const currentConfig = {
   empty_timeout_s: 900,
   quiet_mode: false,
   ignored: ['schedules'],
+}
+export const radarLive = {
+  v: 1,
+  ts: 1798790400,
+  ok: true,
+  target: 'still',
+  moving_cm: null,
+  still_cm: 180,
+  move_energy: [12, 9, 14, 8, 6, 5, 3, 2, 2],
+  still_energy: [0, 0, 72, 65, 20, 11, 8, 6, 5],
+  lux: 120,
+  lux_ok: true,
+}
+/** The radar gives nothing. The light sensor still works. */
+export const radarLiveError = {
+  ...radarLive,
+  ok: false,
+  target: null,
+  still_cm: null,
+  move_energy: null,
+  still_energy: null,
+}
+export const radarSetup = {
+  v: 1,
+  ok: true,
+  max_move_zone: 8,
+  max_still_zone: 8,
+  move_limits: [50, 50, 40, 30, 20, 15, 15, 15, 15],
+  still_limits: [0, 0, 40, 40, 30, 30, 20, 20, 20],
+  unoccupied_s: 5,
+}
+/** The radar did not answer when the device started. */
+export const radarSetupUnknown = {
+  v: 1,
+  ok: false,
+  max_move_zone: null,
+  max_still_zone: null,
+  move_limits: null,
+  still_limits: null,
+  unoccupied_s: null,
 }

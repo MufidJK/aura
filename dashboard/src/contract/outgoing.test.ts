@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { buildAcSet, buildConfig, MAX_OUTGOING_BYTES, newCommandId } from './outgoing.ts'
+import { buildAcSet, buildConfig, buildRadarLive, MAX_OUTGOING_BYTES, newCommandId } from './outgoing.ts'
 
 const bytes = (payload: string) => new TextEncoder().encode(payload).byteLength
 const settings = { empty_off: true, empty_timeout_s: 900, quiet_mode: false }
@@ -10,6 +10,15 @@ describe('ac_set', () => {
   })
   test('is under the 512 bytes that the device accepts, also with the longest id', () => {
     expect(bytes(buildAcSet('c'.repeat(32), 'off'))).toBeLessThan(MAX_OUTGOING_BYTES)
+  })
+})
+
+describe('radar_live', () => {
+  test('has the three fields of the contract and nothing else', () => {
+    expect(JSON.parse(buildRadarLive('c-7f3a'))).toEqual({ v: 1, id: 'c-7f3a', type: 'radar_live' })
+  })
+  test('is under the 512 bytes that the device accepts, also with the longest id', () => {
+    expect(bytes(buildRadarLive('c'.repeat(32)))).toBeLessThan(MAX_OUTGOING_BYTES)
   })
 })
 

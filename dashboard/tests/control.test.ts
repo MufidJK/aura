@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { openMqttTransport } from '../src/connection/mqtt-transport.ts'
 import { deviceOnline } from '../src/device/selectors.ts'
+import type { RadarFrame } from '../src/radar/types.ts'
 import { createSession, type Session } from '../src/session/session.ts'
 import type { DevBroker } from '../tools/broker.ts'
 import { createDeviceClient } from '../tools/device-client.ts'
@@ -36,6 +37,7 @@ beforeEach(async () => {
     now,
     openTransport: (options, listeners) => openMqttTransport(options, listeners, { reconnectPeriod: 100 }),
     tabs: { tellLogout: () => {}, onLogout: () => () => {} },
+    visibility: { isVisible: () => true, onChange: () => () => {} },
   })
   session.start()
   session.login({ email: DEV_MEMBER.username, password: DEV_MEMBER.password }, false)
@@ -113,4 +115,18 @@ describe('settings', () => {
     await until(() => inUse()?.quiet_mode === true, 'the change from outside')
     expect(room().settings).toBeNull()
   })
+})
+
+test('an open Radar page gets live data, and the AC command stays out of it', async () => {
+  await until(() => session.radar.limits !== null, 'the limits')
+  const frames: RadarFrame[] = []
+  const leave = session.radar.start((frame) => frames.push(frame))
+  await until(() => {
+    // The clock of the device, without waiting for real seconds.
+    device.send(simulator.tick(now()))
+    return frames.length >= 2
+  }, 'two frames')
+  leave()
+  expect(frames[0]).toMatchObject({ ok: true, moveEnergy: { length: 9 }, stillEnergy: { length: 9 } })
+  expect(room()).toMatchObject({ command: null, radarRefused: false })
 })

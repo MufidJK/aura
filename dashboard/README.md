@@ -5,14 +5,14 @@ App to monitor the condition of the room and control the AC from a phone, over t
 This is **part 2b**: login, and three pages.
 
 - **Kamar** (room): temperature, humidity, light, presence, the state of the AC, what happened since the page was opened, and the button that turns the AC on or off.
-- **Radar**: distance, energy per zone, light, and a log, every second. **These are sample data that the page makes itself**, and the page says so. It reads nothing from the device.
+- **Radar**: distance, energy per zone, light, and a log, every second, from the radar of the device. The device sends this only while somebody has the page open. It needs firmware with SCHEMA v0.3: with older firmware the page says "Alat perlu diperbarui".
 - **Pengaturan** (settings): automatic off, its waiting time, and quiet mode for everybody; the theme for this browser; and log out.
 
 It works with a simulated device. An AC command is never kept and sent later: see section 7 of the design.
 
 - How it works and stays safe: [docs/design/DASHBOARD.md](../docs/design/DASHBOARD.md)
 - How it looks and what it says: [DESIGN.md](DESIGN.md)
-- The messages: SCHEMA **version 0.2** ([docs/specs/SCHEMA.md](../docs/specs/SCHEMA.md), once PR #26 is merged)
+- The messages: SCHEMA **version 0.3** ([docs/specs/SCHEMA.md](../docs/specs/SCHEMA.md), once the firmware from the branch `mufid/firmware-radar-live` is merged)
 
 ## Rules
 
@@ -45,6 +45,14 @@ Open <http://localhost:5173> and log in with the example account that the broker
 | `n` | The device receives everything and stays silent. Again: it answers. |
 | `1`, `2`, `3` | The settings menu on the device: automatic off, the next waiting time, quiet mode |
 | `4` | A waiting time of 2 minutes. Only the console of the device allows it, so the page asks for a new one. |
+
+These keys are for the Radar page:
+
+| Key | What it does |
+|---|---|
+| `r` | The radar gives nothing ("Radar bermasalah"). Again: it works. |
+| `z` | The radar does not say the energy per zone. Again: it does. |
+| `v` | Old firmware, which does not know live radar data. A page that is already open asks once and is refused, a page that is opened later does not ask. Again: new firmware. |
 
 The development broker and its accounts can only be reached from your own laptop. If it says that a port is busy, Mosquitto is probably running.
 
@@ -164,11 +172,11 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`).
 
 | Folder | Content |
 |---|---|
-| `src/contract/` | SCHEMA v0.2 as code: topics and message checks. No React, no MQTT. |
+| `src/contract/` | SCHEMA v0.3 as code: topics and message checks. No React, no MQTT. |
 | `src/device/` | The state of the device, and the rules for what the screen may show. No React, no MQTT, no clock of its own. |
-| `src/radar/` | The data of the Radar page: the sample, and the history of the last 2 minutes. No React, no MQTT. |
+| `src/radar/` | The data of the Radar page: from a message to a frame, the history of the last 2 minutes, and which state the page shows. No React, no MQTT. |
 | `src/connection/` | Broker address rules, and the only code of the page that knows MQTT |
-| `src/session/` | Login, logout, and where the login is kept |
+| `src/session/` | Login, logout, where the login is kept, and when to ask for live radar data |
 | `src/screens/`, `src/components/` | Login, Kamar, Radar, and Pengaturan. The charts are in `src/components/radar/`. |
 | `src/navigation.ts`, `src/theme.ts`, `public/theme.js` | Which page the address shows, and the theme. `theme.js` sets the saved theme before the first paint. |
 | `src/text/` | All UI text (Indonesian) and number and time formats |
@@ -178,6 +186,5 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`).
 
 ## Not built yet
 
-- Radar page with real data (needs new firmware and SCHEMA v0.3, see section 12 of the design)
 - Test with the real device (part 3)
 - Android app, and control without internet (part 5)

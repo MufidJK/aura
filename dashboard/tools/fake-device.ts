@@ -1,4 +1,4 @@
-// Simulated AURA device (SCHEMA v0.2): `npm run dev:device`. Only the keys and the timers
+// Simulated AURA device (SCHEMA v0.3): `npm run dev:device`. Only the keys and the timers
 // are here: device-simulator.ts knows how the device behaves, device-client.ts sends and receives.
 import { emitKeypressEvents } from 'node:readline'
 import { parseArgs } from 'node:util'
@@ -14,12 +14,14 @@ const HELP = `Options (or the environment variable):
   --user      AURA_MQTT_USER      default: the example account of the development broker
   --password  AURA_MQTT_PASSWORD  better as a variable: other programs can read arguments
   --device    AURA_DEVICE_ID      default aura-01
-  --fast                          telemetry every 3 s and not every 30 s`
+  --fast                          telemetry every 3 s and not every 15 s`
 
 const KEYS = `Keys:
   o occupied   l leaving   e empty   u unknown
   m moving     s still     + farther   - nearer (50 cm)
   t temperature sensor error on/off
+  r radar error on/off     z energies per zone on/off
+  v old firmware, without live radar data, on/off
   a AC on      f AC off    (like the button on the device)
   i remote codes of the AC learned or not     n answer commands or stay silent
   settings menu on the device:
@@ -81,6 +83,13 @@ function pressAcButton(power: Power): void {
   say(`AC ${power}`)
 }
 
+function switchFirmware(): void {
+  const messages = simulator.toggleOldFirmware(Date.now())
+  device.send(messages)
+  const old = messages.some(({ body }) => body === null)
+  say(old ? 'old firmware: does not know radar_live' : 'new firmware: knows radar_live')
+}
+
 /** The settings menu on the device, or its serial console. */
 function changeSettings(change: Partial<Settings>): void {
   device.send(simulator.changeSettings(change, Date.now()))
@@ -114,6 +123,9 @@ const actions: Record<string, () => void> = {
   t: change('temperature sensor: switched between error and ok', () =>
     device.send(simulator.toggleSensorError(Date.now())),
   ),
+  r: change('radar: switched between error and ok', () => device.send(simulator.toggleRadarError(Date.now()))),
+  z: () => say(`radar: energies per zone ${simulator.toggleEnergies() ? 'on' : 'off'}`),
+  v: switchFirmware,
   a: () => pressAcButton('on'),
   f: () => pressAcButton('off'),
   i: () => say(`remote codes of the AC: ${simulator.toggleCodes() ? 'learned' : 'not learned'}`),
@@ -136,7 +148,7 @@ function quit(): void {
 
 console.log(KEYS)
 device.connect()
-setInterval(sendTelemetry, values.fast ? 3_000 : 30_000)
+setInterval(sendTelemetry, values.fast ? 3_000 : 15_000)
 setInterval(() => device.send(simulator.tick(Date.now())), 1_000)
 
 emitKeypressEvents(process.stdin)

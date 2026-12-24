@@ -1,8 +1,9 @@
 import { detectedZones } from './detect.ts'
+import { MAX_GAP_MS } from './selectors.ts'
 import { WINDOW_MS, type RadarFrame, type RadarKind, type RadarLimits, type RadarLogLine } from './types.ts'
 
-/** A page that slept does not know what happened, so it counts no more than this. */
-const MAX_STEP_MS = 2_000
+/** A frame that is older than the last one by more than this means that the clock was set back. */
+export const CLOCK_BACK_MS = 1_000
 const MAX_LINES = 4
 
 export interface RadarHistory {
@@ -25,44 +26,49 @@ function kindOf(frame: RadarFrame): RadarKind {
   return frame.still ? 'still' : 'empty'
 }
 
-/** A frame from before the page was opened: it is shown, but its time is not counted. */
-export function addPast(history: RadarHistory, frame: RadarFrame, limits: RadarLimits): RadarHistory {
-  const last = history.frames.at(-1)
-  if (last !== undefined && frame.at <= last.at) return history
-  return {
-    ...history,
-    frames: [...history.frames.filter((old) => frame.at - old.at <= WINDOW_MS), frame],
-    log: addLine(history.log, frame, limits),
+/**
+ * The frames of the 2 minutes up to this one. The one that came last is always the newest: several
+ * can come in the same millisecond, and the clock can go back a little. Each has its own time.
+ */
+export function withFrame(frames: readonly RadarFrame[], frame: RadarFrame): readonly RadarFrame[] {
+  const last = frames.at(-1)
+  if (last !== undefined && frame.at <= last.at) {
+    return last.at - frame.at > CLOCK_BACK_MS ? [frame] : [...frames, { ...frame, at: last.at + 1 }]
   }
+  return [...frames.filter((old) => frame.at - old.at <= WINDOW_MS), frame]
 }
 
-/** `missed` are the frames since the last one, when the page slept. They are shown and not counted. */
-export function addFrame(
-  history: RadarHistory,
-  frame: RadarFrame,
-  limits: RadarLimits,
-  missed: readonly RadarFrame[] = [],
-): RadarHistory {
-  const next = [...missed.filter(({ at }) => at < frame.at), frame].reduce(
-    (state, one) => addPast(state, one, limits),
-    history,
-  )
+/** A frame from before the page was opened: it is shown, but its time is not counted. */
+export function addPast(history: RadarHistory, frame: RadarFrame, limits: RadarLimits | null): RadarHistory {
+  const frames = withFrame(history.frames, frame)
+  return { ...history, frames, log: addLine(history.log, frames.at(-1)!, limits) }
+}
+
+export function addFrame(history: RadarHistory, frame: RadarFrame, limits: RadarLimits | null): RadarHistory {
+  const next = addPast(history, frame, limits)
   const last = history.frames.at(-1)
-  if (next === history || last === undefined) return next
+  if (last === undefined) return next
+  const step = frame.at - last.at
+  // Nobody knows what was there during a gap or an error, so that time is not counted.
+  if (step < 0 || step > MAX_GAP_MS || !last.ok || !frame.ok) return next
   const kind = kindOf(frame)
-  const step = Math.min(frame.at - last.at, MAX_STEP_MS) / 1000
-  return { ...next, seconds: { ...next.seconds, [kind]: next.seconds[kind] + step } }
+  return { ...next, seconds: { ...next.seconds, [kind]: next.seconds[kind] + step / 1000 } }
 }
 
-function addLine(log: readonly RadarLogLine[], frame: RadarFrame, limits: RadarLimits): readonly RadarLogLine[] {
+function addLine(
+  log: readonly RadarLogLine[],
+  frame: RadarFrame,
+  limits: RadarLimits | null,
+): readonly RadarLogLine[] {
+  if (!frame.ok) return log
   const kind = kindOf(frame)
   if (log[0]?.kind === kind) return log
   const line: RadarLogLine = {
     at: frame.at,
     kind,
     distanceCm: frame.distanceCm,
-    move: detectedZones(frame.moveEnergy, limits.move),
-    still: detectedZones(frame.stillEnergy, limits.still),
+    move: detectedZones(frame.moveEnergy, limits?.move ?? null),
+    still: detectedZones(frame.stillEnergy, limits?.still ?? null),
   }
   return [line, ...log].slice(0, MAX_LINES)
 }

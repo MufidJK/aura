@@ -15,6 +15,9 @@ export interface DeviceClientOptions {
   onLoginRefused?: () => void
 }
 
+/** An empty message deletes the retained one from the broker. */
+const payloadOf = ({ body }: Outgoing): string => (body === null ? '' : JSON.stringify(body))
+
 /** The network side of the simulated device: for the command line and for the tests. */
 export function createDeviceClient(options: DeviceClientOptions) {
   const { simulator, deviceId, host, port, username, password } = options
@@ -24,8 +27,9 @@ export function createDeviceClient(options: DeviceClientOptions) {
   const send = (messages: Outgoing[]) => {
     // Like the real device: what cannot be sent now is not sent later.
     if (!client?.connected) return
-    for (const { topic, body, qos, retain } of messages) {
-      client.publish(topic, JSON.stringify(body), { qos, retain })
+    for (const message of messages) {
+      const { topic, qos, retain } = message
+      client.publish(topic, payloadOf(message), { qos, retain })
     }
   }
 
@@ -56,7 +60,7 @@ export function createDeviceClient(options: DeviceClientOptions) {
         reconnectPeriod,
         queueQoSZero: false,
         resubscribe: false,
-        will: { ...will, payload: Buffer.from(JSON.stringify(will.body)) },
+        will: { ...will, payload: Buffer.from(payloadOf(will)) },
       })
       client = next
       next.on('message', (topic, payload, packet) => receive(topic, payload, packet.retain))

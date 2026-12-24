@@ -3,7 +3,7 @@ import { z } from 'zod'
 // zod's compiled mode uses `new Function`, which our Content-Security-Policy forbids.
 z.config({ jitless: true })
 
-/** The reasons of SCHEMA v0.2, section 3.4. */
+/** The reasons of SCHEMA v0.3, section 3.4. */
 export const REASONS = [
   'compressor_wait',
   'too_fast',
@@ -119,6 +119,56 @@ const currentConfigSchema = z.object({
   ignored: z.array(word).max(64),
 })
 
+const zoneNumbers = z.array(z.number().min(0).max(255)).length(9)
+const zone = z.int().min(0).max(8)
+const light = { lux: reading, lux_ok: z.boolean() }
+
+const radarSeen = z.object({
+  v,
+  ts,
+  ok: z.literal(true),
+  target: z.enum(['none', 'moving', 'still', 'both']),
+  moving_cm: centimetres,
+  still_cm: centimetres,
+  ...light,
+})
+const radarLiveSchema = z.union([
+  radarSeen.extend({ move_energy: zoneNumbers, still_energy: zoneNumbers }),
+  radarSeen.extend({ move_energy: z.null(), still_energy: z.null() }),
+  z.object({
+    v,
+    ts,
+    ok: z.literal(false),
+    target: z.null(),
+    moving_cm: z.null(),
+    still_cm: z.null(),
+    move_energy: z.null(),
+    still_energy: z.null(),
+    ...light,
+  }),
+])
+
+const radarSetupSchema = z.discriminatedUnion('ok', [
+  z.object({
+    v,
+    ok: z.literal(true),
+    max_move_zone: zone,
+    max_still_zone: zone,
+    move_limits: zoneNumbers,
+    still_limits: zoneNumbers,
+    unoccupied_s: seconds,
+  }),
+  z.object({
+    v,
+    ok: z.literal(false),
+    max_move_zone: z.null(),
+    max_still_zone: z.null(),
+    move_limits: z.null(),
+    still_limits: z.null(),
+    unoccupied_s: z.null(),
+  }),
+])
+
 /** One schema for each topic the device writes to. */
 export const schemas = {
   status: statusSchema,
@@ -127,6 +177,8 @@ export const schemas = {
   event: eventSchema,
   'cmd/result': resultSchema,
   'config/current': currentConfigSchema,
+  'radar/live': radarLiveSchema,
+  'radar/setup': radarSetupSchema,
 }
 
 export type StatusMessage = z.infer<typeof statusSchema>
@@ -134,6 +186,8 @@ export type TelemetryMessage = z.infer<typeof telemetrySchema>
 export type StateMessage = z.infer<typeof stateSchema>
 export type EventMessage = z.infer<typeof eventSchema>
 export type CurrentConfig = z.infer<typeof currentConfigSchema>
+export type RadarLiveMessage = z.infer<typeof radarLiveSchema>
+export type RadarSetup = z.infer<typeof radarSetupSchema>
 export type EventDetail = z.infer<typeof eventDetailSchema>
 export type AcSource = NonNullable<StateMessage['ac']['source']>
 export type Reason = (typeof REASONS)[number]

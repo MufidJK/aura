@@ -1,10 +1,12 @@
-import type { Reason, StateMessage, TelemetryMessage } from '../src/contract/messages.ts'
+import type { RadarSetup, Reason, StateMessage, TelemetryMessage } from '../src/contract/messages.ts'
 import { isTimeoutAllowed, MAX_OUTGOING_BYTES, type Power, type Settings } from '../src/contract/outgoing.ts'
 import type { CommandTopicKind } from '../src/contract/topics.ts'
+import { energiesOf, RADAR_LIMITS } from './radar-energies.ts'
 
 export interface Outgoing {
   topic: string
-  body: object
+  /** null: an empty message, which deletes the retained one from the broker. */
+  body: object | null
   retain: boolean
   qos: 0 | 1
 }
@@ -24,6 +26,27 @@ const COMPRESSOR_REST_MS = 180_000
 const MIN_SEND_GAP_MS = 2_000
 const STATE_INTERVAL_MS = 5_000
 const MAX_DISTANCE_CM = 600
+const RADAR_LIVE_MS = 60_000
+
+const RADAR_SETUP: RadarSetup = {
+  v: 1,
+  ok: true,
+  max_move_zone: 8,
+  max_still_zone: 8,
+  move_limits: [...RADAR_LIMITS.move],
+  still_limits: [...RADAR_LIMITS.still],
+  unoccupied_s: 5,
+}
+/** The radar did not answer when the device started. */
+const RADAR_SETUP_UNKNOWN: RadarSetup = {
+  v: 1,
+  ok: false,
+  max_move_zone: null,
+  max_still_zone: null,
+  move_limits: null,
+  still_limits: null,
+  unoccupied_s: null,
+}
 
 /** Moves a value a little, and keeps it inside its range. */
 class Drift {
@@ -44,10 +67,10 @@ class Drift {
   }
 }
 
-/** The device side of SCHEMA v0.2, without a network and without its own clock. */
+/** The device side of SCHEMA v0.3, without a network and without its own clock. */
 export class DeviceSimulator {
   private readonly deviceId: string
-  private readonly random: () => number
+  private random: () => number
   private readonly temperature = new Drift(29.5, 0.1, 22, 34)
   private readonly humidity = new Drift(78, 0.5, 45, 90)
   private readonly light = new Drift(120, 4, 0, 400)
@@ -55,6 +78,13 @@ export class DeviceSimulator {
   private movement: Movement = 'still'
   private distanceCm = 180
   private sensorOk = true
+  private radarOk = true
+  /** The radar reports the energy of each zone. */
+  private energiesOn = true
+  /** Firmware from before SCHEMA v0.3: it does not know `radar_live`. */
+  private oldFirmware = false
+  /** End of the live radar session. */
+  private liveUntil = 0
   private booted = false
   private power: StateMessage['ac']['power'] = 'unknown'
   private source: StateMessage['ac']['source'] = null
@@ -91,6 +121,10 @@ export class DeviceSimulator {
     return this.message('config/current', { ...this.settings, ignored: this.ignored }, true)
   }
 
+  private radarSetup(): Outgoing {
+    return this.message('radar/setup', this.radarOk ? RADAR_SETUP : RADAR_SETUP_UNKNOWN, true)
+  }
+
   will(): Outgoing {
     return this.message('status', { online: false }, true)
   }
@@ -106,6 +140,7 @@ export class DeviceSimulator {
       this.state(now),
       this.currentConfig(),
     ]
+    if (!this.oldFirmware) messages.push(this.radarSetup())
     if (firstTime) messages.push(this.event('boot', { reset_reason: 'power_on' }, now))
     return messages
   }
@@ -137,10 +172,45 @@ export class DeviceSimulator {
     )
   }
 
+  /** The same in `telemetry` and in `radar/live`. */
+  private radarNow() {
+    if (!this.radarOk) return { target: null, moving_cm: null, still_cm: null, ok: false }
+    const target: Movement | 'none' = this.presence === 'occupied' ? this.movement : 'none'
+    return {
+      target,
+      moving_cm: target === 'moving' ? this.distanceCm : null,
+      still_cm: target === 'still' ? this.distanceCm : null,
+      ok: true,
+    }
+  }
+
+  private lightNow() {
+    return { lux: Math.round(this.light.next(this.random())), lux_ok: true }
+  }
+
+  private radarLive(now: number): Outgoing {
+    const radar = this.radarNow()
+    const energies =
+      radar.target !== null && this.energiesOn
+        ? energiesOf(radar.target, this.distanceCm, this.random)
+        : { move: null, still: null }
+    return this.message(
+      'radar/live',
+      {
+        ts: seconds(now),
+        ...radar,
+        move_energy: energies.move,
+        still_energy: energies.still,
+        ...this.lightNow(),
+      },
+      false,
+      0,
+    )
+  }
+
   telemetry(now: number): Outgoing {
     const temperature = this.temperature.next(this.random())
     const humidity = Math.round(this.humidity.next(this.random()))
-    const target = this.presence === 'occupied' ? this.movement : 'none'
     return this.message(
       'telemetry',
       {
@@ -149,28 +219,28 @@ export class DeviceSimulator {
         humidity_pct: this.sensorOk ? humidity : null,
         temp_sensor: 'dht22',
         temp_ok: this.sensorOk,
-        lux: Math.round(this.light.next(this.random())),
-        lux_ok: true,
+        ...this.lightNow(),
         outlet_temp_c: null,
         outlet_ok: false,
         presence: this.presence,
-        radar: {
-          target,
-          moving_cm: target === 'moving' ? this.distanceCm : null,
-          still_cm: target === 'still' ? this.distanceCm : null,
-          ok: true,
-        },
+        radar: this.radarNow(),
       },
       false,
       0,
     )
   }
 
-  /** Call it every second: it repeats `state` during the compressor rest. */
+  /** Call it every second: `state` again during the compressor rest, and `radar/live` during a session. */
   tick(now: number): Outgoing[] {
-    if (this.lastWait === 0) return []
-    const over = this.waitSeconds(now) === 0
-    return over || now - this.stateSentAt >= STATE_INTERVAL_MS ? [this.state(now)] : []
+    const messages: Outgoing[] = []
+    if (this.isStateDue(now)) messages.push(this.state(now))
+    if (now < this.liveUntil) messages.push(this.radarLive(now))
+    return messages
+  }
+
+  private isStateDue(now: number): boolean {
+    if (this.lastWait === 0) return false
+    return this.waitSeconds(now) === 0 || now - this.stateSentAt >= STATE_INTERVAL_MS
   }
 
   /** The rules of the safety gate in the firmware, in the same order. */
@@ -222,6 +292,10 @@ export class DeviceSimulator {
 
     if (v !== 1) return refuse({ reason: 'invalid' })
     if (type === 'ping') return [accepted]
+    if (type === 'radar_live' && !this.oldFirmware) {
+      this.liveUntil = now + RADAR_LIVE_MS
+      return [accepted]
+    }
     if (type === 'ir_send' || type === 'ir_learn') return refuse({ reason: 'unsupported' })
     if (type !== 'ac_set' || (power !== 'on' && power !== 'off')) return refuse({ reason: 'invalid' })
     if ('mode' in fields || 'setpoint_c' in fields || 'fan' in fields) return refuse({ reason: 'unsupported' })
@@ -292,6 +366,30 @@ export class DeviceSimulator {
   toggleSensorError(now: number): Outgoing[] {
     this.sensorOk = !this.sensorOk
     return [this.event(this.sensorOk ? 'sensor_ok' : 'sensor_error', { sensor: 'room' }, now)]
+  }
+
+  /** The radar gives nothing. A connection during the error is like a start without an answer of the radar. */
+  toggleRadarError(now: number): Outgoing[] {
+    this.radarOk = !this.radarOk
+    return [this.event(this.radarOk ? 'sensor_ok' : 'sensor_error', { sensor: 'radar' }, now)]
+  }
+
+  toggleEnergies(): boolean {
+    this.energiesOn = !this.energiesOn
+    return this.energiesOn
+  }
+
+  /** Like other firmware on the same device. The broker keeps `radar/setup`, so old firmware must delete it. */
+  toggleOldFirmware(now: number): Outgoing[] {
+    this.oldFirmware = !this.oldFirmware
+    this.liveUntil = now
+    const setup = this.radarSetup()
+    return [this.oldFirmware ? { ...setup, body: null } : setup]
+  }
+
+  /** With a constant 0.5 nothing drifts, and every `radar/live` message has the same values. */
+  setRandom(random: () => number): void {
+    this.random = random
   }
 }
 

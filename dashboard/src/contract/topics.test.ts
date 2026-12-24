@@ -22,7 +22,7 @@ describe('isDeviceId', () => {
   })
 })
 
-test('deviceTopics lists the six topics the device writes', () => {
+test('deviceTopics lists the eight topics the device writes', () => {
   expect(deviceTopics('aura-01')).toEqual([
     'aura/aura-01/status',
     'aura/aura-01/telemetry',
@@ -30,6 +30,8 @@ test('deviceTopics lists the six topics the device writes', () => {
     'aura/aura-01/event',
     'aura/aura-01/cmd/result',
     'aura/aura-01/config/current',
+    'aura/aura-01/radar/live',
+    'aura/aura-01/radar/setup',
   ])
 })
 
@@ -46,6 +48,8 @@ describe('parseTopic', () => {
     ['aura/aura-01/status', 'status'],
     ['aura/aura-01/cmd/result', 'cmd/result'],
     ['aura/aura-01/config/current', 'config/current'],
+    ['aura/aura-01/radar/live', 'radar/live'],
+    ['aura/aura-01/radar/setup', 'radar/setup'],
   ])('reads %s', (topic, kind) => {
     expect(parseTopic('aura-01', topic)).toBe(kind)
   })
@@ -55,6 +59,7 @@ describe('parseTopic', () => {
     'aura/aura-01/config',
     'aura/aura-01/status/x',
     'aura/aura-01/',
+    'aura/aura-01/radar',
     'aura/aura-01/toString',
     'x/aura/aura-01/status',
     '',

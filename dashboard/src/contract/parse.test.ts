@@ -18,6 +18,10 @@ describe('messages of the contract', () => {
     ['cmd/result', fx.refusedResult],
     ['cmd/result', fx.okResult],
     ['config/current', fx.currentConfig],
+    ['radar/live', fx.radarLive],
+    ['radar/live', fx.radarLiveError],
+    ['radar/setup', fx.radarSetup],
+    ['radar/setup', fx.radarSetupUnknown],
   ])('accepts %s', (topic, value) => {
     expect(parse(topic, value)).toEqual({ ok: true, message: { kind: topic, body: value } })
   })
@@ -28,6 +32,7 @@ describe('messages of the contract', () => {
       ['telemetry', fx.telemetry],
       ['state', fx.state],
       ['event', fx.autoOff],
+      ['radar/live', fx.radarLive],
     ] as const) {
       expect(reason(parse(topic, { ...value, ts: null }))).toBe('accepted')
     }
@@ -54,6 +59,47 @@ describe('messages of the contract', () => {
   test('ignores unknown extra fields', () => {
     const result = parse('telemetry', { ...fx.telemetry, co2: 400, radar: { ...fx.telemetry.radar, x: 1 } })
     expect(result).toEqual({ ok: true, message: { kind: 'telemetry', body: fx.telemetry } })
+  })
+})
+
+describe('radar', () => {
+  const zones = (count: number, value: unknown = 5) => Array.from({ length: count }, () => value)
+
+  test.each<[string, string, unknown]>([
+    ['no energy per zone', 'radar/live', { ...fx.radarLive, move_energy: null, still_energy: null }],
+    ['energies of 0 and 255', 'radar/live', { ...fx.radarLive, move_energy: zones(9, 0), still_energy: zones(9, 255) }],
+    ['nobody', 'radar/live', { ...fx.radarLive, target: 'none', still_cm: null }],
+    ['a light sensor that failed', 'radar/live', { ...fx.radarLive, lux: null, lux_ok: false }],
+    ['limits of 0', 'radar/setup', { ...fx.radarSetup, move_limits: zones(9, 0) }],
+  ])('accepts %s', (_name, topic, value) => {
+    expect(reason(parse(topic, value))).toBe('accepted')
+  })
+
+  test.each<[string, string, unknown]>([
+    ['8 zones', 'radar/live', { ...fx.radarLive, move_energy: zones(8) }],
+    ['10 zones', 'radar/live', { ...fx.radarLive, still_energy: zones(10) }],
+    ['an energy below 0', 'radar/live', { ...fx.radarLive, move_energy: zones(9, -1) }],
+    ['an energy above 255', 'radar/live', { ...fx.radarLive, move_energy: zones(9, 256) }],
+    ['a text as energy', 'radar/live', { ...fx.radarLive, move_energy: zones(9, '5') }],
+    ['null in a zone', 'radar/live', { ...fx.radarLive, move_energy: zones(9, null) }],
+    ['only one of the two energies', 'radar/live', { ...fx.radarLive, still_energy: null }],
+    ['no energies field', 'radar/live', { ...fx.radarLive, move_energy: undefined, still_energy: undefined }],
+    ['an unknown target', 'radar/live', { ...fx.radarLive, target: 'sitting' }],
+    ['no target although it is ok', 'radar/live', { ...fx.radarLive, target: null }],
+    ['a target although the radar is in error', 'radar/live', { ...fx.radarLiveError, target: 'none' }],
+    ['energies although the radar is in error', 'radar/live', { ...fx.radarLive, ok: false, target: null, still_cm: null }],
+    ['8 limits', 'radar/setup', { ...fx.radarSetup, move_limits: zones(8) }],
+    ['a zone that does not exist', 'radar/setup', { ...fx.radarSetup, max_still_zone: 9 }],
+    ['half a zone', 'radar/setup', { ...fx.radarSetup, max_move_zone: 7.5 }],
+    ['null although it is ok', 'radar/setup', { ...fx.radarSetup, still_limits: null }],
+    ['a value although it is not ok', 'radar/setup', { ...fx.radarSetupUnknown, unoccupied_s: 5 }],
+  ])('refuses %s', (_name, topic, value) => {
+    expect(reason(parse(topic, value))).toBe('invalid_shape')
+  })
+
+  test('refuses an energy that is not finite', () => {
+    const json = JSON.stringify(fx.radarLive).replace('72', '1e999')
+    expect(reason(parseDeviceMessage(`${T}radar/live`, json))).toBe('invalid_shape')
   })
 })
 

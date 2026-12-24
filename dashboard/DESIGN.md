@@ -33,7 +33,7 @@ The theme follows the system setting, until somebody chooses "Terang" (light) or
 | `foreground` | `#12262B` | `#E7F0F1` | Text and numbers |
 | `muted-foreground` | `#4C6167` | `#9FB4B9` | Labels, last known values, limits in a chart |
 | `border` | `#C3D0D3` | `#2B4148` | Lines between sections (decoration only) |
-| `control` | `#6F858B` | `#6D878E` | Outline of buttons, inputs, and the sample notice, distance line |
+| `control` | `#6F858B` | `#6D878E` | Outline of buttons, inputs, the box on the Radar page, and the distance line |
 | `primary` | `#0B5E66` | `#7CCFD4` | Main button, dot, lines in a chart, online, active tab |
 | `on-primary` | `#FFFFFF` | `#06252A` | Text on `primary` |
 | `warning` / `warning-surface` | `#8A4B00` / `#FBEBD3` | `#F2B45C` / `#33260F` | Compressor wait, sensor error |
@@ -94,14 +94,14 @@ Kejadian terakhir
 - **Navigation:** Kamar (`House`), Radar (`Radar`), and Pengaturan (`Settings`), only pages that exist. On a phone it is a bar of 60 px at the bottom, plus the safe area, and the page ends above it. In this bar the icon is **above** the word, because three words do not fit next to their icons at 320 px. In the header it is next to the word. The page you are on has bold text and a 3 px line, not only another color. The header, the banners, and the live region are the same on all pages. "Keluar" (log out) is on Pengaturan.
 - **Both AC buttons** when the state is unknown: side by side, and one under the other when they do not fit.
 - **Pengaturan** has no cards: four sections with lines (Alat, Tampilan, Info alat, Akun). Switches are 52 x 32 px, and the list of times is the select of the browser, so a phone shows its own. The three theme choices are buttons of the same size with an icon above the word, and the icons are in one row. The chosen one has a 2 px outline in `primary`, bold text, and its icon in `primary`.
-- **Radar** has no cards. First the title with the button "Jeda", then the notice about the sample data over the full width, then eight sections with lines: distance, time since the page was opened, energy per zone (moving, still), the last 2 minutes (distance, light), the log, and the settings of the radar. On a phone they are one column in this order.
+- **Radar** has no cards. First the title with the button "Jeda", then, when numbers are missing, one box that says why, over the full width, then eight sections with lines: distance, time since the page was opened, energy per zone (moving, still), the last 2 minutes (distance, light), the log, and the settings of the radar. On a phone they are one column in this order.
 - There is no logo. The name is set in type. Do not invent a logo. The icon on a home screen is only the "A" of the name in Plus Jakarta Sans, white on the light `primary`, until there is a logo (`public/icon-*.png`, `public/apple-touch-icon.png`).
 
 ## 5. States
 
 | Situation | What the screen does |
 |---|---|
-| Connected, first telemetry not here yet | Fixed-size placeholder for each value and "Menunggu data dari alat, paling lama 30 detik". Never `0`. |
+| Connected, first telemetry not here yet | Fixed-size placeholder for each value and "Menunggu data dari alat, paling lama 15 detik". Never `0`. |
 | Live | Normal colors. |
 | No telemetry for 90 s | Values in `muted-foreground`, and "Data terakhir 09.12". |
 | Device offline | Red "Offline" with icon, a banner with the time of the last data, values muted, AC button off. |
@@ -117,9 +117,14 @@ Kejadian terakhir
 | Setting waiting | The changed control shows the new choice, "Menyimpan" is under the title "Alat", and all three are locked until `config/current` answers. |
 | Setting refused, or no answer | The controls go back to the settings in use, and the line under "Alat" says so. |
 | Settings not here yet | "Menunggu setelan dari alat", no controls. |
-| Radar shows sample data | A box with a 1 px `control` outline, radius 12 px, no fill, and the `Info` icon, above all numbers: "Data contoh" and what that means. Not amber and not red, because it is neither a warning nor an error. It cannot be closed. |
-| Radar detects nothing | "Tidak terdeteksi" in the place of the distance, and the distance line without a dot. Never `0,00`. A chart has a gap there. |
-| Radar is paused | "Dijeda pukul 14.18.07", the button says "Lanjutkan", and everything that is shown stands still. |
+| Radar: numbers are missing | A box with a 1 px `control` outline, radius 12 px, no fill, and the `Info` icon, above all numbers: a title and what to do. Not amber and not red, because the text says how serious it is. It cannot be closed. Only the first of the next four rows that fits is shown. Not connected or offline: no box, the banner says it. |
+| Radar: old firmware | 5 s online without the settings of the radar, or the device refused: "Alat perlu diperbarui". |
+| Radar: waiting | No data yet, or none for 5 s: "Menunggu data radar". |
+| Radar: error | The device gets nothing from its radar: "Radar bermasalah". This is never shown as an empty room. |
+| Radar: no energies | "Energi per zona belum ada". Distance and light are still shown. |
+| Radar: live, or old | "Diperbarui tiap detik" only when the newest data is younger than 5 s and the device is online, otherwise "Data terakhir 14.18.07". Then the distance, "Bergerak", "Diam", and the energy per zone are replaced by "Belum ada data", and the distance line has no dot. The time charts keep their 2 minutes, with a grey dot and the real times instead of "Sekarang". |
+| Radar detects nothing | "Tidak terdeteksi" in the place of the distance, and the distance line without a dot. Never `0,00`. A chart has a gap there, and also where no data came for more than 3 s. |
+| Radar is paused | "Dijeda pukul 14.18.07", the button says "Lanjutkan", and everything that is shown stands still, also when the data gets old: the time says from when it is. |
 | Locked control | Dashed outline, no fill, also when a switch is on. It stays in the tab order. |
 
 The distance line: 0 to 6 m (`cm / 600`), and a dot beyond 6 m stays at the end. A moving person has a filled dot, a still person too; the text says which one. It is hidden from screen readers, because the text above it says the same.
@@ -131,7 +136,7 @@ The distance line: 0 to 6 m (`cm / 600`), and a dot beyond 6 m stays at the end.
 | Per zone | Energy 0 to 100 in the zones 0 to 8, and the limit of each zone | The energy is a solid line and the limit is dashed. A detected zone has a big filled dot, the others a small hollow one. |
 | Per time | One value in the last 2 minutes. The right end is the newest. | There is one line, with a dot at the newest value and a gap where there was none. |
 
-The line of text under the title says the most important value in words: the strongest zone, or the value now. When somebody points at the chart, it says the value there, with a thin vertical line. A mouse chooses until it leaves the chart. A tapped value stays until a tap somewhere else.
+The line of text under the title says the most important value in words: the strongest zone, or the value now. For light it also says the highest value of the 2 minutes, to compare it with the screen of the device. When somebody points at the chart, it says the value there, with a thin vertical line. A mouse chooses until it leaves the chart. A tapped value stays until a tap somewhere else.
 
 ## 6. Interaction
 
@@ -158,7 +163,8 @@ UI text is **Indonesian** (the only part of the repository that is not English),
 | Perintah tidak dikirim karena koneksi terputus. | Gagal |
 | Alat belum menjawab. Perintah mungkin tetap sampai, jadi cek AC sebelum mencoba lagi. | Timeout, Perintah tidak dikirim |
 | Tersimpan di alat. Berlaku untuk semua anggota. | Sukses |
-| Data contoh. Halaman ini belum membaca radar di alat. Semua angka di bawah dibuat aplikasi. | Demo, Dummy data |
+| Alat perlu diperbarui. Firmware di alat belum bisa mengirim data radar. Perbarui firmware lewat kabel USB. | Unsupported command |
+| Radar bermasalah. Alat tidak menerima data dari radar. Cek kabel dan daya 5V radar. | ok: false, Tidak terdeteksi |
 | Tidak terdeteksi | 0,00 m |
 | Orang diam per zona | Static energy per gate |
 

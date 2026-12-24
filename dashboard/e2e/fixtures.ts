@@ -1,4 +1,6 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test'
+import mqtt from 'mqtt'
+import { deviceTopics } from '../src/contract/topics.ts'
 import { createDevBroker, DEV_DEVICE, DEV_MEMBER, type DevBroker } from '../tools/broker.ts'
 import { createDeviceClient } from '../tools/device-client.ts'
 import { DeviceSimulator, type Outgoing } from '../tools/device-simulator.ts'
@@ -6,6 +8,7 @@ import { BROKER_PORT, PAGE_PORT } from './ports.ts'
 
 const DEVICE_ID = 'aura-01'
 const LONG_AGO_MS = 10 * 60_000
+const TICK_MS = 1000
 
 export interface Home {
   broker: DevBroker
@@ -16,24 +19,40 @@ export interface Home {
   /** Moves the clock of the device to the end of the compressor rest. */
   finishRest: () => void
   loseDevice: () => void
+  /** Without it the device answers, but sends nothing by itself: no `radar/live`. On at the start. */
+  setTicking: (on: boolean) => void
+}
+
+/** What members sent, as another member hears it. */
+export interface Published {
+  topic: string
+  /** Of a command: `ac_set`, `radar_live`. */
+  type: unknown
 }
 
 /** Problems that the browser reports. Empty at the end of every test. */
 type Problems = string[]
 
-export const test = base.extend<{ home: Home; problems: Problems }>({
+export const test = base.extend<{
+  oldFirmware: boolean
+  home: Home
+  published: Published[]
+  problems: Problems
+}>({
+  /** The device has never sent `radar/setup`, and does not know `radar_live`. */
+  oldFirmware: [false, { option: true }],
+
   // oxlint-disable-next-line no-empty-pattern
   baseURL: async ({}, provide, { parallelIndex }) => {
     await provide(`http://127.0.0.1:${PAGE_PORT + parallelIndex}`)
   },
 
-  // Playwright reads which fixtures are needed from this pattern, so it must be here.
-  // oxlint-disable-next-line no-empty-pattern
-  home: async ({}, provide, { parallelIndex }) => {
+  home: async ({ oldFirmware }, provide, { parallelIndex }) => {
     const broker = await createDevBroker({ mqttPort: 0, wsPort: BROKER_PORT + parallelIndex, deviceId: DEVICE_ID })
     const simulator = new DeviceSimulator(DEVICE_ID)
     let ahead = 0
     const now = () => Date.now() + ahead
+    if (oldFirmware) simulator.toggleOldFirmware(now())
     // It has been on for a while, so the compressor has already rested.
     simulator.connect(now() - LONG_AGO_MS)
     const device = createDeviceClient({
@@ -45,6 +64,10 @@ export const test = base.extend<{ home: Home; problems: Problems }>({
       now,
     })
     device.connect()
+    let ticking = true
+    const timer = setInterval(() => {
+      if (ticking) device.send(simulator.tick(now()))
+    }, TICK_MS)
     await provide({
       broker,
       simulator,
@@ -55,10 +78,26 @@ export const test = base.extend<{ home: Home; problems: Problems }>({
         device.send(simulator.tick(now()))
       },
       loseDevice: device.lose,
+      setTicking: (on) => {
+        ticking = on
+      },
     })
+    clearInterval(timer)
     // Also when it is still connecting: the broker waits for every open connection before it closes.
     device.lose()
     await broker.close()
+  },
+
+  published: async ({ home }, provide) => {
+    const listener = await mqtt.connectAsync(`mqtt://127.0.0.1:${home.broker.mqttPort}`, DEV_MEMBER)
+    const published: Published[] = []
+    const fromDevice = deviceTopics(DEVICE_ID)
+    listener.on('message', (topic, payload) => {
+      if (!fromDevice.includes(topic)) published.push({ topic, type: JSON.parse(payload.toString()).type })
+    })
+    await listener.subscribeAsync('aura/#', { qos: 1 })
+    await provide(published)
+    await listener.endAsync()
   },
 
   problems: [

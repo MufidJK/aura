@@ -4,12 +4,15 @@ import { SUCCESS_SHOWN_MS, type AcCommand } from '../device/control.ts'
 import type { DeviceEvent, DeviceState } from '../device/reduce.ts'
 import { deviceOnline } from '../device/selectors.ts'
 import type { SettingsChange } from '../device/settings.ts'
-import type { ZoneHit } from '../radar/types.ts'
-import { formatCountdown, formatMetres, formatWhole } from './format.ts'
+import { ZONE_CM, type RadarKind, type ZoneHit } from '../radar/types.ts'
+import { formatCountdown, formatMetres, formatShortMetres, formatWhole } from './format.ts'
 
-/** A limit of 0 means that the radar does not use this zone. */
-export const zoneText = (zone: number, energy: number, limit: number): string =>
-  `Zona ${zone}: energi ${energy}, ${limit > 0 ? `batas ${limit}` : 'tidak dipakai'}`
+/** A limit of 0 means that the radar does not use this zone, and null that nobody knows it. */
+export function zoneText(zone: number, energy: number, limit: number | null): string {
+  const value = `Zona ${zone}: energi ${energy}`
+  if (limit === null) return value
+  return `${value}, ${limit > 0 ? `batas ${limit}` : 'tidak dipakai'}`
+}
 
 /** All UI text, in Indonesian. This is the only file with words that a user reads. */
 export const text = {
@@ -59,7 +62,7 @@ export const text = {
     humidity: 'Kelembapan',
     light: 'Cahaya',
     outlet: 'Udara keluar AC',
-    waiting: 'Menunggu data dari alat, paling lama 30 detik',
+    waiting: 'Menunggu data dari alat, paling lama 15 detik',
     waitingTooLong: 'Belum ada data dari alat. Cek apakah alat menyala.',
     noValue: 'Belum ada data',
     sensorError: 'Sensor bermasalah',
@@ -105,9 +108,23 @@ export const text = {
     paused: (time: string) => `Dijeda pukul ${time}`,
     pause: 'Jeda',
     resume: 'Lanjutkan',
-    sample: {
-      title: 'Data contoh',
-      help: 'Halaman ini belum membaca radar di alat. Semua angka di bawah dibuat aplikasi.',
+    states: {
+      old_firmware: {
+        title: 'Alat perlu diperbarui',
+        help: 'Firmware di alat belum bisa mengirim data radar. Perbarui firmware lewat kabel USB.',
+      },
+      waiting: {
+        title: 'Menunggu data radar',
+        help: 'Data muncul dalam beberapa detik kalau alat online.',
+      },
+      radar_error: {
+        title: 'Radar bermasalah',
+        help: 'Alat tidak menerima data dari radar. Cek kabel dan daya 5V radar.',
+      },
+      no_energies: {
+        title: 'Energi per zona belum ada',
+        help: 'Jarak dan cahaya tetap asli. Cabut listrik alat, tunggu 5 detik, lalu colok lagi.',
+      },
     },
     distance: {
       title: 'Jarak dari alat',
@@ -127,7 +144,7 @@ export const text = {
       limit: 'Batas',
       detected: 'Terdeteksi',
     },
-    strongest: (zone: number, energy: number, limit: number) =>
+    strongest: (zone: number, energy: number, limit: number | null) =>
       zoneText(zone, energy, limit).replace('Zona', 'Terkuat di zona'),
     times: {
       distance: 'Jarak (meter)',
@@ -136,6 +153,10 @@ export const text = {
       end: 'Sekarang',
       now: (value: string) => `Sekarang: ${value}`,
       at: (time: string, value: string) => `${time}: ${value}`,
+      /** The value of a moment in which the sensor gave nothing. */
+      unknown: 'belum ada data',
+      /** The value now, and the highest one of the 2 minutes. */
+      highest: (value: string, max: string) => `${value}, tertinggi: ${max}`,
       /** For a screen reader, which cannot see the line. */
       range: (min: string, max: string) => `2 menit terakhir: paling kecil ${min}, paling besar ${max}`,
     },
@@ -146,9 +167,8 @@ export const text = {
     setup: {
       title: 'Setelan radar',
       farthest: 'Zona terjauh, gerak dan diam',
-      farthestValue: '8 (6 m)',
       timeout: 'Jeda sebelum dianggap kosong',
-      timeoutValue: '5 detik',
+      timeoutValue: (seconds: number) => `${formatWhole(seconds)} detik`,
       zoneLength: 'Panjang 1 zona',
       zoneLengthValue: '0,75 m',
       help: 'Cuma ditampilkan. Mengubahnya lewat aplikasi HLKRadarTool.',
@@ -328,18 +348,25 @@ export function eventText(type: DeviceEvent['type'], detail: EventDetail): strin
 const hitsText = (name: string, hits: readonly ZoneHit[]): string =>
   `${name} ${hits.map(({ zone, energy, limit }) => `${zone}: ${energy} (${limit})`).join(', ')}`
 
-/** The second line of an entry in the radar log. */
-export function radarLogText(move: readonly ZoneHit[], still: readonly ZoneHit[]): string {
+/** The second line of an entry in the radar log. Somebody can be there without a zone above its limit. */
+export function radarLogText(kind: RadarKind, move: readonly ZoneHit[], still: readonly ZoneHit[]): string {
   const parts = [
     move.length > 0 ? hitsText('Gerak', move) : null,
     still.length > 0 ? hitsText('Diam', still) : null,
   ].filter((part) => part !== null)
-  return parts.length > 0 ? parts.join('. ') : 'Tidak ada yang terdeteksi'
+  if (parts.length > 0) return parts.join('. ')
+  return kind === 'empty' ? 'Tidak ada yang terdeteksi' : text.radar.kinds[kind]
 }
+
+const farthestText = (zone: number): string => `${zone} (${formatShortMetres(zone * ZONE_CM)})`
+
+/** The farthest zone for moving and for still. */
+export const farthestZoneText = (move: number, still: number): string =>
+  move === still ? farthestText(move) : `${farthestText(move)} dan ${farthestText(still)}`
 
 /** A distance in a chart or in the log. */
 export const radarDistanceText = (centimetres: number | null): string =>
   centimetres === null ? 'tidak ada yang terdeteksi' : `${formatMetres(centimetres)} m`
 
 /** Without a value, the light sensor did not answer. That is not the same as darkness. */
-export const luxText = (lux: number | null): string => (lux === null ? 'belum ada data' : `${formatWhole(lux)} lux`)
+export const luxText = (lux: number | null): string => (lux === null ? text.radar.times.unknown : `${formatWhole(lux)} lux`)

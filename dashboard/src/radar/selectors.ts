@@ -1,7 +1,7 @@
-import type { TimePoint } from './types.ts'
+import type { RadarFrame, TimePoint } from './types.ts'
 
-/** One missed frame is not a hole in the line. More than this is. */
-const MAX_GAP_MS = 3_000
+/** One missed frame is not a gap. After more than this, nobody knows what happened in between. */
+export const MAX_GAP_MS = 3_000
 
 /** The first one when several are equal. */
 export function strongestZone(energy: readonly number[]): number {
@@ -12,6 +12,14 @@ export function rangeOf(points: readonly TimePoint[]): { min: number; max: numbe
   const values = points.map((point) => point.value).filter((value) => value !== null)
   if (values.length === 0) return null
   return { min: Math.min(...values), max: Math.max(...values) }
+}
+
+/** The points of one chart. A frame in error has no value, whatever is in it. */
+export function timePoints(
+  frames: readonly RadarFrame[],
+  value: (frame: RadarFrame) => number | null,
+): TimePoint[] {
+  return frames.map((frame) => ({ at: frame.at, ok: frame.ok, value: frame.ok ? value(frame) : null }))
 }
 
 /** The parts of a line that may be drawn: nothing is drawn through a time without a value. */

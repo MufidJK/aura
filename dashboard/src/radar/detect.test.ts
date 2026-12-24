@@ -18,3 +18,8 @@ test('the detected zones, with their energy and limit', () => {
   ])
   expect(detectedZones([1, 2], [15, 15])).toEqual([])
 })
+
+test('nothing is known to be detected without the energies or without the limits', () => {
+  expect(detectedZones(null, [15, 15])).toEqual([])
+  expect(detectedZones([90, 90], null)).toEqual([])
+})

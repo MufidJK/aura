@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import type { ReactNode, RefObject, SVGProps } from 'react'
 import { Section } from '@/components/section.tsx'
 import { BELOW_PLOT, PLOT_TOP, type Plot } from './geometry.ts'
@@ -7,6 +8,8 @@ interface ChartSectionProps {
   title: string
   /** The line under the title: the value now, or the chosen one. */
   readout: string
+  /** For a readout that does not fit on one line of a small phone. It always gets the room of two. */
+  longReadout?: boolean
   /** What the picture shows, in words, for a screen reader. */
   label: string
   plot: Plot
@@ -21,11 +24,15 @@ interface ChartSectionProps {
 
 /** What both kinds of charts share. The heights are fixed, so no text or value moves the page. */
 export function ChartSection(props: ChartSectionProps) {
-  const { id, title, readout, label, plot, axis, crosshairX, chart, handlers, marks, children } = props
+  const { id, title, readout, longReadout = false, label, plot, axis } = props
+  const { crosshairX, chart, handlers, marks, children } = props
   const lines = [PLOT_TOP, (PLOT_TOP + plot.bottom) / 2, plot.bottom]
   return (
     <Section id={id} title={title}>
-      <p data-slot="readout" className="mt-0.5 truncate text-muted-foreground">
+      <p
+        data-slot="readout"
+        className={cn('mt-0.5 text-muted-foreground', longReadout ? 'min-h-10 min-[420px]:min-h-0' : 'truncate')}
+      >
         {readout}
       </p>
       <svg

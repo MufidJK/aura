@@ -10,6 +10,7 @@ import { deviceOnline, lastDataAt } from '@/device/selectors.ts'
 import type { SettingChoice, SettingsChange } from '@/device/settings.ts'
 import { statusOf } from '@/device/status.ts'
 import type { Page } from '@/navigation.ts'
+import type { RadarSource } from '@/radar/types.ts'
 import type { RoomConnection } from '@/session/session.ts'
 import { formatMoment } from '@/text/format.ts'
 import { acAnswerText, settingsOutcomeText, text } from '@/text/id.ts'
@@ -27,6 +28,9 @@ export interface SignedInScreenProps {
   device: DeviceState
   command: AcCommand | null
   settings: SettingsChange | null
+  radar: RadarSource
+  /** The device does not know live radar data. */
+  radarRefused: boolean
   theme: Theme
   now: number
   onAc: (power: Power) => void
@@ -90,7 +94,16 @@ export function SignedInScreen(props: SignedInScreenProps) {
             </Banner>
           )}
           <div className="mt-5 first:mt-0">
-            {page === 'radar' && <RadarScreen />}
+            {page === 'radar' && (
+              <RadarScreen
+                source={props.radar}
+                connected={connected}
+                online={deviceOnline(device)}
+                onlineSince={device.onlineSince}
+                setup={device.radarSetup}
+                refused={props.radarRefused}
+              />
+            )}
             {page === 'room' && (
               <RoomScreen
                 status={status}
