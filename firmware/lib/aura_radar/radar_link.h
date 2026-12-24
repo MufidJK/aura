@@ -1,6 +1,8 @@
 // The radar on UART1 of the ESP32. This is the only part of aura_radar that
-// needs Arduino. It reads, and asks for information: it never changes a radar
-// setting.
+// needs Arduino. It reads, asks for information, and can turn on the energy per
+// zone in the reports (engineering mode), which the radar forgets when it loses
+// power. It never changes a stored radar setting. The team approved engineering
+// mode on 24 December 2026, on a decision card addressed to QC (Raden).
 
 #pragma once
 
@@ -23,7 +25,7 @@ constexpr uint32_t kRadarStaleMs = 2000;
 constexpr uint32_t kRadarAckTimeoutMs = 1000;
 
 enum class RadarStep : uint8_t {
-  NotSent,   // an earlier step failed
+  NotSent,   // an earlier step failed, or the step was not asked for
   NoAnswer,  // no ACK within kRadarAckTimeoutMs
   Refused,   // the radar answered with a failure, or with unreadable data
   Ok,
@@ -35,6 +37,9 @@ struct RadarInfo {
   RadarStep enableStep;
   RadarStep versionStep;
   RadarStep parametersStep;
+  // Turning on the energy per zone. NotSent if that was not asked for.
+  // complete() and unanswered() do not look at it.
+  RadarStep zoneEnergiesStep;
   RadarStep endStep;
   RadarFirmwareVersion version;
   RadarParameters parameters;
@@ -58,10 +63,20 @@ class RadarLink {
   // report is complete, so call it until it returns false to see every report.
   bool poll();
 
-  // Asks for the firmware version and the parameters. BLOCKS, up to about 4 s
-  // if the radar does not answer, and the radar sends no reports meanwhile. For
-  // use at boot and on request only.
-  RadarInfo readInfo();
+  // Asks for the firmware version and the parameters. With turnOnZoneEnergies it
+  // also turns on engineering mode, so that the reports have the energy per zone
+  // until the radar loses power. If that fails, the other results are still good.
+  //
+  // BLOCKS, and the radar sends no reports meanwhile. Each command waits up to
+  // kRadarAckTimeoutMs. A radar that never answers costs 2 s, because then only
+  // "enable" and "end configuration" are sent. The worst case, a radar that
+  // answers late or stops answering after "enable", is 4 commands (4 s), or 5
+  // commands (5 s) with turnOnZoneEnergies.
+  //
+  // The application calls this only at start, before the loop watchdog runs.
+  // Never call it from the application's loop(). (test-block5, which has no loop
+  // watchdog, also calls it on request.)
+  RadarInfo readInfo(bool turnOnZoneEnergies = false);
 
   bool hasReport() const { return parser_.reportCount() > 0; }
   // The latest report, and millis() when it arrived.

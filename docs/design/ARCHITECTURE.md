@@ -149,7 +149,7 @@ flowchart TB
 | `config` | Pin map, timeouts, sensor selection. One place to change hardware choices. Code: `firmware/src/app/app_config.h`. |
 | `sensors/temperature` | Common interface: `read() -> {ok, temperatureC, humidityPct, error}`, plus a tracker that marks the sensor in error (SR-02). Implementations: DHT22 (minimum 2 s between reads), SHT31 (I2C 0x44). Selected at build time with the `AURA_TEMP_SENSOR` flag in `platformio.ini` (Proposed, 20 Dec 2026). Code: `firmware/lib/aura_temperature/`. |
 | `sensors/light` | BH1750 lux reading. Drives "screen off when dark". Code: `firmware/lib/aura_light/`. |
-| `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. Code: `firmware/lib/aura_radar/` (frame parser and read-only commands). The presence decision is in the `presence` module below. |
+| `sensors/radar` | Parses LD2410C frames on UART1 (target state: none, moving, still, both; distances; energy). Reads OUT on GPIO16 as a cross-check. Code: `firmware/lib/aura_radar/` (frame parser and the five allowed commands). Two of them read, and two enter and leave configuration mode. The fifth, "engineering mode on" (`0x0062`), only makes the radar add the energy per zone to its reports: it changes no stored setting, and the radar forgets it when it loses power (approved by the team on 24 Dec 2026, on a decision card addressed to QC, Raden). The stored radar settings are never changed. The presence decision is in the `presence` module below. |
 | `sensors/outlet_probe` | DS18B20, non-blocking conversion (about 750 ms at 12-bit). Missing or failed probe is not an error for the rest of the system. Code: `firmware/lib/aura_outlet_probe/`. |
 | `presence` | Turns raw radar data into `occupied` / `empty` with the empty-room timeout (default 15 minutes). Owns the rule that a short radar dropout does not mean "empty". Code: `firmware/lib/aura_presence/` (the rules are in section 6). |
 | `automation` | Empty-room AC off, schedules using RTC time. Produces requests to the AC controller, never IR directly. Code: `firmware/lib/aura_ac/empty_room_automation.*` (empty-room AC off only; schedules come later). |
@@ -240,7 +240,7 @@ The empty-room automation (PRD FR-08) only asks for OFF, and only when the room 
 | Path | Used for | Status |
 |---|---|---|
 | WiFi provisioning from a phone | First setup and button 2 reset. Credentials are stored on the device, never in code. | Decided (17 Dec); method Open |
-| MQTT over TLS to a broker | Telemetry, state, commands, events. Topics in [SCHEMA.md](../specs/SCHEMA.md). Implemented with esp-mqtt, clean session, retained cmd ignored. | Decided (15 Dec) |
+| MQTT over TLS to a broker | Telemetry, state, commands, events, and live radar data on request. Topics in [SCHEMA.md](../specs/SCHEMA.md). Implemented with esp-mqtt, clean session, retained cmd ignored. | Decided (15 Dec) |
 | Local access on home WiFi | Control and monitoring when the internet is down. | Decided (16 Dec); method Open |
 | NTP | Correct the RTC when online: set it if it is not set or is off by more than 2 s. Implemented in `firmware/lib/aura_net/` (21 Dec 2026). | Proposed |
 | Notifications (for example Telegram) | AC on while the room is empty, room too hot. | Decided as Should (17 Dec); sender Open |

@@ -1,4 +1,4 @@
-// Parser of the `cmd` message (SCHEMA.md v0.2 section 4.1). Plain C++ with no Arduino
+// Parser of the `cmd` message (SCHEMA.md v0.3 section 4.1). Plain C++ with no Arduino
 // headers (it uses ArduinoJson, which is header-only), so it can be unit-tested on a
 // computer.
 //
@@ -9,9 +9,11 @@
 // Accepted:
 //   {"v":1,"id":"...","type":"ac_set","power":"on"|"off"}
 //   {"v":1,"id":"...","type":"ping"}
-// Other fields are ignored, except mode, setpoint_c, and fan (see below).
+//   {"v":1,"id":"...","type":"radar_live"}   starts or renews the live radar data; it
+//                                            never touches the AC
+// Other fields are ignored, except mode, setpoint_c, and fan of an ac_set (see below).
 //
-// Rejected, each with a reason of SCHEMA.md v0.2 (reason.h):
+// Rejected, each with a reason of SCHEMA.md v0.3 (reason.h):
 //   invalid      not JSON, not an object, longer than 512 bytes, `v` is not the number
 //                1, `id` missing / not a string / empty / longer than 32 bytes, `type`
 //                missing or unknown, an ac_set with no `power` or a `power` that is not
@@ -30,7 +32,7 @@
 constexpr size_t kMaxCommandPayloadBytes = 512;
 constexpr size_t kMaxCommandIdLength = 32;
 
-enum class CommandType : uint8_t { AcSet, Ping };
+enum class CommandType : uint8_t { AcSet, Ping, RadarLive };
 
 struct ParsedCommand {
   bool ok = false;
@@ -42,7 +44,7 @@ struct ParsedCommand {
   char id[kMaxCommandIdLength + 1] = {};
   // Valid when ok.
   CommandType type = CommandType::Ping;
-  bool powerOn = false;  // ac_set: true for "on"
+  bool powerOn = false;  // ac_set: true for "on"; false for the other types
 };
 
 // payload does not need a terminating zero. Never reads more than `length` bytes, and

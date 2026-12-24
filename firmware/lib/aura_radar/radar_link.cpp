@@ -54,7 +54,7 @@ RadarStep RadarLink::sendAndWait(const uint8_t *command, size_t length,
   return RadarStep::NoAnswer;
 }
 
-RadarInfo RadarLink::readInfo() {
+RadarInfo RadarLink::readInfo(bool turnOnZoneEnergies) {
   RadarInfo info = {};
   uint8_t command[kRadarMaxCommandLength];
 
@@ -75,6 +75,13 @@ RadarInfo RadarLink::readInfo() {
     if (info.parametersStep == RadarStep::Ok &&
         !parseParametersAck(parser_.ack(), info.parameters)) {
       info.parametersStep = RadarStep::Refused;
+    }
+
+    // Also sent when the version or the parameters failed: it does not need them.
+    if (turnOnZoneEnergies) {
+      length = buildEnableEngineeringModeCommand(command, sizeof(command));
+      info.zoneEnergiesStep =
+          sendAndWait(command, length, kRadarCmdEnableEngineeringMode);
     }
   }
 

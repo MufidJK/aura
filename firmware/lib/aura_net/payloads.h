@@ -1,6 +1,7 @@
-// The JSON messages the device publishes (SCHEMA.md v0.2): status, telemetry, state,
-// event, cmd/result, and config/current. Plain C++ with no Arduino headers (it uses
-// ArduinoJson, which is header-only), so it can be unit-tested on a computer.
+// The JSON messages the device publishes (SCHEMA.md v0.3): status, telemetry, state,
+// event, cmd/result, config/current, radar/live, and radar/setup. Plain C++ with no
+// Arduino headers (it uses ArduinoJson, which is header-only), so it can be unit-tested
+// on a computer.
 //
 // Every builder takes plain values and writes the JSON into a buffer of the caller.
 // Rules, all from SCHEMA.md section 1:
@@ -136,3 +137,41 @@ struct ConfigCurrentData {
   bool ignoredSchedules;
 };
 bool buildConfigCurrent(const ConfigCurrentData &data, char *out, size_t size);
+
+// --- radar/live ---
+
+// The zones 0 to 8 of the radar: every list of the two radar messages has 9 numbers.
+constexpr size_t kRadarZoneCount = 9;
+
+struct RadarLiveData {
+  Timestamp ts;
+
+  // As in TelemetryData.
+  bool radarOk;
+  RadarTarget radarTarget;
+  uint16_t radarMovingCm;
+  uint16_t radarStillCm;
+
+  // The energy (0 to 100) of each zone. energiesOk false (the last report of the radar
+  // had none): both lists are null. They are null too when radarOk is false.
+  bool energiesOk;
+  uint8_t moveEnergy[kRadarZoneCount];
+  uint8_t stillEnergy[kRadarZoneCount];
+
+  bool luxOk;
+  int32_t luxTenths;       // tenths of a lux
+};
+bool buildRadarLive(const RadarLiveData &data, char *out, size_t size);
+
+// --- radar/setup (retained) ---
+
+// What the radar said about its own settings when the device started.
+struct RadarSetupData {
+  bool ok;                 // false: the radar did not answer, every other field is null
+  uint8_t maxMoveZone;
+  uint8_t maxStillZone;
+  uint8_t moveLimits[kRadarZoneCount];
+  uint8_t stillLimits[kRadarZoneCount];
+  uint16_t unoccupiedS;
+};
+bool buildRadarSetup(const RadarSetupData &data, char *out, size_t size);

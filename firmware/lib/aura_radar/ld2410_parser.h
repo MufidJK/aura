@@ -19,6 +19,10 @@ constexpr size_t kRadarMaxFrameLength = 4 + 2 + kRadarMaxDataLength + 4;
 // An ACK's data without its command word and status.
 constexpr size_t kRadarMaxAckReturnLength = kRadarMaxDataLength - 4;
 
+// Gates, also called zones, are numbered 0 to 8.
+constexpr uint8_t kRadarMaxGate = 8;
+constexpr size_t kRadarGateCount = kRadarMaxGate + 1;
+
 // "none", "moving", "still", "moving+still", or "unknown" for any other value.
 const char *radarStateText(uint8_t targetState);
 
@@ -29,7 +33,14 @@ struct RadarReport {
   uint16_t stillDistanceCm;
   uint8_t stillEnergy;
   uint16_t detectionDistanceCm;
-  bool engineeringMode;  // the per-gate energies of such a frame are ignored
+  bool engineeringMode;  // an engineering report, not a basic one
+
+  // True only for an engineering report of the documented length (35 data
+  // bytes). Otherwise the energies below are all 0 and mean nothing.
+  bool hasZoneEnergies;
+  // Energy 0 to 100 as the radar sent it, indexed by gate.
+  uint8_t movingZoneEnergy[kRadarGateCount];
+  uint8_t stillZoneEnergy[kRadarGateCount];
 
   const char *stateText() const { return radarStateText(targetState); }
   bool hasTarget() const { return targetState >= 1 && targetState <= 3; }

@@ -1,4 +1,4 @@
-// The MQTT topic tree of SCHEMA.md section 2, built from a device ID into a buffer
+// The MQTT topic tree of SCHEMA.md v0.3 section 2, built from a device ID into a buffer
 // of the caller (no heap). Plain C++ with no Arduino or library headers, so it can
 // be unit-tested on a computer.
 //
@@ -10,6 +10,8 @@
 //   aura/<id>/cmd/result                 QoS 1   device publishes
 //   aura/<id>/config          retained   QoS 1   device subscribes
 //   aura/<id>/config/current  retained   QoS 1   device publishes
+//   aura/<id>/radar/live                 QoS 0   device publishes (live session only)
+//   aura/<id>/radar/setup     retained   QoS 1   device publishes
 
 #pragma once
 
@@ -25,6 +27,8 @@ enum class Topic : uint8_t {
   CmdResult,
   Config,
   ConfigCurrent,
+  RadarLive,
+  RadarSetup,
   Count,  // not a topic: "none" for incomingTopic()
 };
 

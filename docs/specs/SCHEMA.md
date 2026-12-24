@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Schema version | 0.2 (draft) |
+| Schema version | 0.3 (draft) |
 | Status | **Proposed. Not agreed yet.** Review before firmware or dashboard code depends on it. |
-| Last updated | 21 December 2026 |
+| Last updated | 24 December 2026 |
 | Owner | Mufid (software) |
 
 This is the contract between the AURA firmware and the dashboard. Both sides are written against this file, so they can be built separately and still work together. What AURA must do is in [PRD.md](PRD.md); how the parts connect is in [ARCHITECTURE.md](../design/ARCHITECTURE.md).
@@ -32,16 +32,18 @@ aura/<device_id>/cmd           commands to the device     not kept   QoS 1
 aura/<device_id>/cmd/result    answer to each command     not kept   QoS 1
 aura/<device_id>/config        settings (desired)         retained   QoS 1
 aura/<device_id>/config/current settings in use           retained   QoS 1
+aura/<device_id>/radar/live    live radar data, on request not kept  QoS 0
+aura/<device_id>/radar/setup   the radar's own settings   retained   QoS 1
 ```
 
 Who publishes what:
 
 | Topic | Device | Dashboard |
 |---|---|---|
-| `status`, `telemetry`, `state`, `event`, `cmd/result`, `config/current` | publishes | subscribes |
+| `status`, `telemetry`, `state`, `event`, `cmd/result`, `config/current`, `radar/live`, `radar/setup` | publishes | subscribes |
 | `cmd`, `config` | subscribes | publishes |
 
-Delivery rules (v0.2, implemented by the firmware):
+Delivery rules (since v0.2, implemented by the firmware):
 
 - The device connects with a **clean session**, keepalive 60 s, and subscribes only to its own `cmd` and `config`. The Last Will is on `status` (section 3.1).
 - A **retained message on `cmd` is ignored** (it is logged, never acted on): a command is a one-time order, so the dashboard must publish `cmd` with the retain flag off. A retained message on `config` is expected and applied (section 4.3).
@@ -59,7 +61,7 @@ Broker access control (Proposed): the device account may only publish and subscr
 
 The device sets a Last Will of `{ "v": 1, "online": false }` on this topic, so the dashboard sees "offline" when the device drops.
 
-### 3.2 `telemetry` (every 30 s, Proposed interval)
+### 3.2 `telemetry` (every 15 s, decided 24 December 2026)
 
 ```json
 {
@@ -153,6 +155,50 @@ The **reasons** (`detail.reason` here, and `reason` in `cmd/result`, section 4.2
 
 A command that is refused is **not held and sent later** (the v0.1 event `cmd_held` is removed). The dashboard asks again after `retry_after_s`.
 
+### 3.5 `radar/live` (once per second, only while a live session runs)
+
+```json
+{
+  "v": 1, "ts": 1798790400, "ok": true,
+  "target": "still", "moving_cm": null, "still_cm": 180,
+  "move_energy": [12, 9, 14, 8, 6, 5, 3, 2, 2],
+  "still_energy": [0, 0, 72, 65, 20, 11, 8, 6, 5],
+  "lux": 120, "lux_ok": true
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `ok`, `target`, `moving_cm`, `still_cm` | Exactly as `radar.*` in `telemetry` (section 3.2): `ok` is `false` when the radar is stale, and then the other three are `null`. |
+| `move_energy`, `still_energy` | Energy 0 to 100 of zones 0 to 8, always 9 numbers. **Both are `null`** when `ok` is `false`, or when the last radar report has no energy per zone. |
+| `lux`, `lux_ok` | The same value and rounding as in `telemetry`. |
+
+The dashboard starts a session with the command `radar_live` (section 4.1). **The session stops by itself after 60 seconds** unless the dashboard sends the command again. The reason is the traffic: EMQX Serverless has 1 GB per month, sent and received together, and one open Radar page uses about 2.4 MB per hour (an estimate, not a measurement). A closed laptop must not leave the data running.
+
+A live message that cannot be sent is dropped. It is never queued or repeated.
+
+### 3.6 `radar/setup` (retained, sent at every connection)
+
+What the radar said about its own settings when the device started. Read-only: no message changes these settings.
+
+```json
+{
+  "v": 1, "ok": true, "max_move_zone": 8, "max_still_zone": 8,
+  "move_limits": [50, 50, 40, 30, 20, 15, 15, 15, 15],
+  "still_limits": [0, 0, 40, 40, 30, 30, 20, 20, 20],
+  "unoccupied_s": 5
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `ok` | `true` when the radar answered at start. When it is `false`, all other fields except `v` are `null`. |
+| `max_move_zone`, `max_still_zone` | The farthest zone the radar uses for a moving and for a still target. |
+| `move_limits`, `still_limits` | The energy limit of zones 0 to 8, always 9 numbers. |
+| `unoccupied_s` | How long the radar itself waits after the last detection before it reports no target. This is not the empty-room timeout of AURA. |
+
+The message is sent with `"ok": false` too, because its presence tells a dashboard that this firmware knows `radar_live`.
+
 ## 4. Messages to the device
 
 ### 4.1 `cmd`
@@ -169,12 +215,14 @@ Every command has an `id` chosen by the sender, so the answer can be matched.
 | `ir_send` | `code_name` | Sends a learned code (TV, fan). Only names already stored on the device. **Not in this version**: refused as `unsupported`. |
 | `ir_learn` | `code_name` | Next code heard by the receiver is stored under this name. **Not in this version**: refused as `unsupported`. |
 | `ping` | none | Device answers `ok: true` on `cmd/result`. |
+| `radar_live` | none | Starts live radar data on `radar/live` (section 3.5) for **60 seconds** from now. Device answers `ok: true` on `cmd/result`. |
 
 Rules of this version:
 
 - `id` is required: a string of 1 to 32 characters. `v` must be the number 1.
 - A `type` that is not in the table is refused as `invalid`.
 - The safety gate treats `app` like the button: a command to turn the AC **off** is always allowed. A command to turn it **on** is refused during the compressor rest (`compressor_wait`) and, with the other safety rules, when no code is learned or another command went out less than 2 s ago. See [ARCHITECTURE.md](../design/ARCHITECTURE.md) section 7.
+- `radar_live` again while a session runs starts a new 60 seconds. There is no stop command: without a renewal the session ends by itself. Other fields in the message are ignored. It never touches the AC, the safety gate, the automation, or presence.
 - A message on `cmd` with the **retain flag** is ignored (section 2).
 - The device does not remember an `id`: if the broker delivers the same QoS 1 command twice, it is acted on twice (the 2 s `too_fast` rule is the only protection). Send each command once.
 
@@ -256,3 +304,4 @@ If history (PRD FR-17) is stored in Supabase, a server-side job (not the device)
 | 0.1 | 20 Dec 2026 | First draft. |
 | 0.2 | 21 Dec 2026 | Reasons are now `compressor_wait`, `too_fast`, `no_code`, `boot_grace`, `presence_unknown`, `presence_degraded`, `sensor_error`, `off_code_not_real`, `automation_on`, `unsupported`, `invalid` (`unknown_code` removed). Event `cmd_held` removed: a refused command is not held. `cmd_refused` gets `source`, `id`, `retry_after_s`, `field`. `ac.mode`, `ac.setpoint_c`, `ac.fan` are `null` in this version, and an `ac_set` with them is refused as `unsupported`. A retained `cmd` is ignored, and the device uses a clean session. `config`: which fields are applied (in RAM) and which are ignored, `config/current.ignored`, all-or-nothing, 512-byte limit. `cmd/result`: `ok: true` form, no `reason` when ok. |
 | 0.2 | 21 Dec 2026 | Editorial only, the message format is unchanged: the hosted broker is EMQX Cloud Serverless (TLS, username and password), and TLS may be off only for a LAN test broker. |
+| 0.3 | 24 Dec 2026 | New command `radar_live` and new topics `radar/live` (live radar data, stops by itself after 60 seconds) and `radar/setup` (the radar's own settings, retained, read-only). `telemetry` every 15 s instead of 30 s. Existing messages do not change, so `v` stays 1. |

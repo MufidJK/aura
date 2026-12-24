@@ -50,6 +50,46 @@ const char *radarTargetText(RadarTarget target) {
   return nullptr;
 }
 
+// target, moving_cm, and still_cm, the same in telemetry (in "radar") and in radar/live.
+// A distance is sent only when the target has that part; all three are null when !ok.
+void setRadarTarget(JsonObject object, bool ok, RadarTarget target, uint16_t movingCm,
+                    uint16_t stillCm) {
+  const bool movingShown = ok && (target == RadarTarget::Moving || target == RadarTarget::Both);
+  const bool stillShown = ok && (target == RadarTarget::Still || target == RadarTarget::Both);
+  setText(object["target"], ok ? radarTargetText(target) : nullptr);
+  if (movingShown) {
+    object["moving_cm"] = movingCm;
+  } else {
+    object["moving_cm"] = nullptr;
+  }
+  if (stillShown) {
+    object["still_cm"] = stillCm;
+  } else {
+    object["still_cm"] = nullptr;
+  }
+}
+
+// lux and lux_ok, the same in telemetry and in radar/live.
+void setLux(JsonDocument &doc, bool ok, int32_t tenths) {
+  if (ok) {
+    doc["lux"] = fromTenths(tenths);
+  } else {
+    doc["lux"] = nullptr;
+  }
+  doc["lux_ok"] = ok;
+}
+
+// A list with one number per radar zone, or null when !ok.
+void setZones(JsonDocument &doc, const char *key, bool ok,
+              const uint8_t (&values)[kRadarZoneCount]) {
+  if (!ok) {
+    doc[key] = nullptr;
+    return;
+  }
+  JsonArray list = doc[key].to<JsonArray>();
+  for (const uint8_t value : values) list.add(value);
+}
+
 // The words of PresenceState in SCHEMA.md, or nullptr for a value outside the four.
 const char *presenceText(PresenceState state) {
   switch (state) {
@@ -108,12 +148,7 @@ bool buildTelemetry(const TelemetryData &data, char *out, size_t size) {
   setText(doc["temp_sensor"], data.tempSensor);
   doc["temp_ok"] = data.tempOk;
 
-  if (data.luxOk) {
-    doc["lux"] = fromTenths(data.luxTenths);
-  } else {
-    doc["lux"] = nullptr;
-  }
-  doc["lux_ok"] = data.luxOk;
+  setLux(doc, data.luxOk, data.luxTenths);
 
   if (data.outletOk) {
     doc["outlet_temp_c"] = fromTenths(data.outletTenthsC);
@@ -125,27 +160,7 @@ bool buildTelemetry(const TelemetryData &data, char *out, size_t size) {
   setText(doc["presence"], presenceText(data.presence));
 
   JsonObject radar = doc["radar"].to<JsonObject>();
-  if (data.radarOk) {
-    setText(radar["target"], radarTargetText(data.radarTarget));
-    const bool movingShown =
-        data.radarTarget == RadarTarget::Moving || data.radarTarget == RadarTarget::Both;
-    const bool stillShown =
-        data.radarTarget == RadarTarget::Still || data.radarTarget == RadarTarget::Both;
-    if (movingShown) {
-      radar["moving_cm"] = data.radarMovingCm;
-    } else {
-      radar["moving_cm"] = nullptr;
-    }
-    if (stillShown) {
-      radar["still_cm"] = data.radarStillCm;
-    } else {
-      radar["still_cm"] = nullptr;
-    }
-  } else {
-    radar["target"] = nullptr;
-    radar["moving_cm"] = nullptr;
-    radar["still_cm"] = nullptr;
-  }
+  setRadarTarget(radar, data.radarOk, data.radarTarget, data.radarMovingCm, data.radarStillCm);
   radar["ok"] = data.radarOk;
 
   return finish(doc, out, size);
@@ -237,5 +252,40 @@ bool buildConfigCurrent(const ConfigCurrentData &data, char *out, size_t size) {
   JsonArray ignored = doc["ignored"].to<JsonArray>();
   if (data.ignoredScreenOffWhenDark) ignored.add("screen_off_when_dark");
   if (data.ignoredSchedules) ignored.add("schedules");
+  return finish(doc, out, size);
+}
+
+bool buildRadarLive(const RadarLiveData &data, char *out, size_t size) {
+  JsonDocument doc;
+  doc["v"] = kSchemaVersion;
+  setTs(doc, data.ts);
+  doc["ok"] = data.radarOk;
+  setRadarTarget(doc.as<JsonObject>(), data.radarOk, data.radarTarget, data.radarMovingCm,
+                 data.radarStillCm);
+  const bool energiesShown = data.radarOk && data.energiesOk;
+  setZones(doc, "move_energy", energiesShown, data.moveEnergy);
+  setZones(doc, "still_energy", energiesShown, data.stillEnergy);
+  setLux(doc, data.luxOk, data.luxTenths);
+  return finish(doc, out, size);
+}
+
+bool buildRadarSetup(const RadarSetupData &data, char *out, size_t size) {
+  JsonDocument doc;
+  doc["v"] = kSchemaVersion;
+  doc["ok"] = data.ok;
+  if (data.ok) {
+    doc["max_move_zone"] = data.maxMoveZone;
+    doc["max_still_zone"] = data.maxStillZone;
+  } else {
+    doc["max_move_zone"] = nullptr;
+    doc["max_still_zone"] = nullptr;
+  }
+  setZones(doc, "move_limits", data.ok, data.moveLimits);
+  setZones(doc, "still_limits", data.ok, data.stillLimits);
+  if (data.ok) {
+    doc["unoccupied_s"] = data.unoccupiedS;
+  } else {
+    doc["unoccupied_s"] = nullptr;
+  }
   return finish(doc, out, size);
 }
