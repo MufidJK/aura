@@ -1,6 +1,6 @@
 import type { CurrentConfig } from './messages.ts'
 
-/** The two messages that the dashboard sends (SCHEMA v0.2, section 4). Only this file makes them. */
+/** The messages that the dashboard sends (SCHEMA v0.3, section 4). Only this file makes them. */
 
 export type Power = 'on' | 'off'
 /** The three settings that this version of the device applies. */
@@ -24,6 +24,11 @@ export function newCommandId(): string {
 /** `mode`, `setpoint_c`, or `fan`, even as null, would make the device refuse the command. */
 export function buildAcSet(id: string, power: Power): string {
   return JSON.stringify({ v: 1, id, type: 'ac_set', power })
+}
+
+/** Live radar data for 60 s from now. It never touches the AC. */
+export function buildRadarLive(id: string): string {
+  return JSON.stringify({ v: 1, id, type: 'radar_live' })
 }
 
 /** Always all three settings: the device keeps nothing, and the broker keeps only the last message. */

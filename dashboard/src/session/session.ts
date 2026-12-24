@@ -1,6 +1,7 @@
 import type { BrokerUrl } from '../connection/broker-url.ts'
 import type { ConnectionState, OpenTransport, SentMessage, Transport } from '../connection/transport.ts'
 import { buildAcSet, buildConfig, isTimeoutAllowed, newCommandId, type Power } from '../contract/outgoing.ts'
+import type { DeviceMessage } from '../contract/messages.ts'
 import { createMessageParser } from '../contract/parse.ts'
 import { acBlock, ANSWER_MS, followCommand, giveUp, isWaiting, type AcCommand } from '../device/control.ts'
 import {
@@ -10,6 +11,7 @@ import {
   reduce,
   type DeviceState,
 } from '../device/reduce.ts'
+import { deviceOnline } from '../device/selectors.ts'
 import {
   followSettings,
   giveUpSettings,
@@ -18,8 +20,13 @@ import {
   type SettingChoice,
   type SettingsChange,
 } from '../device/settings.ts'
+import { withFrame } from '../radar/history.ts'
+import { framesUntil, limitsOf, toFrame } from '../radar/live.ts'
+import type { RadarFrame, RadarSource } from '../radar/types.ts'
+import { createRadarRequests } from './radar-requests.ts'
 import { clearLogin, loadLogin, saveLogin, type Login, type LoginStores } from './storage.ts'
 import type { Tabs } from './tabs.ts'
+import type { Visibility } from './visibility.ts'
 
 export type LoginError = 'refused' | 'unreachable' | 'address'
 export type RoomConnection = Exclude<ConnectionState, 'refused' | 'closed'>
@@ -37,6 +44,8 @@ export type SessionSnapshot =
       email: string
       command: AcCommand | null
       settings: SettingsChange | null
+      /** The device does not know live radar data. It is not asked until the page is opened again. */
+      radarRefused: boolean
     }
 
 type RoomSnapshot = Extract<SessionSnapshot, { screen: 'room' }>
@@ -48,6 +57,7 @@ export interface SessionOptions {
   openTransport: OpenTransport
   now: () => number
   tabs: Tabs
+  visibility: Visibility
 }
 
 export type Session = ReturnType<typeof createSession>
@@ -66,6 +76,7 @@ const room = (email: string): RoomSnapshot => ({
   email,
   command: null,
   settings: null,
+  radarRefused: false,
 })
 
 /** Waits at most 10 s for the answer to one message, and then makes sure it is not sent again. */
@@ -85,7 +96,7 @@ function createAnswerTimer(onTimeout: () => void) {
 
 /** Login, logout, and the live state of one device. It does not know about React or MQTT. */
 export function createSession(options: SessionOptions) {
-  const { brokerUrl, deviceId, stores, openTransport, now, tabs } = options
+  const { brokerUrl, deviceId, stores, openTransport, now, tabs, visibility } = options
   const parseDeviceMessage = createMessageParser(deviceId)
   const listeners = new Set<() => void>()
   let snapshot: SessionSnapshot = { screen: 'starting' }
@@ -93,9 +104,14 @@ export function createSession(options: SessionOptions) {
   // Raised with every new or ended connection, so that a late call of an old one is ignored.
   let generation = 0
   let stopHearingTabs = () => {}
+  // Not in the snapshot: one frame per second would draw the whole app again.
+  let frames: readonly RadarFrame[] = []
+  const radarPages = new Set<{ onFrame: (frame: RadarFrame) => void }>()
+  let stopWatchingTab = () => {}
 
   const show = (next: SessionSnapshot) => {
     snapshot = next
+    followRadar()
     for (const listener of listeners) listener()
   }
 
@@ -110,10 +126,48 @@ export function createSession(options: SessionOptions) {
     updateRoom(({ settings }) => ({ settings: giveUpSettings(settings) })),
   )
 
+  const radarRequests = createRadarRequests({
+    now,
+    publish: (payload) => transport?.publish('cmd', payload) ?? null,
+    onRefused: () => updateRoom(() => ({ radarRefused: true })),
+  })
+
+  /** Older firmware sends no `radar/setup`. It would refuse, and every member would see that event. */
+  const mayAskRadar = () =>
+    radarPages.size > 0 &&
+    visibility.isVisible() &&
+    snapshot.screen === 'room' &&
+    snapshot.connection === 'connected' &&
+    deviceOnline(snapshot.device) === true &&
+    snapshot.device.radarSetup !== null &&
+    !snapshot.radarRefused
+
+  function followRadar() {
+    radarRequests.follow(mayAskRadar())
+  }
+
+  /** True when the message is only about live radar data. Then the snapshot stays as it is. */
+  const takeRadarMessage = (message: DeviceMessage, retained: boolean): boolean => {
+    if (message.kind === 'radar/live') {
+      // The contract does not retain it. If a broker does, its age is unknown.
+      if (retained || snapshot.screen !== 'room') return true
+      const frame = toFrame(message.body, now())
+      frames = withFrame(frames, frame)
+      for (const { onFrame } of [...radarPages]) onFrame(frame)
+      return true
+    }
+    if (message.kind === 'cmd/result') return !retained && radarRequests.answer(message.body.id, message.body.ok)
+    // The device came or went, maybe in a restart that we did not see: its live session is gone.
+    if (message.kind === 'status' && !retained) radarRequests.follow(false)
+    return false
+  }
+
   const hangUp = () => {
     generation += 1
     commandTimer.stop()
     settingsTimer.stop()
+    radarRequests.follow(false)
+    frames = []
     transport?.disconnect()
     transport = null
   }
@@ -131,6 +185,7 @@ export function createSession(options: SessionOptions) {
         onMessage: (topic, payload, retained) => {
           if (own !== generation) return
           const result = parseDeviceMessage(topic, payload)
+          if (result.ok && takeRadarMessage(result.message, retained)) return
           updateRoom((current) => {
             if (!result.ok) return { device: countRejected(current.device) }
             const { message } = result
@@ -174,7 +229,35 @@ export function createSession(options: SessionOptions) {
     show(loginForm())
   }
 
+  let known: Pick<RadarSource, 'limits'> & { setup: DeviceState['radarSetup'] } = { setup: null, limits: null }
+  const radar: RadarSource = {
+    get limits() {
+      const setup = snapshot.screen === 'room' ? snapshot.device.radarSetup : null
+      // The same object until the setup changes, so that the charts are not drawn for nothing.
+      if (setup !== known.setup) known = { setup, limits: limitsOf(setup) }
+      return known.limits
+    },
+
+    past: (time) => framesUntil(frames, time),
+
+    start(onFrame) {
+      const page = { onFrame }
+      if (radarPages.size === 0) stopWatchingTab = visibility.onChange(followRadar)
+      radarPages.add(page)
+      if (snapshot.screen === 'room' && snapshot.radarRefused) updateRoom(() => ({ radarRefused: false }))
+      followRadar()
+      return () => {
+        if (!radarPages.delete(page) || radarPages.size > 0) return
+        stopWatchingTab()
+        followRadar()
+      }
+    },
+  }
+
   return {
+    /** For the Radar page. What it asks for, and when, stays in here. */
+    radar,
+
     getSnapshot: () => snapshot,
 
     subscribe(listener: () => void) {

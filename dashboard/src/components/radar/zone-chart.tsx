@@ -19,7 +19,8 @@ interface ZoneChartProps {
   title: string
   /** null: no frame yet. */
   energy: readonly number[] | null
-  limits: readonly number[]
+  /** null: nobody knows them. A limit of 0: the radar does not use this zone. */
+  limits: readonly number[] | null
 }
 
 /** The energy in each zone next to its limit. */
@@ -27,7 +28,8 @@ export const ZoneChart = memo(function ZoneChart({ id, title, energy, limits }: 
   const chart = useRef<SVGSVGElement>(null)
   const plot = zonePlot(useWidth(chart))
   const { chosen, handlers } = useChosen(chart, (x) => (energy === null ? null : nearestZone(plot, x)))
-  const zoneAt = (zone: number) => [zone, energy?.[zone] ?? 0, limits[zone] ?? 0] as const
+  const limitOf = (zone: number) => (limits === null ? null : (limits[zone] ?? 0))
+  const zoneAt = (zone: number) => [zone, energy?.[zone] ?? 0, limitOf(zone)] as const
 
   let readout = text.readings.noValue
   let label = `${title}. ${text.readings.noValue}`
@@ -49,7 +51,9 @@ export const ZoneChart = memo(function ZoneChart({ id, title, energy, limits }: 
       handlers={handlers}
       marks={
         <>
-          <path data-slot="limit" d={limitPath(plot, limits)} strokeDasharray={DASHES} className={LIMIT_LINE} />
+          {limits !== null && (
+            <path data-slot="limit" d={limitPath(plot, limits)} strokeDasharray={DASHES} className={LIMIT_LINE} />
+          )}
           {energy !== null && (
             <path
               data-slot="energy"
@@ -60,7 +64,8 @@ export const ZoneChart = memo(function ZoneChart({ id, title, energy, limits }: 
             />
           )}
           {energy?.map((value, zone) => {
-            const detected = isDetected(value, limits[zone] ?? 0)
+            const limit = limitOf(zone)
+            const detected = limit !== null && isDetected(value, limit)
             return (
               <circle
                 key={zone}
@@ -93,12 +98,16 @@ export const ZoneChart = memo(function ZoneChart({ id, title, energy, limits }: 
           <Legend name={text.radar.zones.energy}>
             <path d="M0 6H18" className={ENERGY_LINE} />
           </Legend>
-          <Legend name={text.radar.zones.limit}>
-            <path d="M1 6H17" strokeDasharray={DASHES} className={LIMIT_LINE} />
-          </Legend>
-          <Legend name={text.radar.zones.detected}>
-            <circle cx="9" cy="6" r="5" className="fill-primary" />
-          </Legend>
+          {limits !== null && (
+            <>
+              <Legend name={text.radar.zones.limit}>
+                <path d="M1 6H17" strokeDasharray={DASHES} className={LIMIT_LINE} />
+              </Legend>
+              <Legend name={text.radar.zones.detected}>
+                <circle cx="9" cy="6" r="5" className="fill-primary" />
+              </Legend>
+            </>
+          )}
         </div>
       </div>
     </ChartSection>

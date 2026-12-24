@@ -49,6 +49,8 @@ function show(steps: Step[], { now = T0, connection = 'connected', connectedAt =
       email="member@example.com"
       command={next.command}
       settings={null}
+      radar={{ limits: null, past: () => [], start: () => () => {} }}
+      radarRefused={false}
       theme="system"
       now={next.now}
       onAc={onAc}
@@ -74,15 +76,15 @@ const page = () => document.body.textContent
 
 test('waiting for the first telemetry: the text, and no zeros', () => {
   show([online])
-  expect(screen.getByText('Menunggu data dari alat, paling lama 30 detik')).toBeTruthy()
+  expect(screen.getByText('Menunggu data dari alat, paling lama 15 detik')).toBeTruthy()
   expect(region('Suhu kamar').queryByText(/\d.*°C/)).toBeNull()
   expect(page()).not.toMatch(/\b0\b/)
   expect(line()).toBeNull()
 })
 
-test('a device that sends nothing for 90 s: the promise of 30 s is taken back', () => {
+test('a device that sends nothing for 90 s: the promise of 15 s is taken back', () => {
   show([online], { now: T0 + 91_000 })
-  expect(screen.queryByText(/paling lama 30 detik/)).toBeNull()
+  expect(screen.queryByText(/paling lama 15 detik/)).toBeNull()
   expect(screen.getByText('Belum ada data dari alat. Cek apakah alat menyala.')).toBeTruthy()
 })
 
@@ -111,7 +113,7 @@ describe('device offline', () => {
   test('without any data yet, it does not promise data', () => {
     show([offline])
     expect(screen.getByText(/Belum ada data sejak halaman dibuka/)).toBeTruthy()
-    expect(screen.queryByText(/paling lama 30 detik/)).toBeNull()
+    expect(screen.queryByText(/paling lama 15 detik/)).toBeNull()
   })
 })
 
@@ -125,7 +127,7 @@ test('broker connection lost: banner, and the device is not called online', () =
 test('broker not reachable after a refresh: says what to check', () => {
   show([], { connection: 'unreachable' })
   expect(screen.getByText(/Broker tidak bisa dihubungi/)).toBeTruthy()
-  expect(screen.queryByText(/paling lama 30 detik/)).toBeNull()
+  expect(screen.queryByText(/paling lama 15 detik/)).toBeNull()
 })
 
 test('one failed sensor changes only that value', () => {

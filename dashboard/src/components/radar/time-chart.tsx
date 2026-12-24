@@ -1,6 +1,7 @@
+import { cn } from 'cn'
 import { memo, useRef } from 'react'
 import { linePieces, rangeOf } from '@/radar/selectors.ts'
-import type { TimePoint } from '@/radar/types.ts'
+import { WINDOW_MS, type TimePoint } from '@/radar/types.ts'
 import { formatSecond, formatWhole } from '@/text/format.ts'
 import { luxText, radarDistanceText, text } from '@/text/id.ts'
 import { ChartSection } from './chart-section.tsx'
@@ -15,10 +16,12 @@ interface TimeChartProps {
   unit: 'distance' | 'lux'
   /** Of the last 2 minutes, oldest first. */
   points: readonly TimePoint[]
+  /** false: the newest value is old, so nothing here may say "now". */
+  live: boolean
 }
 
 /** One value in the last 2 minutes. */
-export const TimeChart = memo(function TimeChart({ id, title, unit, points }: TimeChartProps) {
+export const TimeChart = memo(function TimeChart({ id, title, unit, points, live }: TimeChartProps) {
   const chart = useRef<SVGSVGElement>(null)
   const width = useWidth(chart)
   const range = rangeOf(points)
@@ -27,6 +30,8 @@ export const TimeChart = memo(function TimeChart({ id, title, unit, points }: Ti
   const top = axisTop(unit, range?.max ?? 0)
   const axisText = (value: number) => formatWhole(unit === 'distance' ? value / 100 : value)
   const valueText = unit === 'distance' ? radarDistanceText : luxText
+  const { times } = text.radar
+  const pointText = ({ ok, value }: TimePoint) => (value === null && !ok ? times.unknown : valueText(value))
   const plot = timePlot(width, axisText(top))
   const x = (at: number) => timeX(plot, at, newest?.at ?? at)
 
@@ -37,10 +42,14 @@ export const TimeChart = memo(function TimeChart({ id, title, unit, points }: Ti
 
   let readout = text.readings.noValue
   let label = `${title}. ${text.readings.noValue}`
+  let ends = [times.start, times.end]
   if (newest !== undefined) {
-    const now = text.radar.times.now(valueText(newest.value))
-    readout = moment === undefined ? now : text.radar.times.at(formatSecond(moment.at), valueText(moment.value))
-    label = [title, now, range && text.radar.times.range(valueText(range.min), valueText(range.max))]
+    const highest = unit === 'lux' && range !== null ? valueText(range.max) : null
+    const value = highest === null ? pointText(newest) : times.highest(pointText(newest), highest)
+    const latest = live ? times.now(value) : times.at(formatSecond(newest.at), value)
+    if (!live) ends = [formatSecond(newest.at - WINDOW_MS), formatSecond(newest.at)]
+    readout = moment === undefined ? latest : times.at(formatSecond(moment.at), pointText(moment))
+    label = [title, latest, range && times.range(valueText(range.min), valueText(range.max))]
       .filter((part) => part !== null)
       .join('. ')
   }
@@ -54,6 +63,7 @@ export const TimeChart = memo(function TimeChart({ id, title, unit, points }: Ti
       id={id}
       title={title}
       readout={readout}
+      longReadout={unit === 'lux'}
       label={label}
       plot={plot}
       axis={[axisText(top), axisText(top / 2), '0']}
@@ -77,7 +87,7 @@ export const TimeChart = memo(function TimeChart({ id, title, unit, points }: Ti
               cx={x(newest.at)}
               cy={yOf(plot, newest.value, top)}
               r={6}
-              className="fill-primary stroke-background stroke-2"
+              className={cn('stroke-background stroke-2', live ? 'fill-primary' : 'fill-muted-foreground')}
             />
           )}
         </>
@@ -88,8 +98,8 @@ export const TimeChart = memo(function TimeChart({ id, title, unit, points }: Ti
         className="flex justify-between text-muted-foreground"
         style={{ marginLeft: plot.left }}
       >
-        <span>{text.radar.times.start}</span>
-        <span>{text.radar.times.end}</span>
+        <span>{ends[0]}</span>
+        <span>{ends[1]}</span>
       </div>
     </ChartSection>
   )

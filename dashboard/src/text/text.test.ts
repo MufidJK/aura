@@ -10,7 +10,7 @@ import {
   formatTemperature,
   formatWhole,
 } from './format.ts'
-import { eventText, radarLogText, refusedText, text, zoneText } from './id.ts'
+import { eventText, farthestZoneText, radarLogText, refusedText, text, zoneText } from './id.ts'
 
 test('numbers use the Indonesian comma', () => {
   expect(formatTemperature(29.5)).toBe('29,5')
@@ -102,13 +102,31 @@ describe('radar', () => {
     expect(zoneText(0, 0, 0)).toBe('Zona 0: energi 0, tidak dipakai')
     expect(text.radar.strongest(6, 86, 15)).toBe('Terkuat di zona 6: energi 86, batas 15')
   })
+  test('a zone whose limit nobody knows: no claim about it', () => {
+    expect(zoneText(3, 5, null)).toBe('Zona 3: energi 5')
+    expect(text.radar.strongest(6, 86, null)).toBe('Terkuat di zona 6: energi 86')
+  })
+  test('the farthest zone with its distance, and two of them when they differ', () => {
+    expect(farthestZoneText(8, 8)).toBe('8 (6 m)')
+    expect(farthestZoneText(8, 6)).toBe('8 (6 m) dan 6 (4,5 m)')
+    expect(farthestZoneText(7, 7)).toBe('7 (5,25 m)')
+  })
+  test('the light now and the highest one', () => {
+    expect(text.radar.times.now(text.radar.times.highest('120 lux', '1.234 lux'))).toBe(
+      'Sekarang: 120 lux, tertinggi: 1.234 lux',
+    )
+  })
   test('a line of the log has only the kinds that were detected', () => {
     const move = [{ zone: 5, energy: 38, limit: 15 }, { zone: 6, energy: 87, limit: 15 }]
     const still = [{ zone: 6, energy: 48, limit: 20 }]
-    expect(radarLogText(move, still)).toBe('Gerak 5: 38 (15), 6: 87 (15). Diam 6: 48 (20)')
-    expect(radarLogText([], still)).toBe('Diam 6: 48 (20)')
-    expect(radarLogText(move, [])).toBe('Gerak 5: 38 (15), 6: 87 (15)')
-    expect(radarLogText([], [])).toBe('Tidak ada yang terdeteksi')
+    expect(radarLogText('moving', move, still)).toBe('Gerak 5: 38 (15), 6: 87 (15). Diam 6: 48 (20)')
+    expect(radarLogText('still', [], still)).toBe('Diam 6: 48 (20)')
+    expect(radarLogText('moving', move, [])).toBe('Gerak 5: 38 (15), 6: 87 (15)')
+    expect(radarLogText('empty', [], [])).toBe('Tidak ada yang terdeteksi')
+  })
+  test('somebody without a zone in the log is never "nobody"', () => {
+    expect(radarLogText('moving', [], [])).toBe('Bergerak')
+    expect(radarLogText('still', [], [])).toBe('Diam')
   })
 })
 

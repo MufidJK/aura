@@ -1,7 +1,7 @@
 import type { AcSource, StateMessage } from '../contract/messages.ts'
 import { shownTime, type ChangeTime, type DeviceState } from './reduce.ts'
 
-/** Three missed telemetry messages. */
+/** Six telemetry messages: the device sends one every 15 s. */
 export const FRESH_MS = 90_000
 // The screen's clock ticks once per second, so a message can be a little "from the future".
 const CLOCK_TOLERANCE_MS = 5_000

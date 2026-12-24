@@ -1,6 +1,7 @@
 import type {
   DeviceMessage,
   EventMessage,
+  RadarSetup,
   StateMessage,
   StatusMessage,
   TelemetryMessage,
@@ -22,6 +23,8 @@ export interface ChangeTime {
 
 export interface DeviceState {
   status: StatusMessage | null
+  /** When the device came online, or was seen online for the first time. null: offline or unknown. */
+  onlineSince: number | null
   /** The last version seen: the offline message has none. */
   firmware: string | null
   telemetry: { body: TelemetryMessage; receivedAt: number } | null
@@ -35,6 +38,8 @@ export interface DeviceState {
   /** True while no message can have been missed since the last `state`. */
   acFollowed: boolean
   config: Extract<DeviceMessage, { kind: 'config/current' }>['body'] | null
+  /** null: no message, so this firmware does not know live radar data. */
+  radarSetup: RadarSetup | null
   events: DeviceEvent[]
   nextEventKey: number
   rejected: number
@@ -46,12 +51,14 @@ const SOURCES_WITHOUT_EVENT = ['app', 'button', 'local']
 
 export const initialDeviceState: DeviceState = {
   status: null,
+  onlineSince: null,
   firmware: null,
   telemetry: null,
   outletSeen: false,
   ac: null,
   acFollowed: false,
   config: null,
+  radarSetup: null,
   events: [],
   nextEventKey: 0,
   rejected: 0,
@@ -73,7 +80,8 @@ export function reduce(
       // A live status means that the device came or went, so an AC change can have been missed.
       const acFollowed = state.acFollowed && retained
       const firmware = message.body.online ? message.body.fw : state.firmware
-      return { ...state, status: message.body, firmware, acFollowed }
+      const onlineSince = onlineTime(state, message.body, receivedAt, retained)
+      return { ...state, status: message.body, onlineSince, firmware, acFollowed }
     }
     case 'telemetry': {
       // The contract does not retain telemetry. If a broker does, its age is unknown.
@@ -102,10 +110,26 @@ export function reduce(
     }
     case 'config/current':
       return { ...state, config: message.body }
+    case 'radar/setup':
+      return { ...state, radarSetup: message.body }
+    case 'radar/live':
+      // One per second: it has its own way to the Radar page, see session.ts.
+      return state
     case 'cmd/result':
       // An answer belongs to a command of this page: control.ts follows it.
       return state
   }
+}
+
+function onlineTime(
+  state: DeviceState,
+  status: StatusMessage,
+  receivedAt: number,
+  retained: boolean,
+): number | null {
+  if (!status.online) return null
+  // A live status of a device that is already online means that it started again.
+  return retained && state.onlineSince !== null ? state.onlineSince : receivedAt
 }
 
 function addEvent(
@@ -152,7 +176,7 @@ function changeTime(
 
 /** Our own connection to the broker is gone: whether the device is online is unknown again. */
 export function connectionLost(state: DeviceState): DeviceState {
-  return { ...state, status: null, acFollowed: false }
+  return { ...state, status: null, onlineSince: null, acFollowed: false }
 }
 
 export function countRejected(state: DeviceState): DeviceState {

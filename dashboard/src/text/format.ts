@@ -8,6 +8,7 @@ const twoDecimals = new Intl.NumberFormat(LOCALE, {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 })
+const upToTwoDecimals = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 })
 const whole = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 })
 // No time zone is given, so these use the one of the viewer.
 const clock = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' })
@@ -25,6 +26,9 @@ export const formatDistance = (centimetres: number): string =>
 
 /** Metres without the unit, because the radar page sets the "m" in another size. */
 export const formatMetres = (centimetres: number): string => twoDecimals.format(centimetres / 100)
+
+/** Only the decimals that it needs: "6 m", "4,5 m", "5,25 m". */
+export const formatShortMetres = (centimetres: number): string => `${upToTwoDecimals.format(centimetres / 100)} m`
 export const formatSecond = (at: number): string => clockWithSeconds.format(at)
 
 /** Only the time for today, and also the date for any other day. */

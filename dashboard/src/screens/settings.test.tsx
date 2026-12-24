@@ -43,6 +43,8 @@ function show(first: Look = {}) {
       email="member@example.com"
       command={null}
       settings={settings}
+      radar={{ limits: null, past: () => [], start: () => () => {} }}
+      radarRefused={false}
       theme={theme}
       now={now}
       onAc={() => {}}

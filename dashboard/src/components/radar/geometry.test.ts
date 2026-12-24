@@ -13,7 +13,7 @@ import {
 } from './geometry.ts'
 
 const T0 = 1_800_000_000_000
-const point = (secondsAgo: number) => ({ at: T0 - secondsAgo * 1000, value: 1 })
+const point = (secondsAgo: number) => ({ at: T0 - secondsAgo * 1000, ok: true, value: 1 })
 
 describe('zones', () => {
   const plot = zonePlot(394) // 40 px for each zone

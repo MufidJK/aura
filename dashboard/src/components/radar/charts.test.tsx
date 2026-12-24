@@ -37,8 +37,8 @@ function tap(element: Element, clientX: number) {
 }
 
 describe('zone chart', () => {
-  const zoneChart = (energy: number[] | null = ENERGY) => (
-    <ZoneChart id="move" title="Gerakan per zona" energy={energy} limits={LIMITS} />
+  const zoneChart = (energy: number[] | null = ENERGY, limits: number[] | null = LIMITS) => (
+    <ZoneChart id="move" title="Gerakan per zona" energy={energy} limits={limits} />
   )
 
   test('the strongest zone, a filled dot where something is detected, and the limits', () => {
@@ -73,6 +73,34 @@ describe('zone chart', () => {
     expect([...all('energy'), ...all('detected'), ...all('not-detected')]).toEqual([])
     fireEvent.pointerMove(chart(), mouse(zoneAt(3)))
     expect(one('crosshair')).toBeNull()
+  })
+
+  test('limits that nobody knows: no line, nothing detected, and no word about a limit', () => {
+    render(zoneChart(ENERGY, null))
+    expect(readout()).toBe('Terkuat di zona 6: energi 86')
+    expect(chart().getAttribute('aria-label')).toBe(
+      `Gerakan per zona. ${ENERGY.map((energy, zone) => `Zona ${zone}: energi ${energy}`).join('. ')}`,
+    )
+    expect(one('energy')).not.toBeNull()
+    expect(one('limit')).toBeNull()
+    expect(zones('detected')).toEqual([])
+    expect(zones('not-detected')).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
+    fireEvent.pointerMove(chart(), mouse(zoneAt(0)))
+    expect(readout()).toBe('Zona 0: energi 7')
+  })
+
+  test('the legend names only what the chart can show', () => {
+    const { rerender } = render(zoneChart())
+    const names = () => ['Energi', 'Batas', 'Terdeteksi'].filter((name) => screen.queryByText(name) !== null)
+    expect(names()).toEqual(['Energi', 'Batas', 'Terdeteksi'])
+    rerender(zoneChart(ENERGY, null))
+    expect(names()).toEqual(['Energi'])
+  })
+
+  test('without energies and without limits there is only the grid', () => {
+    render(zoneChart(null, null))
+    expect(readout()).toBe('Belum ada data')
+    expect(chart().querySelectorAll('[data-slot]')).toHaveLength(0)
   })
 
   test('a mouse chooses until it leaves', () => {
@@ -166,12 +194,21 @@ describe('time chart', () => {
   const seconds = (count: number, value: (secondsAgo: number) => number | null, now = T0): TimePoint[] =>
     Array.from({ length: count }, (_, index) => ({
       at: now - (count - 1 - index) * 1000,
+      ok: true,
       value: value(count - 1 - index),
     }))
-  const distance = (points: TimePoint[]) => (
-    <TimeChart id="distance" title="Jarak (meter)" unit="distance" points={points} />
+  const distance = (points: TimePoint[], live = true) => (
+    <TimeChart id="distance" title="Jarak (meter)" unit="distance" points={points} live={live} />
   )
-  const lux = (points: TimePoint[]) => <TimeChart id="lux" title="Cahaya (lux)" unit="lux" points={points} />
+  const lux = (points: TimePoint[], live = true) => (
+    <TimeChart id="lux" title="Cahaya (lux)" unit="lux" points={points} live={live} />
+  )
+  /** The radar gave nothing in these seconds. */
+  const broken = (points: TimePoint[], from: number, to = from) =>
+    points.map((point) =>
+      point.at >= T0 - from * 1000 && point.at <= T0 - to * 1000 ? { ...point, ok: false, value: null } : point,
+    )
+  const pieces = () => one('line')?.getAttribute('d')?.match(/M/g)?.length
   // 352 px for 120 s, from 34 to 386.
   const ago = (secondsAgo: number) => LEFT + 386 - (secondsAgo / 120) * 352
   const axis = () => [...chart().querySelectorAll('text')].map((label) => label.textContent)
@@ -200,7 +237,7 @@ describe('time chart', () => {
 
   test('the lux axis grows with the light', () => {
     const { rerender } = render(lux(seconds(3, () => 122)))
-    expect(readout()).toBe('Sekarang: 122 lux')
+    expect(readout()).toBe('Sekarang: 122 lux, tertinggi: 122 lux')
     expect(axis()).toEqual(['200', '100', '0'])
     rerender(lux(seconds(3, () => 3000)))
     expect(axis()).toEqual(['5.000', '2.500', '0'])
@@ -239,6 +276,83 @@ describe('time chart', () => {
     render(distance(seconds(120, (s) => (s === 30 ? null : 441))))
     fireEvent.pointerMove(chart(), mouse(ago(30)))
     expect(readout()).toBe(`${formatSecond(T0 - 30_000)}: tidak ada yang terdeteksi`)
+  })
+
+  test('the radar gave nothing: "no data" and never "nothing detected"', () => {
+    render(distance(broken(seconds(120, () => 441), 30)))
+    fireEvent.pointerMove(chart(), mouse(ago(30)))
+    expect(readout()).toBe(`${formatSecond(T0 - 30_000)}: belum ada data`)
+    cleanup()
+    render(distance(broken(seconds(120, () => 441), 5, 0)))
+    expect(readout()).toBe('Sekarang: belum ada data')
+    expect(chart().getAttribute('aria-label')).toMatch(/^Jarak \(meter\)\. Sekarang: belum ada data\. /)
+    expect(one('newest')).toBeNull()
+  })
+
+  test('a gap where the radar gave nothing', () => {
+    render(distance(broken(seconds(60, () => 300), 30)))
+    expect(pieces()).toBe(2)
+  })
+
+  test('a line over 3 seconds without a message, and a gap over more', () => {
+    const at = (...times: number[]) => times.map((time) => ({ at: T0 + time, ok: true, value: 300 }))
+    const { rerender } = render(distance(at(0, 1000, 4000, 5000)))
+    expect(pieces()).toBe(1)
+    rerender(distance(at(0, 1000, 4001, 5000)))
+    expect(pieces()).toBe(2)
+  })
+
+  test('light: the highest value of the 2 minutes, but not for a chosen moment', () => {
+    const { rerender } = render(lux(seconds(120, (s) => (s === 40 ? 1234 : 120))))
+    expect(readout()).toBe('Sekarang: 120 lux, tertinggi: 1.234 lux')
+    expect(chart().getAttribute('aria-label')).toContain('Sekarang: 120 lux, tertinggi: 1.234 lux. ')
+    // "2.000" on the axis is wider, so this chart starts at 51 and not at 34.
+    fireEvent.pointerMove(chart(), mouse(LEFT + 386 - (30 / 120) * 335))
+    expect(readout()).toBe(`${formatSecond(T0 - 30_000)}: 120 lux`)
+    fireEvent.pointerOut(chart(), mouse(0))
+
+    rerender(lux(seconds(120, (s) => (s === 0 ? null : s === 40 ? 1234 : 120))))
+    expect(readout()).toBe('Sekarang: belum ada data, tertinggi: 1.234 lux')
+    rerender(lux(seconds(120, () => null)))
+    expect(readout()).toBe('Sekarang: belum ada data')
+  })
+
+  test('the light text may use two lines, and the room for them is always there', () => {
+    const { rerender } = render(lux([]))
+    const classes = () => [...one('readout')!.classList]
+    const empty = classes()
+    expect(empty).toContain('min-h-10')
+    expect(empty).not.toContain('truncate')
+    rerender(lux(seconds(3, () => 100_000)))
+    expect(classes()).toEqual(empty)
+    rerender(distance([]))
+    expect(classes()).toContain('truncate')
+  })
+
+  test('old data: times instead of "now", and a muted dot', () => {
+    const time = formatSecond(T0)
+    const ends = () => [...chart().nextElementSibling!.children].map((end) => end.textContent)
+    const { rerender } = render(distance(seconds(120, () => 441)))
+    expect(ends()).toEqual(['2 menit lalu', 'Sekarang'])
+    expect(one('newest')?.classList.contains('fill-primary')).toBe(true)
+
+    rerender(distance(seconds(120, () => 441), false))
+    expect(readout()).toBe(`${time}: 4,41 m`)
+    expect(chart().getAttribute('aria-label')).toContain(`Jarak (meter). ${time}: 4,41 m. `)
+    expect(ends()).toEqual([formatSecond(T0 - 120_000), time])
+    expect(one('newest')?.classList.contains('fill-muted-foreground')).toBe(true)
+    expect(one('newest')?.classList.contains('fill-primary')).toBe(false)
+    expect(document.body.innerHTML).not.toContain('Sekarang')
+
+    rerender(lux(seconds(120, (s) => (s === 40 ? 1234 : 120)), false))
+    expect(readout()).toBe(`${time}: 120 lux, tertinggi: 1.234 lux`)
+    expect(document.body.innerHTML).not.toContain('Sekarang')
+  })
+
+  test('no points: "no data", also when nothing is live', () => {
+    render(lux([], false))
+    expect(readout()).toBe('Belum ada data')
+    expect(chart().getAttribute('aria-label')).toBe('Cahaya (lux). Belum ada data')
   })
 })
 

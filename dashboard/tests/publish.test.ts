@@ -2,7 +2,7 @@
 // moment of the press because our code kept it and sent it again. Real broker, real client.
 import mqtt from 'mqtt'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { buildAcSet, buildConfig } from '../src/contract/outgoing.ts'
+import { buildAcSet, buildConfig, buildRadarLive } from '../src/contract/outgoing.ts'
 import type { DevBroker } from '../tools/broker.ts'
 import { DEV_DEVICE, DEV_MEMBER, freeBroker, pause, until, watch } from './helpers.ts'
 
@@ -38,9 +38,10 @@ async function connected() {
 const cases = [
   ['cmd', buildAcSet('c-1', 'on'), buildAcSet('c-2', 'off')],
   ['config', buildConfig({ empty_off: true, empty_timeout_s: 900, quiet_mode: true }), buildConfig({ empty_off: false, empty_timeout_s: 300, quiet_mode: false })],
+  ['cmd', buildRadarLive('c-3'), buildRadarLive('c-4')],
 ] as const
 
-describe.each(cases)('%s', (kind, first, second) => {
+describe.each(cases)('%s: %s', (kind, first, second) => {
   // The second message proves that the way to the device works again, so "nothing" means something.
   const onlyTheSecondArrives = async (
     dashboard: Awaited<ReturnType<typeof connected>>,

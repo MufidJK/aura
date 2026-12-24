@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest'
+import { buildRadarLive } from '../src/contract/outgoing.ts'
 import { createMessageParser } from '../src/contract/parse.ts'
 import { DeviceSimulator, type Outgoing } from '../tools/device-simulator.ts'
 
@@ -12,7 +13,7 @@ beforeEach(() => {
 const body = (messages: Outgoing[], topic: string) =>
   messages.find((m) => m.topic === `aura/aura-01/${topic}`)?.body as Record<string, any> | undefined
 
-test('everything it can send fits the contract, and only the three states are retained', () => {
+test('everything it can send fits the contract, and only the four states are retained', () => {
   const all: Outgoing[] = [
     device.will(),
     ...device.connect(START),
@@ -26,20 +27,26 @@ test('everything it can send fits the contract, and only the three states are re
     ...device.toggleSensorError(START),
     ...device.pressAcButton('on', START + 200_000).messages,
     ...device.pressAcButton('off', START + 202_000).messages,
+    ...device.receive('cmd', new TextEncoder().encode(buildRadarLive('c-1')), false, START),
+    ...device.tick(START),
+    ...device.toggleRadarError(START),
+    ...device.tick(START),
+    device.telemetry(START),
+    ...device.connect(START),
   ]
   for (const message of all) {
     expect(parse(message.topic, JSON.stringify(message.body))).toMatchObject({ ok: true })
   }
   const retained = new Set(all.filter((m) => m.retain).map((m) => m.topic))
   expect(retained).toEqual(
-    new Set(['status', 'state', 'config/current'].map((kind) => `aura/aura-01/${kind}`)),
+    new Set(['status', 'state', 'config/current', 'radar/setup'].map((kind) => `aura/aura-01/${kind}`)),
   )
 })
 
-test('a connection sends status, state, config, and boot only the first time', () => {
+test('a connection sends status, state, config, radar setup, and boot only the first time', () => {
   const kinds = (messages: Outgoing[]) => messages.map((m) => m.topic.replace('aura/aura-01/', ''))
-  expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current', 'event'])
-  expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current'])
+  expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current', 'radar/setup', 'event'])
+  expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current', 'radar/setup'])
 })
 
 describe('AC button', () => {

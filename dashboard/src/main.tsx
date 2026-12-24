@@ -6,6 +6,7 @@ import { openTransport } from './connection/mqtt-transport.ts'
 import './index.css'
 import { createSession } from './session/session.ts'
 import { createTabs } from './session/tabs.ts'
+import { createVisibility } from './session/visibility.ts'
 
 // vite.config.ts stops the build when this ID is not valid.
 const deviceId = import.meta.env.VITE_AURA_DEVICE_ID || 'aura-01'
@@ -17,6 +18,7 @@ const session = createSession({
   openTransport,
   now: () => Date.now(),
   tabs: createTabs(),
+  visibility: createVisibility(),
 })
 
 createRoot(document.getElementById('root')!).render(

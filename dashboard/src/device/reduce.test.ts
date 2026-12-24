@@ -36,6 +36,37 @@ describe('online', () => {
   })
 })
 
+describe('online since', () => {
+  const on = msg('status', fx.online)
+  const off = msg('status', fx.offline)
+  const since = (state: DeviceState) => state.onlineSince
+  test('the first online status, and nothing while offline or unknown', () => {
+    expect(since(initialDeviceState)).toBeNull()
+    const online = play([[on, T0, true]])
+    expect(since(online)).toBe(T0)
+    expect(since(play([[off, T0 + 1000]], online))).toBeNull()
+    expect(since(connectionLost(online))).toBeNull()
+    expect(since(play([[on, T0 + 9000, true]], connectionLost(online)))).toBe(T0 + 9000)
+  })
+  test('a retained status again changes nothing, a live one means a restart', () => {
+    expect(since(play([[on, T0, true], [on, T0 + 1000, true]]))).toBe(T0)
+    expect(since(play([[on, T0, true], [on, T0 + 1000]]))).toBe(T0 + 1000)
+  })
+})
+
+describe('radar', () => {
+  test('the last setup, retained or not, stays when only our connection is lost', () => {
+    expect(initialDeviceState.radarSetup).toBeNull()
+    const known = play([[msg('radar/setup', fx.radarSetup), T0, true]])
+    expect(known.radarSetup).toEqual(fx.radarSetup)
+    expect(connectionLost(known).radarSetup).toEqual(fx.radarSetup)
+    expect(play([[msg('radar/setup', fx.radarSetupUnknown)]], known).radarSetup).toEqual(fx.radarSetupUnknown)
+  })
+  test('a live message is not part of the device state', () => {
+    expect(play([[msg('radar/live', fx.radarLive)]])).toBe(initialDeviceState)
+  })
+})
+
 describe('freshness', () => {
   const live = play([[msg('status', fx.online)], [telemetry()]])
   test('waiting, live for 90 s, then stale', () => {

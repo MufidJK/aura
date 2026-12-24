@@ -6,12 +6,13 @@ export const WINDOW_MS = 120_000
 
 /** What the radar sees in one second. */
 export interface RadarFrame {
-  at: number // milliseconds
-  distanceCm: number | null // null: nothing is detected
+  at: number // when it arrived, in milliseconds
+  ok: boolean // false: the radar gives nothing. That is not the same as an empty room.
+  distanceCm: number | null // null: nothing is detected, or the radar gives nothing
   moving: boolean
   still: boolean
-  moveEnergy: readonly number[] // 0 to 100, one for each zone
-  stillEnergy: readonly number[]
+  moveEnergy: readonly number[] | null // 0 to 100, one for each zone. null: the radar did not say
+  stillEnergy: readonly number[] | null
   lux: number | null
 }
 
@@ -20,12 +21,13 @@ export interface RadarLimits {
   still: readonly number[] // 0: this zone is not used
 }
 
-/** Where the frames come from. Today the sample, later the device. */
+/** Where the frames come from. */
 export interface RadarSource {
-  limits: RadarLimits
-  /** The frames of the 2 minutes up to `now`, oldest first. Can be empty. */
-  past(now: number): RadarFrame[]
-  /** One frame per second until the returned function is called. */
+  /** null: the radar did not say. Read it again for each frame, because it can change. */
+  readonly limits: RadarLimits | null
+  /** The frames that were received in the 2 minutes up to `now`, oldest first. Can be empty. */
+  past(now: number): readonly RadarFrame[]
+  /** "The page is open", until the returned function is called. The frames come about once per second. */
   start(onFrame: (frame: RadarFrame) => void): () => void
 }
 
@@ -47,8 +49,11 @@ export interface RadarLogLine {
   still: readonly ZoneHit[]
 }
 
-/** One moment in a time chart. null: there was no value. */
+/** One moment in a time chart. */
 export interface TimePoint {
   at: number
+  /** false: the radar gave nothing in this moment, so there is no value. */
+  ok: boolean
+  /** null with `ok`: no distance, because nothing was detected, or the light sensor failed. */
   value: number | null
 }
