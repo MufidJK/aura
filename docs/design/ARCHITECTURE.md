@@ -165,7 +165,7 @@ flowchart TB
 
 ## 6. Presence logic
 
-**Status: Proposed** (rules written 21 Dec 2026, for Raden's review). Based on the radar guide (block 5), SR-06, and PRD FR-08.
+**Status: Decided** (rules written 21 Dec 2026, approved by Raden on 24 Dec 2026). Based on the radar guide (block 5), SR-06, and PRD FR-08.
 
 Code: `firmware/lib/aura_presence/`. The same eight rules are written at the top of `presence.h`, so the review can be done in one place.
 
@@ -183,7 +183,7 @@ stateDiagram-v2
 The rules, in plain words:
 
 1. **Target seen.** A target is seen when the radar's UART data is fresh and says there is a target, or when the radar's OUT pin (GPIO16) is HIGH. Either source saying "someone is here" is enough. A room wrongly marked "occupied" only keeps the AC running. A room wrongly marked "empty" turns the AC off on a sleeping person. So every doubt goes towards occupied.
-2. **Degraded.** If no UART report arrived recently, the radar is flagged as degraded, and only the OUT pin counts (a stale UART report is ignored, even one that said "target"). The state machine keeps running. The flag is passed on so that the automation, written later, can decide what it may do on a degraded state (open decision 13 in section 12).
+2. **Degraded.** If no UART report arrived recently, the radar is flagged as degraded, and only the OUT pin counts (a stale UART report is ignored, even one that said "target"). The state machine keeps running. The flag is passed on to the automation, which does not turn the AC off on a degraded state (decision 13 in section 12).
 3. **Unknown.** After boot the state is `Unknown`. If a target is seen it becomes `Occupied`. If no target is seen for the full timeout since boot, it becomes `Empty`. Automation never acts on `Unknown` (SR-04; enforced in the later automation change).
 4. **Occupied.** As soon as no target is seen, the state becomes `Leaving`, with no debounce. `Leaving` only means "the empty-room timer is running"; it is not a decision to turn anything off.
 5. **Leaving.** If a target is seen again, the state becomes `Occupied`. If no target is seen for the full timeout since the last time one was seen, it becomes `Empty`. A short radar dropout (a very still sleeper) restarts nothing and empties nothing, as long as a target comes back within the timeout.
@@ -195,7 +195,7 @@ The time is measured with unsigned millisecond arithmetic, so the `millis()` wra
 
 ## 7. Safety gate
 
-**Status: rules Decided (team safety notes section G); implementation Proposed** (written 21 Dec 2026, for Raden's review). This change is not merged before Raden approves it.
+**Status: rules Decided (team safety notes section G); implementation approved** (written 21 Dec 2026, approved by Raden on 24 Dec 2026). The test with a real AC is still open.
 
 Every AC command, whatever its source (button 1, a serial command, the empty-room automation; the network and the schedule later), goes through one function that asks the gate. The gate decides and never sends. If it says Send, the function sends the IR code and tells the gate what went out. Nothing else may fire the IR transmitter.
 
@@ -205,9 +205,9 @@ The gate checks these rules **in this order**. The first one that refuses gives 
 
 1. **No code.** The IR code for this command was not learned. Refused.
 2. **Too fast.** Less than 2 seconds since the last transmission of any command, from any source (Proposed). This protects against a stuck key, a bouncing button, or a loop. Refused, with the time left.
-3. **Compressor rest (SR-01), every source.** An ON less than 3 minutes after the last OFF is refused, with the time left. The last OFF is the latest of: an OFF that AURA sent, an OFF heard from the original remote, and **boot**. AURA cannot know whether the AC was turned off just before a power cut, so after boot it assumes it was. A refused ON is **not** held and sent later: the user asks again when the wait is over (open decision 10, Proposed). The screen and the log show the time left.
+3. **Compressor rest (SR-01), every source.** An ON less than 3 minutes after the last OFF is refused, with the time left. The last OFF is the latest of: an OFF that AURA sent, an OFF heard from the original remote, and **boot**. AURA cannot know whether the AC was turned off just before a power cut, so after boot it assumes it was. A refused ON is **not** held and sent later: the user asks again when the wait is over (decision 10). The screen and the log show the time left.
 4. **Automation never turns the AC on** in this version. Refused.
-5. **Automation only** (SR-02, SR-03, SR-04; open decisions 11 and 13). Refused when: it is less than 2 minutes after boot (Proposed); presence is Unknown; presence is degraded, that is the radar OUT pin only (Proposed); the radar is in error; or the learned OFF code is not a decoded "power off" state. A toggle code, or a raw code that the library cannot read, could turn an AC that is already off ON, so automation sends only a real OFF code.
+5. **Automation only** (SR-02, SR-03, SR-04; decisions 11 and 13). Refused when: it is less than 2 minutes after boot; presence is Unknown; presence is degraded, that is the radar OUT pin only; the radar is in error; or the learned OFF code is not a decoded "power off" state. A toggle code, or a raw code that the library cannot read, could turn an AC that is already off ON, so automation sends only a real OFF code.
 6. **A manual OFF is always allowed** (SR-05), from button 1 and from serial. Only rules 1 and 2 apply to it: no boot grace, no presence condition, no compressor rest.
 7. **Otherwise: send.**
 
@@ -284,13 +284,13 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | 6 | OTA method | Local OTA with a password, or download from a server. | Mufid |
 | 7 | Notification sender | Device sends directly, or a server does. | Mufid |
 | 8 | History storage | On the device or in Supabase. | Mufid |
-| 9 | Buzzer type | Passive piezo (PWM), active module (sounds when LOW), or passive module (sounds when LOW, needs PWM). Firmware supports all three until decided. Firmware: one build flag `AURA_BUZZER_TYPE` in `firmware/platformio.ini`, with the values `AURA_BUZZER_PASSIVE_PIEZO` (1), `AURA_BUZZER_ACTIVE_LOW` (2), and `AURA_BUZZER_PASSIVE_MODULE_LOW` (3); tested on the board 23 Dec 2026: passive module, sounds when LOW. Default in the firmware (Proposed, Raden confirms). | Raden |
-| 10 | Held "on" request after the 3-minute wait | Send automatically, or require the user to ask again. **Proposed (21 Dec 2026): not held; the user asks again.** | Team |
-| 11 | Boot grace period length | Time after boot before automation may act. **Proposed (21 Dec 2026): 2 minutes.** | Team |
+| 9 | Buzzer type | Passive piezo (PWM), active module (sounds when LOW), or passive module (sounds when LOW, needs PWM). Firmware supports all three until decided. Firmware: one build flag `AURA_BUZZER_TYPE` in `firmware/platformio.ini`, with the values `AURA_BUZZER_PASSIVE_PIEZO` (1), `AURA_BUZZER_ACTIVE_LOW` (2), and `AURA_BUZZER_PASSIVE_MODULE_LOW` (3); tested on the board 23 Dec 2026. **Decided (24 Dec 2026, Raden): the blue passive module, sounds when LOW.** It is the default in the firmware. | Raden |
+| 10 | Held "on" request after the 3-minute wait | Send automatically, or require the user to ask again. **Decided (24 Dec 2026, Raden): not held; the user asks again.** | Team |
+| 11 | Boot grace period length | Time after boot before automation may act. **Decided (24 Dec 2026, Raden): 2 minutes.** | Team |
 | 12 | "Too hot" threshold, energy estimate method | Needed for notifications and history. | Team |
-| 13 | Presence when the radar UART is lost (OUT pin only, `degraded`) | May automation turn the AC off on a degraded `Empty`, or wait until the UART is back? **Proposed (21 Dec 2026): automation does not turn the AC off on a degraded state.** | Raden |
+| 13 | Presence when the radar UART is lost (OUT pin only, `degraded`) | May automation turn the AC off on a degraded `Empty`, or wait until the UART is back? **Decided (24 Dec 2026, Raden): automation does not turn the AC off on a degraded state.** | Raden |
 | 14 | TLS for a LAN test broker | **Decided (21 Dec 2026, Raden, SR-10):** TLS may be off only for a LAN test broker (Mosquitto on a laptop on the same WiFi); it is required for any hosted broker. TLS is the default. The firmware enforces it: plain MQTT is refused unless the host is a private IPv4 address or a `.local` name. Order of work: test locally with Mosquitto first, then move to EMQX with TLS. | Raden |
-| 15 | Settings menu on button 1 | **Proposed (23 Dec 2026, Faiz):** held 2 seconds; a short press stays AC on/off; inside the menu button 1 does not switch the AC, and the menu closes by itself after 20 seconds. | Raden |
+| 15 | Settings menu on button 1 | **Decided (24 Dec 2026, Raden; proposed by Faiz):** held 2 seconds; a short press stays AC on/off; inside the menu button 1 does not switch the AC, and the menu closes by itself after 20 seconds. | Raden |
 
 ## 13. Sources
 

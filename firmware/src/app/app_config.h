@@ -47,7 +47,7 @@ constexpr uint8_t kPinIrReceive = 6;    // IR receiver OUT, active LOW, read by 
 constexpr uint8_t kPinOutletProbe = 7;  // DS18B20 data, 4.7 kOhm pull-up
 constexpr uint8_t kPinButton1 = 10;     // AC on/off (short) and settings menu (hold), to GND, internal pull-up, active LOW
 constexpr uint8_t kPinButton2 = 11;     // WiFi setup (long press) and next page, to GND, internal pull-up, active LOW
-constexpr uint8_t kPinBuzzer = 12;      // passive module (open decision 9, Raden confirms)
+constexpr uint8_t kPinBuzzer = 12;      // passive module (decision 9, Raden)
 constexpr uint8_t kPinRtcInt = 13;      // RTC SQW/INT, optional, not used in this version
 
 // ARCHITECTURE.md, section 4: never use 35, 36, 37 (octal PSRAM), 19 and 20 (USB),
@@ -152,8 +152,8 @@ constexpr uint32_t kIrPauseAfterSendMs = 500;
 constexpr uint32_t kLoopWarnMs = 150;
 
 // Decided default: the room counts as empty after 15 minutes without a target
-// (PRD FR-08 and SR-06). The rules are in lib/aura_presence/presence.h (Proposed,
-// for Raden's review). The empty-room automation (lib/aura_ac) acts on the state
+// (PRD FR-08 and SR-06). The rules are in lib/aura_presence/presence.h (approved
+// by Raden, 24 Dec 2026). The empty-room automation (lib/aura_ac) acts on the state
 // Empty only, and only through the safety gate.
 constexpr uint32_t kPresenceEmptyTimeoutMs = 15UL * 60UL * 1000UL;
 static_assert(kPresenceEmptyTimeoutMs >= kPresenceMinTimeoutMs,

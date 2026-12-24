@@ -346,7 +346,7 @@ Warnings:
 
 ### The buzzer type
 
-The default is the blue 3-pin module (open decision 9 in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md): Proposed, Raden confirms). **Warning: a bare piezo needs the other flag, `AURA_BUZZER_PASSIVE_PIEZO`.** Find out which one you have **before you wire it**, with USB unplugged:
+The default is the blue 3-pin module (decision 9 in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md)). **Warning: a bare piezo needs the other flag, `AURA_BUZZER_PASSIVE_PIEZO`.** Find out which one you have **before you wire it**, with USB unplugged:
 
 | Your buzzer | How to tell | Wiring | Build flag |
 |---|---|---|---|
@@ -541,7 +541,7 @@ The program watches itself: if the main loop ever stops for more than 5 seconds 
 
 ### Presence
 
-The application turns the radar data into the **room state**: `unknown`, `occupied`, `leaving`, or `empty`. The rules are written at the top of [lib/aura_presence/presence.h](lib/aura_presence/presence.h) and in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md), section 6. They are **Proposed, for Raden's review** (SR-06), and this change is not merged before he approves it.
+The application turns the radar data into the **room state**: `unknown`, `occupied`, `leaving`, or `empty`. The rules are written at the top of [lib/aura_presence/presence.h](lib/aura_presence/presence.h) and in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md), section 6. Raden approved them on 24 December 2026 (SR-06).
 
 In short:
 
@@ -581,7 +581,7 @@ The radar's own "no one" duration is not changed by the firmware (see block 5): 
 
 ### AC control
 
-The application sends IR codes to the AC. **Every command goes through one safety gate**, and the code has exactly one place that sends (`requestAc()` in [src/app/main.cpp](src/app/main.cpp)). The gate rules are written once at the top of [lib/aura_ac/safety_gate.h](lib/aura_ac/safety_gate.h), and the same text is in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md), section 7. The rules are **decided** (PRD SR-01 to SR-05 and SR-07); this implementation of them is **Proposed, for Raden's review**, and this change is not merged before he approves it.
+The application sends IR codes to the AC. **Every command goes through one safety gate**, and the code has exactly one place that sends (`requestAc()` in [src/app/main.cpp](src/app/main.cpp)). The gate rules are written once at the top of [lib/aura_ac/safety_gate.h](lib/aura_ac/safety_gate.h), and the same text is in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md), section 7. The rules are **decided** (PRD SR-01 to SR-05 and SR-07); Raden approved this implementation on 24 December 2026. **The test with a real AC is still open.**
 
 In short, in this order, the first rule that refuses gives the answer:
 
@@ -673,7 +673,7 @@ Also write down any `WARNING: slow loop` line that appears right after `saved in
 
 The application connects to your WiFi, corrects the clock from the internet (NTP), and talks to an **EMQX Cloud Serverless** broker over TLS, following [SCHEMA.md](../docs/specs/SCHEMA.md) (v0.3, Proposed). **All of it is optional: the device does everything else (sensors, screen, buttons, presence, auto-off, the AC) with no WiFi, no internet, and no broker.** Nothing in the main loop waits for the network.
 
-> **Not tested on a board yet.** This part was written and built, not uploaded. The test list below is for the first run on hardware, and **a command that comes over MQTT can switch the AC: it is not merged before Raden approves it** (it goes through the same safety gate as the button).
+> **Tested on the board on 24 December 2026:** WiFi setup, EMQX over TLS, telemetry, and live radar data on the dashboard. **Not tested yet: a command over MQTT with a real AC** (it goes through the same safety gate as the button), and the rest of the test lists below.
 
 ### 1. Make `secrets.h` (the broker login)
 

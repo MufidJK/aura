@@ -5,7 +5,7 @@
 | Status | **Proposed.** Decisions marked Decided were made by the team; the rest is for review. |
 | Last updated | 24 December 2026 |
 | Owner | Mufid (software) |
-| Message contract | [SCHEMA.md](../specs/SCHEMA.md), **version 0.3** (on the branch `mufid/firmware-radar-live` until it is merged) |
+| Message contract | [SCHEMA.md](../specs/SCHEMA.md), **version 0.3** |
 | Visual design | [dashboard/DESIGN.md](../../dashboard/DESIGN.md) |
 
 How the dashboard works, how it stays safe, and in which order it is built. Labels are the same as in [ARCHITECTURE.md](ARCHITECTURE.md): **Decided**, **Proposed**, **Open**.

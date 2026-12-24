@@ -1,5 +1,5 @@
 // The values of the AURA_BUZZER_TYPE build flag, set in platformio.ini.
-// Which buzzer the device gets is open decision 9 in ARCHITECTURE.md (Raden).
+// Which buzzer the device gets is decision 9 in ARCHITECTURE.md: the passive module.
 
 #pragma once
 
