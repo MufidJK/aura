@@ -74,8 +74,10 @@ void buildHome(const StatusData &data, ScreenLines &lines) {
   // "Room  " is 6 characters, so the text has 15: the longest one, "leaving 120m OUT",
   // is already cut to 15 by formatPresence().
   setRow(lines, 5, "Room  %s", presence);
-  // 21 characters: the whole width.
-  setRow(lines, 6, "AC not controlled yet");
+  // At most 19 characters ("AC learn: press btn").
+  char ac[kAcLineSize];
+  formatAcLine(ac, sizeof(ac), data.acLearning, data.acPower, data.acAutoEnabled);
+  setRow(lines, 6, "%s", ac);
 }
 
 void buildSensors(const StatusData &data, ScreenLines &lines) {

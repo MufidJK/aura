@@ -417,13 +417,14 @@ Part D of the wiring guide (all blocks running together for 30 minutes) is done 
 
 ## The application (`aura`)
 
-`aura` is the first version of the real AURA firmware (version `0.1.0-dev`, in `src/app/`). It is a **skeleton**: it reads every sensor together, shows the values on the OLED and in the serial log, and runs the two buttons and the buzzer.
+`aura` is the real AURA firmware (version `0.1.0-dev`, in `src/app/`), growing one pull request at a time. It reads every sensor together, shows the values on the OLED and in the serial log, runs the two buttons and the buzzer, decides the room state (see [Presence](#presence)), and **controls the AC by IR through a safety gate** (see [AC control](#ac-control)).
 
 **What it does not do yet:**
 
-- **No AC control.** It sends no IR and decides nothing about the AC. IRremoteESP8266 is not even part of this environment, and GPIO5 (the IR transmitter) is set LOW at the very first line of `setup()` and never written again.
-- **Nothing acts on the room state.** The application decides it (see [Presence](#presence)), but there is no automation, no AC controller, and no safety gate yet. They come in the next change.
-- **No WiFi, Bluetooth, MQTT, OTA, or NTP**, and nothing is written to flash. Settings (quiet mode, the presence timeout) are kept in RAM and are lost at reset.
+- **No stored IR codes.** The codes learned from the AC remote live in RAM and are lost at reset: learn them again after every reset. The next change stores them in flash.
+- **Nothing beyond on and off.** No temperature, mode, or fan control (it only replays the two learned codes), no schedules, and no other IR devices.
+- **No WiFi, Bluetooth, MQTT, OTA, or NTP**, and nothing is written to flash. Settings (quiet mode, the presence timeout, auto on/off) are kept in RAM and are lost at reset.
+- **No AC command at boot** (SR-04). GPIO5 (the IR transmitter) is set LOW at the very first line of `setup()`, and the build stops with an error if the QC-only LED test flag `AURA_IR_QC_MODE` is ever set for it (SR-07).
 
 ### Build and upload
 
@@ -450,7 +451,7 @@ The monitor answers `Time set:` with the time in WIB and UTC. The clock keeps UT
 
 | Button | Press | Does |
 |---|---|---|
-| 1 (GPIO10) | Any press | Short beep, wakes the screen, and shows `AC control: coming in a later version` for 3 seconds. Nothing else: it does not touch the AC. |
+| 1 (GPIO10) | Short press | Wakes the screen and toggles the AC **through the safety gate**: if the AC is known to be on, or its state is unknown, it asks for OFF (always allowed); if it is known to be off, it asks for ON (refused for 3 minutes after an OFF or after boot). Two beeps if the code was sent, three if it was refused, and a 3-second notice on the screen. |
 | 2 (GPIO11) | Short press | Next screen page, and wakes the screen. |
 | 2 (GPIO11) | Hold 5 seconds | Two beeps, and shows `WiFi setup: coming in a later version` for 3 seconds. |
 
@@ -462,7 +463,7 @@ The OLED has three pages. Button 2 (or the `page` command) goes to the next one,
 
 | Page | Shows |
 |---|---|
-| 1, home | Time (WIB), room temperature and humidity, the radar's target state and distance, the room state (`Room  occupied`), and `AC not controlled yet` |
+| 1, home | Time (WIB), room temperature and humidity, the radar's target state and distance, the room state (`Room  occupied`), and the AC line (`AC on   auto on`, `AC off  auto off`, `AC ?    auto on`, or `AC learn: press btn` while a code is being learned) |
 | 2, sensors | Light (lux), probe temperature, the radar's distances and energies and its OUT pin, and the room sensor name (DHT22 or SHT31) |
 | 3, system | Firmware version, uptime, free heap, reset reason, and the sensors that are in error |
 
@@ -483,6 +484,12 @@ Type a command and press **Enter**:
 | `page` | Next screen page. |
 | `presence timeout` | Shows the empty-room timeout. |
 | `presence timeout <minutes>` | Sets the empty-room timeout, from 1 to 120 whole minutes. Kept in RAM only: **lost at reset**, back to 15 minutes. For tests. |
+| `ac on`, `ac off` | Sends the learned ON or OFF code, through the safety gate (source `serial`). |
+| `ac learn on`, `ac learn off` | Listens for 15 seconds and learns the next valid code from the AC remote as the ON or OFF code. |
+| `ac cancel` | Stops learning. |
+| `ac codes` | Shows what is learned: protocol, bits, the power state the code says, and whether the OFF code is a real off. |
+| `ac forget` | Forgets both learned codes. |
+| `auto on`, `auto off` | Empty-room auto-off on or off (default on). Kept in RAM only: lost at reset. |
 
 The program watches itself: if the main loop ever stops for more than 5 seconds (the core's loop watchdog), the device restarts, and the reset reason then says `task watchdog`.
 
@@ -509,7 +516,7 @@ What you see:
 | Every change, in the log | `presence: occupied -> leaving (source: radar UART) \| 2026-12-22 14:32:05 WIB \| up 1234 s`. The source can be `OUT pin only, radar UART stale`. The WIB time is left out if the clock is not set. |
 | `status` | A `presence:` part: the state, the time left until empty, the timeout, the source, the time since the last target, whether a target was ever seen, and the number of changes since boot |
 
-The room state is **not used for anything yet**: the AC is not controlled, and the home page still says `AC not controlled yet`.
+The empty-room automation acts on the state `empty` only, and only through the safety gate: see [AC control](#ac-control).
 
 #### Tuesday presence test
 
@@ -525,6 +532,68 @@ This is acceptance test 4 of the PRD (section 10) with a short timeout. Run `aur
 **Write down every `leaving` that appears while someone was in the room**: the time (the log line has it) and what the person was doing. This is what Raden needs to judge whether 15 minutes is the right default. Also write down any `occupied` that appears with nobody in the room (fan, AC swing, curtain, or a loose OUT wire).
 
 The radar's own "no one" duration is not changed by the firmware (see block 5): note it with the other results.
+
+### AC control
+
+The application sends IR codes to the AC. **Every command goes through one safety gate**, and the code has exactly one place that sends (`requestAc()` in [src/app/main.cpp](src/app/main.cpp)). The gate rules are written once at the top of [lib/aura_ac/safety_gate.h](lib/aura_ac/safety_gate.h), and the same text is in [ARCHITECTURE.md](../docs/design/ARCHITECTURE.md), section 7. The rules are **decided** (PRD SR-01 to SR-05 and SR-07); this implementation of them is **Proposed, for Raden's review**, and this change is not merged before he approves it.
+
+In short, in this order, the first rule that refuses gives the answer:
+
+1. **No code learned** for this command: refused.
+2. **Too fast**: less than 2 seconds since the last transmission, from any source: refused.
+3. **Compressor rest** (SR-01): an ON less than **3 minutes** after the last OFF is refused, for every source. The last OFF is an OFF that AURA sent, an OFF heard from the original remote, or **the boot** (after a power cut AURA cannot know when the AC was turned off, so it assumes just now). A refused ON is not remembered: ask again when the wait is over.
+4. **Automation never turns the AC on.** It only ever sends OFF.
+5. **Automation only** (SR-02 to SR-04): refused within 2 minutes of boot, while the room state is `unknown`, while presence is degraded (radar UART stale, OUT pin only), while the radar is in error, and when the learned OFF code is not a real off (see below).
+6. **A manual OFF is always allowed** (SR-05), from button 1 and from serial: only rules 1 and 2 apply.
+7. Otherwise the code is sent.
+
+Nothing is sent at boot (SR-04), and GPIO5 is LOW whenever nothing is being sent (SR-07).
+
+#### Learn the codes
+
+The codes are learned from your own AC remote. Learning listens for **15 seconds** on the IR receiver (GPIO6).
+
+| Step | You type | You do |
+|---|---|---|
+| 1 | `ac learn off` | Point the original remote at AURA and press its **OFF** button. |
+| 2 | `ac learn on` | Press its **ON** button. |
+| 3 | `ac codes` | Read the result: the protocol name, the number of bits, the power state the code says, and `OFF code is a real off: yes` or `no`. It also warns when the ON and OFF codes are the same (a remote that only toggles). |
+
+A code is refused (and not stored) when it is too short, too long for the buffer, a repeat signal, or when it contradicts what is being learned (for example an ON code while learning OFF). The log says why. **The codes live in RAM only: after every reset, learn them again.** The next change stores them in flash.
+
+**A real off.** Automatic off is only allowed when the learned OFF code is one the library can decode as "power off". Many remotes have one power button that toggles: its code, replayed to an AC that is already off, would switch it **on**. For such a remote (or one with a raw code the library cannot read), `ac codes` says `OFF code is a real off: no`, the empty-room auto-off is refused with `off code not a real off`, and only the manual OFF works. This is on purpose.
+
+#### What you see
+
+| Where | Text |
+|---|---|
+| Screen, page 1, line 6 | `AC on   auto on`, `AC off  auto off`, `AC ?    auto on` (`?` = AURA does not know the AC state yet), or `AC learn: press btn` while learning. The AC state is **what AURA last sent or heard**, not a measurement. |
+| Log, every command | `ac: off requested by button -> sent` or `ac: on requested by serial -> refused: compressor rest, 2 min 40 s left` |
+| Log, the original remote | `ir: heard the original remote: AC power on.` (AURA keeps its idea of the AC state in step with the remote) |
+| Log, automation | The same `ac:` line, with the source `automation`: `ac: off requested by automation -> sent (...)` or `-> refused: boot grace`. Automation beeps once when it sends and is silent when refused. |
+| `status` | An `AC:` part: the known power state and where it came from (`AC: known power on (from heard)`; the source is `boot`, `sent`, or `heard`), the last OFF, the compressor wait left, the learned codes, `OFF code is a real off: yes` or `no`, learning, auto-off enabled or disabled, the last automation attempt with its verdict, and the number of transmissions since boot |
+
+**Empty-room auto-off.** When the room state becomes `empty`, the automation asks for **one** OFF per empty period, through the gate. If the gate refuses it (for example the boot grace), it does not try again in that period, except after `too fast`. If someone turns the AC **on** with the original remote during an empty period, AURA hears it and does not switch it off again in that period. `auto off` turns the automation off; `auto on` turns it on (the default). Both are lost at reset.
+
+#### A send blocks the program for a moment
+
+The ESP32-S3 makes the 38 kHz carrier in software, so while a code is being sent, nothing else runs. This is an **estimate, not a measurement**: about 0.2 to 0.6 seconds for an AC message, and 0.6 to 1.0 second for the longest raw replay (1024 timings). The watchdog limit is 5 seconds. So **a `slow loop` warning in the log right after a send is expected**; it names the step `IR send/receive`. After a send the receiver is paused for 0.5 seconds so that AURA does not decode its own transmission. A reflection of it may still be heard: if a `heard` line appears right after a send, write it down.
+
+#### Wednesday AC test (with a real AC, Raden present)
+
+This test sends IR to a real AC, and the safety rules are Raden's. **Do not run it without him in the room.** AURA only transmits IR (5 V side); nothing in this test touches the 220 V side.
+
+1. **Learn the codes.** Run `aura` ([Build and upload](#build-and-upload)). Type `ac learn off`, press OFF on the original remote; type `ac learn on`, press ON. Type `ac codes`. Write down the protocol name, and `OFF code is a real off: yes` or `no`.
+2. **Compressor rest after boot.** Within 3 minutes of the reset, type `ac on`. It must be **refused** with the time left.
+3. **ON after the wait.** After 3 minutes from the reset, type `ac on`. The AC turns on. The screen shows `AC on`.
+4. **OFF, then ON at once.** Type `ac off`: the AC turns off. Type `ac on` at once: it must be **refused**, with about 3 minutes left.
+5. **Button 1.** After the wait, press button 1: it toggles the AC through the same rules (two beeps when sent, three when refused).
+6. **The original remote.** Turn the AC on with the original remote. The log must say `heard the original remote: AC power on`, and `status` must show `AC: known power on (from heard)`. Write down any state that AURA heard wrongly.
+7. **Auto-off.** Type `presence timeout 1`. With the AC on, at least 2 minutes after the reset, leave the room. About 1 minute after the state becomes `empty`, the AC must turn **off** by itself (only if `OFF code is a real off: yes`; otherwise `status` says why it did not).
+8. **One OFF per empty period.** Come back, turn the AC on with the original remote, and leave again: one OFF per empty period, and never a loop of OFF commands.
+9. **Degraded presence.** Unplug USB. Remove the wire from the radar TX to GPIO18. Plug USB in, learn the codes again, type `presence timeout 1`, and leave: presence is degraded (`OUT` on the screen) and the automation must refuse with `presence degraded`. **Put the wire back with USB unplugged.**
+
+At the end, type `presence timeout 15` or press the reset button. **Tell the testers to write down:** the protocol name of the AC, any wrong `heard` state, and the longest loop after a send (the `slow loop` line).
 
 ## Part D: all blocks together
 
@@ -572,7 +641,7 @@ What is tested and how to add a test: [test/README.md](test/README.md).
 
 ## Libraries
 
-Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (every library below except IRremoteESP8266, which only `test-block6` uses). Versions are pinned in `platformio.ini` and upgraded only in their own PR.
+Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (every library below except IRremoteESP8266, which only `test-block6` and `aura` use). Versions are pinned in `platformio.ini` and upgraded only in their own PR.
 
 | Library | Version | License | Used for |
 |---|---|---|---|
@@ -592,9 +661,11 @@ Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (
 firmware/
   platformio.ini                     build settings and environments
   lib/
+    aura_ac/                         AC safety gate, empty-room automation, and learned-code checks (plain C++, unit-tested)
     aura_buzzer/                     beep patterns and buzzer driver
     aura_clock/                      DS3231 clock (UTC) and the time command (WIB)
     aura_input/                      button debounce and long press
+    aura_ir/                         IR code capture, learning, and send (IRremoteESP8266; device only)
     aura_light/                      BH1750 light sensor
     aura_outlet_probe/               DS18B20 probe at the AC outlet
     aura_presence/                   presence logic: occupied, leaving, empty, and the timeout

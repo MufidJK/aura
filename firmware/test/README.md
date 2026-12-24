@@ -11,14 +11,16 @@ Only code that is pure C++ (no Arduino, no pins, no `millis()` call inside it). 
 | `test_beep_player` | `lib/aura_buzzer/beep_player` | Beep patterns, start and stop, the `millis()` wrap |
 | `test_button` | `lib/aura_input/button` | Debounce, short and long press, a button stuck at boot, the `millis()` wrap |
 | `test_ds18b20_scratchpad` | `lib/aura_outlet_probe/ds18b20_scratchpad` | CRC check, temperature decoding, power-on value, out-of-range |
-| `test_health` | `src/app/health` | Loop timing record: slow loops, longest loop, step descriptions, short buffers |
+| `test_empty_room_automation` | `lib/aura_ac/empty_room_automation` | When the empty-room automation wants an OFF: one attempt per empty period, a retry after `too fast` only, no attempt when the AC is known off or was turned off in the period, enable and disable, the status accessors |
+| `test_health` | `src/app/health` | Loop timing record: slow loops, longest loop, step descriptions (including the IR send and receive step), short buffers |
 | `test_ld2410_parser` | `lib/aura_radar/ld2410_*` | Radar frames, ACKs and commands, bad frames and how they are counted |
 | `test_line_reader` | `src/app/line_reader` | Serial input lines, overflow, line endings |
 | `test_power_guard` | `src/hwtest/block6_ir/power_guard` | The 3-minute rule and `force` |
 | `test_presence` | `lib/aura_presence/presence` | The room state (`unknown`, `occupied`, `leaving`, `empty`): the empty-room timeout to the millisecond, a short radar dropout, the two sources (UART and OUT pin), a changed timeout, the `millis()` wrap |
-| `test_screen_pages` | `lib/aura_ui/screen_pages` | Text of each screen page, line cutting |
+| `test_safety_gate` | `lib/aura_ac/safety_gate`, `ac_types`, `ac_code_check` | The seven gate rules in their order, with the exact waits: no code, too fast, the 3-minute compressor rest (from an OFF that was sent, an OFF heard from the remote, and boot), automation never turns the AC on, the boot grace, presence unknown or degraded, radar error, an OFF code that is not a real off, a manual OFF always allowed, the `millis()` wrap, and the checks of a learned code |
+| `test_screen_pages` | `lib/aura_ui/screen_pages` | Text of each screen page, line cutting, and the AC line on the home page |
 | `test_screen_power` | `lib/aura_ui/screen_power` | When the screen goes on and off |
-| `test_status_text` | `lib/aura_ui/status_text` | Fixed-width text of temperature, humidity, light, and other values for the screen and serial log |
+| `test_status_text` | `lib/aura_ui/status_text` | Fixed-width text of temperature, humidity, light, and other values for the screen and serial log, and the AC line |
 | `test_temp_humidity_tracker` | `lib/aura_temperature/temp_humidity_tracker` | Valid and invalid readings, error after 3 failures, 60-second expiry, change between readings |
 | `test_time_command` | `lib/aura_clock/time_command` | The `time` command: parsing, WIB to UTC, calendar and leap years |
 

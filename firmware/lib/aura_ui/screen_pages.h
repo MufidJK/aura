@@ -4,14 +4,14 @@
 // drawing itself is in display.h.
 //
 // Page 1, home:    time (WIB), room temperature and humidity, the radar's raw
-//                  target state, the room state ("Room  occupied"), and
-//                  "AC not controlled yet".
+//                  target state, the room state ("Room  occupied"), and the AC
+//                  line ("AC on   auto on", or "AC learn: press btn" while a code
+//                  is being learned).
 // Page 2, sensors: light, probe temperature, radar distances and energies, and
 //                  the name of the room sensor.
 // Page 3, system:  firmware version, uptime, free heap, reset reason, and the
 //                  sensors that are in error.
-// A notice (for example "AC control: coming in a later version") replaces the
-// last two lines of any page.
+// A notice (for example "AC off: sent") replaces the last two lines of any page.
 
 #pragma once
 
@@ -72,6 +72,13 @@ struct StatusData {
   uint8_t presenceState;
   uint32_t presenceSecondsLeft;
   bool presenceDegraded;
+
+  // The AC (lib/aura_ac), as plain values: learning a code now, the numeric
+  // AcPowerState (0 unknown, 1 off, 2 on), and whether empty-room auto-off is
+  // enabled. See formatAcLine().
+  bool acLearning;
+  uint8_t acPower;
+  bool acAutoEnabled;
 
   const char *firmwareVersion;
   uint32_t uptimeSeconds;

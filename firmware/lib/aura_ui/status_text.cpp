@@ -16,6 +16,10 @@ constexpr uint8_t kPresenceOccupied = 1;
 constexpr uint8_t kPresenceLeaving = 2;
 constexpr uint8_t kPresenceEmpty = 3;
 
+// The numbers of AcPowerState in lib/aura_ac/ac_types.h (a test pins them).
+constexpr uint8_t kAcPowerOff = 1;
+constexpr uint8_t kAcPowerOn = 2;
+
 // Copies text into out, with spaces on the left up to width. Always terminated.
 void putRightAligned(char *out, size_t size, const char *text, size_t width) {
   if (out == nullptr || size == 0) return;
@@ -159,6 +163,21 @@ void formatPresence(char *out, size_t size, uint8_t state, uint32_t secondsLeft,
     default:
       snprintf(text, sizeof(text), "?%s", suffix);
       break;
+  }
+  putText(out, size, text);
+}
+
+void formatAcLine(char *out, size_t size, bool learning, uint8_t power, bool autoEnabled) {
+  char text[32];
+  if (learning) {
+    snprintf(text, sizeof(text), "AC learn: press btn");
+  } else {
+    // The numbers of AcPowerState in lib/aura_ac/ac_types.h (a test pins them). The
+    // auto text starts in column 9, so the lines of the three states line up.
+    const char *name = "AC ?   ";
+    if (power == kAcPowerOff) name = "AC off ";
+    if (power == kAcPowerOn) name = "AC on  ";
+    snprintf(text, sizeof(text), "%s %s", name, autoEnabled ? "auto on" : "auto off");
   }
   putText(out, size, text);
 }
