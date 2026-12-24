@@ -16,9 +16,8 @@ constexpr uint8_t kOledAddress = 0x3C;  // ARCHITECTURE.md, section 4
 constexpr int kOledWidth = 128;
 constexpr int kOledHeight = 64;
 
-// One character is 6 x 8 pixels at text size 1.
-static_assert(kScreenColumns * 6 <= kOledWidth, "a line must fit the OLED width");
-static_assert(kScreenRows * 8 == kOledHeight, "the lines must fill the OLED height");
+static_assert(kScreenWidth == kOledWidth && kScreenHeight == kOledHeight,
+              "the layout of screen_pages.h must be made for this OLED");
 
 class Display {
  public:
@@ -36,12 +35,10 @@ class Display {
   // state changes. The picture is kept in the panel while it is off.
   void setPower(bool on);
 
-  // Draws the page of this data, unless it is the same text as the last one
-  // drawn. Returns true if it drew. A full redraw sends 1024 bytes and BLOCKS the
-  // loop for roughly 100 ms at 100 kHz (estimate, not measured: about 1060 bytes
-  // at 9 bit times each, so about 95 ms, plus the six short commands). That is
-  // why the application redraws at most once per second and only when the text
-  // changed.
+  // Draws the screen of this data, unless it looks the same as the last one drawn.
+  // Returns true if it drew. A full redraw always sends the same 1024 bytes, whatever
+  // the text size, and BLOCKS the loop for 100 to 107 ms at 100 kHz (measured on the
+  // board). That is why the application limits how often it redraws.
   bool draw(const StatusData &data);
 
  private:
@@ -54,5 +51,5 @@ class Display {
   bool ready_ = false;
   bool powered_ = true;  // the library switches the panel on in begin()
   bool haveLast_ = false;
-  ScreenLines last_ = {};
+  ScreenLayout last_ = {};
 };

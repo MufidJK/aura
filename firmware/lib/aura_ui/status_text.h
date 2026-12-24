@@ -74,7 +74,8 @@ void formatPresence(char *out, size_t size, uint8_t state, uint32_t secondsLeft,
 // terminating zero. kStatusTextSize is NOT enough for it.
 constexpr size_t kAcLineSize = 22;
 
-// The AC line of the home page (lib/aura_ac): the AC power and the auto-off setting.
+// The AC power and the auto-off setting in one line (lib/aura_ac). The AC page of the
+// screen shows them as two large texts instead.
 // power is the numeric AcPowerState (0 unknown, 1 off, 2 on); this library does not
 // include aura_ac, so the numbers are repeated here and pinned in a test.
 //   "AC on   auto on", "AC off  auto off", "AC ?    auto on"
@@ -96,7 +97,7 @@ struct NetStatus {
   bool mqttPlain = false;    // MQTT runs without TLS (a LAN test broker)
 };
 
-// The network line of the home page, in this order of priority:
+// The network line of the NETWORK page, in this order of priority:
 //   WiFi not connected, nothing stored:  "net: no setup"
 //   WiFi not connected, login stored:    "net: no wifi"
 //   WiFi up, no secrets.h at build time: "net: off (no secrets)"
