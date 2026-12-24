@@ -19,10 +19,22 @@
 //   the very first thing in setup() (SR-07); after that only lib/aura_ir drives it,
 //   and leaves it LOW at the end of every send.
 //
+// Network (this version): WiFi, NTP, and MQTT, all optional (NFR-01):
+// - WiFi is set up from a phone through a hotspot (lib/aura_net/net_portal.h), started by
+//   a long press of button 2 or by itself at boot when no WiFi is stored. The login is
+//   kept by the WiFi stack; the device ID is the only other thing written to flash.
+// - NTP corrects the RTC when it is not set or off by more than 2 s.
+// - MQTT (docs/specs/SCHEMA.md v0.2) needs src/app/secrets.h, which is not in the
+//   repository. Without it everything else works and MQTT says "off".
+// - A command that arrives over MQTT goes through requestAc() and the safety gate like
+//   every other source (AcSource::Network). A retained command is ignored.
+// - Nothing in loop() waits for the network (NFR-03): the connections live in other tasks
+//   and loop() only reads their flags and queues. See the "Network" section below.
+//
 // What it does NOT do, on purpose:
-// - It uses no WiFi, Bluetooth, MQTT, OTA, or NTP, and writes nothing to flash.
-//   Settings (quiet mode, the presence timeout, auto on/off, the learned codes, the
-//   clock aside) live in RAM and are lost at reset.
+// - No Bluetooth, no OTA, no web page of its own, no history. Settings (quiet mode, the
+//   presence timeout, auto on/off, the learned codes, the clock aside) live in RAM and
+//   are lost at reset; only the WiFi login and the device ID are kept in flash.
 // - No schedules, no other IR devices, no temperature, mode, or fan control beyond
 //   replaying the two learned codes.
 //
@@ -33,7 +45,7 @@
 // Commands typed in the serial monitor, then Enter: help, status,
 // time YYYY-MM-DD HH:MM:SS (WIB), quiet on, quiet off, page,
 // presence timeout [minutes], ac on, ac off, ac learn on, ac learn off, ac cancel,
-// ac codes, ac forget, auto on, auto off.
+// ac codes, ac forget, auto on, auto off, wifi, wifi setup, wifi forget yes, mqtt.
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -51,14 +63,25 @@
 #include "button.h"
 #include "buzzer.h"
 #include "clock.h"
+#include "clock_sync.h"
+#include "command_parser.h"
+#include "config_parser.h"
+#include "device_id.h"
 #include "display.h"
 #include "empty_room_automation.h"
 #include "health.h"
 #include "light_sensor.h"
 #include "line_reader.h"
+#include "net_mqtt.h"
+#include "net_ntp.h"
+#include "net_portal.h"
+#include "net_settings.h"
+#include "net_wifi.h"
 #include "outlet_probe.h"
+#include "payloads.h"
 #include "presence.h"
 #include "radar_link.h"
+#include "reason.h"
 #include "safety_gate.h"
 #include "screen_pages.h"
 #include "screen_power.h"
@@ -66,6 +89,32 @@
 #include "system_info.h"
 #include "temp_humidity_tracker.h"
 #include "time_command.h"
+#include "topics.h"
+
+// The MQTT credentials. secrets.h is git-ignored and is NOT in the repository (only
+// secrets.example.h is), so a fresh checkout and the GitHub build do not have it: then
+// the firmware builds anyway and runs with MQTT switched off.
+#if __has_include("secrets.h")
+#include "secrets.h"
+#define AURA_HAS_SECRETS 1
+#ifndef MQTT_PORT
+#define MQTT_PORT 8883
+#endif
+#if !defined(MQTT_HOST) || !defined(MQTT_USER) || !defined(MQTT_PASSWORD)
+#error "secrets.h must define MQTT_HOST, MQTT_USER, and MQTT_PASSWORD (see secrets.example.h)"
+#endif
+// Optional: MQTT_TLS (1, the default, or 0 for a LAN test broker) and MQTT_CA_PEM (a
+// root certificate for a local TLS broker). Whether the combination is allowed is
+// decided at boot by checkBrokerConfig() (lib/aura_net/broker_config.h).
+#ifndef MQTT_TLS
+#define MQTT_TLS 1
+#endif
+#if MQTT_TLS != 0 && MQTT_TLS != 1
+#error "MQTT_TLS must be 1 (the default) or 0 (see secrets.example.h)"
+#endif
+#else
+#define AURA_HAS_SECRETS 0
+#endif
 
 // SR-07: the QC-only "GPIO5 HIGH for 2 s" LED test of [env:test-block6] must never
 // be built into the application. Nothing in [env:aura] sets this flag.
@@ -110,7 +159,7 @@ struct I2cScan {
 I2cScan i2cScan = {};
 
 Button button1;                // no long press
-Button button2(kLongPressMs);  // long press: WiFi setup, later
+Button button2(kLongPressMs);  // long press: opens or closes the WiFi setup hotspot
 BeepPlayer beeper;
 Buzzer buzzer;
 RadarLink radar;
@@ -153,6 +202,50 @@ uint32_t automationHoldMs = 0;
 bool buzzerReady = false;
 uint32_t displayDraws = 0;
 uint32_t roomReadIntervalMs = kRoomReadIntervalMs;
+
+// Network (see the Network section below).
+constexpr bool kSecretsPresent = AURA_HAS_SECRETS != 0;
+#if AURA_HAS_SECRETS
+constexpr bool kMqttTls = MQTT_TLS != 0;
+#ifdef MQTT_CA_PEM
+constexpr const char *kMqttCaPem = MQTT_CA_PEM;
+#else
+constexpr const char *kMqttCaPem = nullptr;  // the embedded roots (broker_root_ca.h)
+#endif
+#endif
+NetSettings netSettings;
+WifiService wifi;
+SetupPortal portal;
+NtpSync ntp;
+MqttService mqtt;
+
+// Who changed the AC last, in the words of SCHEMA.md (ac.source): "app", "local",
+// "button", "automation", or "remote" (the original remote, heard). nullptr until
+// something has.
+const char *lastAcSource = nullptr;
+
+// What the last `state` message said, to publish the next one only on a change.
+struct StateSnapshot {
+  bool valid;
+  AcPowerState power;
+  PowerSource powerSource;
+  const char *acSource;
+  uint32_t compressorWaitS;
+  bool autoEnabled;
+  uint32_t emptyTimeoutS;
+  bool quiet;
+};
+StateSnapshot publishedState = {};
+uint32_t lastCountdownPublishMs = 0;
+uint32_t lastTelemetryMs = 0;
+bool bootEventPending = true;  // the boot event goes out once per boot
+bool ignoredScreenOffWhenDark = false;  // of the last config message (RAM only)
+bool ignoredSchedules = false;
+uint8_t lastEventErrorMask = 0;
+bool lastEventErrorMaskKnown = false;
+RtcCorrection lastNtpDecision = RtcCorrection::Keep;
+bool ntpDecided = false;
+uint32_t rtcCorrections = 0;
 
 // Times one step of loop() and adds it to the health record when it goes out of scope.
 class ScopedStep {
@@ -275,6 +368,11 @@ void printMinutesSeconds(uint32_t ms) {
   Serial.printf("%lu min %02lu s", static_cast<unsigned long>(seconds / 60),
                 static_cast<unsigned long>(seconds % 60));
 }
+
+// Defined in the Network section. They publish an event only if MQTT is connected.
+void publishRemoteSeen(AcPowerState power);
+void publishAutoOff(uint32_t emptyForS);
+void publishAutomationRefusal(const GateDecision &decision);
 
 // ---------------------------------------------------------------- Presence
 
@@ -409,6 +507,7 @@ GateDecision requestAc(AcCommand command, AcSource source) {
   }
 
   gate.recordSent(command, now);
+  lastAcSource = schemaSource(source);
   Serial.printf("sent (%s). Known AC power: %s\n",
                 result == IrSendResult::SentEncoder ? "protocol encoder" : "raw timings at 38 kHz",
                 acPowerStateText(gate.knownPower()));
@@ -479,6 +578,8 @@ void irStep(uint32_t now) {
   if (event.heard) {
     // The remote's own press changed the AC, also while a code is being learned.
     gate.recordHeard(event.heardPower, millis());
+    lastAcSource = "remote";
+    publishRemoteSeen(event.heardPower);
     Serial.printf("ir: heard the original remote: AC power %s. ", acPowerStateText(event.heardPower));
     printIrCapture();
   } else if (event.captured && acIr.learning()) {
@@ -514,11 +615,547 @@ void automationStep(uint32_t now) {
   const GateDecision decision = requestAc(AcCommand::Off, AcSource::Automation);
   const uint32_t after = millis();
   automation.recordAttempt(decision.verdict, after);
+  if (decision.allowed()) {
+    publishAutoOff(presence.msSinceTarget(after) / 1000);
+  } else {
+    publishAutomationRefusal(decision);
+  }
   if (decision.verdict == GateVerdict::RefusedTooFast) {
     automationHold = true;
     automationHoldStartMs = after;
     automationHoldMs = decision.waitMs;
   }
+}
+
+// ---------------------------------------------------------------- Network
+
+// Everything in this section runs in loop() and never waits for the network: the WiFi
+// stack, the MQTT client, and the setup portal run in their own tasks, and loop() only
+// reads their flags and queues and hands them messages (NFR-03). The device works the
+// same with no WiFi, no internet, and no broker (NFR-01).
+//
+// Nothing here prints the hotspot password or the WiFi password. The broker user name
+// and password are never printed either. The hotspot password is only ever handed to
+// the screen (collectStatus()).
+
+// Text from outside (a command id, a network name) with anything unprintable shown as
+// "?", so that a message cannot put control characters in the log.
+void printSafeText(const char *text) {
+  for (; *text != '\0'; text++) Serial.print(*text >= 0x20 && *text < 0x7F ? *text : '?');
+}
+
+bool sameText(const char *a, const char *b) {
+  if (a == nullptr || b == nullptr) return a == b;
+  return strcmp(a, b) == 0;
+}
+
+Timestamp nowTimestamp() {
+  Timestamp ts;
+  ts.valid = clockReading.valid;
+  ts.unixSeconds = clockReading.valid ? clockReading.utcSeconds : 0;
+  return ts;
+}
+
+bool networkUp() { return wifi.up() && mqtt.connected(); }
+
+// --- Events (SCHEMA.md section 3.4) ---
+
+EventData newEvent(EventType type) {
+  EventData event = {};
+  event.ts = nowTimestamp();
+  event.type = type;
+  return event;
+}
+
+void publishEvent(const EventData &event) {
+  if (!networkUp()) return;
+  char text[kPayloadBufferSize];
+  if (buildEvent(event, text, sizeof(text))) mqtt.publish(Topic::Event, text);
+}
+
+void publishRemoteSeen(AcPowerState power) {
+  EventData event = newEvent(EventType::RemoteSeen);
+  event.power = acPowerStateText(power);
+  publishEvent(event);
+}
+
+void publishAutoOff(uint32_t emptyForS) {
+  EventData event = newEvent(EventType::AutoOff);
+  event.emptyForS = emptyForS;
+  publishEvent(event);
+}
+
+void publishAutomationRefusal(const GateDecision &decision) {
+  EventData event = newEvent(EventType::CmdRefused);
+  event.reason = schemaReason(decision.verdict);
+  event.source = schemaSource(AcSource::Automation);
+  event.retryAfterS = retryAfterSeconds(decision);
+  publishEvent(event);
+}
+
+// The room, light, radar, and clock sensors: an event when one goes into error and when
+// it comes back. The probe is optional and has no event.
+void sensorEventsStep() {
+  constexpr uint8_t kEventSensors = kErrorRoom | kErrorLight | kErrorRadar | kErrorClock;
+  const uint8_t mask = sensorErrorMask() & kEventSensors;
+  if (!lastEventErrorMaskKnown) {
+    lastEventErrorMask = mask;
+    lastEventErrorMaskKnown = true;
+    return;
+  }
+  const uint8_t changed = mask ^ lastEventErrorMask;
+  lastEventErrorMask = mask;
+  if (changed == 0) return;
+  for (uint8_t bit = 0; bit < kErrorBitCount; bit++) {
+    if ((changed & (1u << bit)) == 0) continue;
+    EventData event = newEvent((mask & (1u << bit)) != 0 ? EventType::SensorError : EventType::SensorOk);
+    event.sensor = sensorErrorName(bit);
+    publishEvent(event);
+  }
+}
+
+// --- Telemetry, state, config/current ---
+
+void lowercaseInto(char *out, size_t size, const char *text) {
+  size_t i = 0;
+  for (; text != nullptr && text[i] != '\0' && i + 1 < size; i++) {
+    out[i] = (text[i] >= 'A' && text[i] <= 'Z') ? static_cast<char>(text[i] - 'A' + 'a') : text[i];
+  }
+  out[i] = '\0';
+}
+
+bool publishTelemetry() {
+  TelemetryData data = {};
+  data.ts = nowTimestamp();
+
+  data.tempOk = roomTracker.hasUsableValue();
+  if (data.tempOk) {
+    data.tempTenthsC = toTenths(roomTracker.lastValidReading().temperatureC);
+    data.humidityPct = static_cast<int32_t>(lroundf(roomTracker.lastValidReading().humidityPct));
+  }
+  char sensorName[8] = {};
+  if (roomSensor != nullptr) {
+    lowercaseInto(sensorName, sizeof(sensorName), roomSensor->name());  // "dht22", "sht31"
+    data.tempSensor = sensorName;
+  }
+
+  data.luxOk = light.status() == LightStatus::Ok;
+  if (data.luxOk) data.luxTenths = toTenths(light.lux());
+
+  data.outletOk = probe.status() == ProbeStatus::Ok;
+  if (data.outletOk) data.outletTenthsC = toTenths(probe.temperatureC());
+
+  data.presence = presence.state();
+
+  data.radarOk = !radar.stale() && radar.hasReport() && radar.report().targetState <= 3;
+  if (data.radarOk) {
+    const RadarReport &report = radar.report();
+    data.radarTarget = static_cast<RadarTarget>(report.targetState);
+    data.radarMovingCm = report.movingDistanceCm;
+    data.radarStillCm = report.stillDistanceCm;
+  }
+
+  char text[kPayloadBufferSize];
+  return buildTelemetry(data, text, sizeof(text)) && mqtt.publish(Topic::Telemetry, text);
+}
+
+uint32_t compressorWaitSeconds(uint32_t now) {
+  const uint32_t ms = gate.compressorWaitLeftMs(now);
+  return ms / 1000 + (ms % 1000 != 0 ? 1 : 0);
+}
+
+StateSnapshot takeSnapshot(uint32_t now) {
+  StateSnapshot snapshot = {};
+  snapshot.valid = true;
+  snapshot.power = gate.knownPower();
+  snapshot.powerSource = gate.powerSource();
+  snapshot.acSource = lastAcSource;
+  snapshot.compressorWaitS = compressorWaitSeconds(now);
+  snapshot.autoEnabled = automation.enabled();
+  snapshot.emptyTimeoutS = presence.emptyTimeoutMs() / 1000;
+  snapshot.quiet = beeper.quiet();
+  return snapshot;
+}
+
+bool publishState(const StateSnapshot &snapshot, uint32_t now) {
+  StateData data = {};
+  data.ts = nowTimestamp();
+  data.power = snapshot.power;
+  data.source = snapshot.acSource;
+  data.compressorWaitS = snapshot.compressorWaitS;
+  data.emptyOff = snapshot.autoEnabled;
+  data.emptyTimeoutS = snapshot.emptyTimeoutS;
+  data.quietMode = snapshot.quiet;
+  char text[kPayloadBufferSize];
+  if (!buildState(data, text, sizeof(text)) || !mqtt.publish(Topic::State, text)) return false;
+  publishedState = snapshot;
+  lastCountdownPublishMs = now;
+  return true;
+}
+
+bool publishConfigCurrent() {
+  ConfigCurrentData data = {};
+  data.emptyOff = automation.enabled();
+  data.emptyTimeoutS = presence.emptyTimeoutMs() / 1000;
+  data.quietMode = beeper.quiet();
+  data.ignoredScreenOffWhenDark = ignoredScreenOffWhenDark;
+  data.ignoredSchedules = ignoredSchedules;
+  char text[kPayloadBufferSize];
+  return buildConfigCurrent(data, text, sizeof(text)) && mqtt.publish(Topic::ConfigCurrent, text);
+}
+
+// `state` on a change of the AC power, its source, auto-off, the presence timeout, or
+// quiet mode; and the compressor wait in whole seconds, at most once per
+// kStateCountdownIntervalMs while it counts down. config/current follows the three
+// settings, so that it never shows an old value (they can also be set from the serial
+// commands).
+void stateStep(uint32_t now) {
+  const StateSnapshot snapshot = takeSnapshot(now);
+  const bool changed = !publishedState.valid || snapshot.power != publishedState.power ||
+                       snapshot.powerSource != publishedState.powerSource ||
+                       !sameText(snapshot.acSource, publishedState.acSource) ||
+                       snapshot.autoEnabled != publishedState.autoEnabled ||
+                       snapshot.emptyTimeoutS != publishedState.emptyTimeoutS ||
+                       snapshot.quiet != publishedState.quiet;
+  const bool settingsChanged = publishedState.valid &&
+                               (snapshot.autoEnabled != publishedState.autoEnabled ||
+                                snapshot.emptyTimeoutS != publishedState.emptyTimeoutS ||
+                                snapshot.quiet != publishedState.quiet);
+  const bool countdownChanged = snapshot.compressorWaitS != publishedState.compressorWaitS &&
+                                now - lastCountdownPublishMs >= kStateCountdownIntervalMs;
+  if (!changed && !countdownChanged) return;
+  if (publishState(snapshot, now) && settingsChanged) publishConfigCurrent();
+}
+
+// --- Messages from the broker ---
+
+// The answer to a command. Only when the id was readable.
+void answerCommand(const char *id, bool ok, const char *reason, uint32_t retryAfterS) {
+  ResultData result = {};
+  result.id = id;
+  result.ok = ok;
+  result.reason = reason;
+  result.retryAfterS = retryAfterS;
+  char text[kPayloadBufferSize];
+  if (buildResult(result, text, sizeof(text))) mqtt.publish(Topic::CmdResult, text);
+}
+
+void refuseNetworkCommand(const char *id, const char *reason, uint32_t retryAfterS) {
+  answerCommand(id, false, reason, retryAfterS);
+  EventData event = newEvent(EventType::CmdRefused);
+  event.reason = reason;
+  event.source = schemaSource(AcSource::Network);
+  event.id = id;
+  event.retryAfterS = retryAfterS;
+  publishEvent(event);
+}
+
+// A message on aura/<id>/cmd. A retained one is old news: it is never acted on.
+void handleCommandMessage(const MqttMessage &message) {
+  if (message.retain) {
+    Serial.println("mqtt: ignored a retained message on cmd (a command is never replayed)");
+    return;
+  }
+  const ParsedCommand command = parseCommand(message.payload, message.length);
+  if (!command.ok) {
+    Serial.printf("mqtt: command rejected: %s", command.reason);
+    if (command.hasId) {
+      Serial.print(" (id ");
+      printSafeText(command.id);
+      Serial.print(")");
+    }
+    Serial.println();
+    // Without a readable id there is nothing to answer to: the log line is all.
+    if (command.hasId) refuseNetworkCommand(command.id, command.reason, 0);
+    return;
+  }
+
+  if (command.type == CommandType::Ping) {
+    Serial.print("mqtt: ping (id ");
+    printSafeText(command.id);
+    Serial.println(")");
+    answerCommand(command.id, true, nullptr, 0);
+    return;
+  }
+
+  Serial.print("mqtt: ac_set ");
+  Serial.print(command.powerOn ? "on" : "off");
+  Serial.print(" (id ");
+  printSafeText(command.id);
+  Serial.print("): ");
+  // The one way a network command reaches the AC: the safety gate, like a button press.
+  const GateDecision decision =
+      requestAc(command.powerOn ? AcCommand::On : AcCommand::Off, AcSource::Network);
+  if (decision.allowed()) {
+    answerCommand(command.id, true, nullptr, 0);
+  } else {
+    refuseNetworkCommand(command.id, schemaReason(decision.verdict), retryAfterSeconds(decision));
+  }
+}
+
+// A message on aura/<id>/config: empty_off, empty_timeout_s, and quiet_mode are applied
+// in RAM (they are lost at reset; the broker keeps the message and sends it again at
+// the next connection). The rest is reported as ignored.
+void handleConfigMessage(const MqttMessage &message) {
+  const ParsedConfig config = parseConfig(message.payload, message.length);
+  if (!config.ok) {
+    Serial.printf("mqtt: config rejected: %s", config.reason);
+    if (config.badField != nullptr) Serial.printf(" (field %s)", config.badField);
+    Serial.println();
+    EventData event = newEvent(EventType::CmdRefused);
+    event.reason = config.reason;
+    event.source = schemaSource(AcSource::Network);
+    event.field = config.badField;
+    publishEvent(event);
+    return;
+  }
+  if (config.hasEmptyOff) automation.setEnabled(config.emptyOff);
+  if (config.hasEmptyTimeout) presence.setEmptyTimeoutMs(config.emptyTimeoutS * 1000UL);
+  if (config.hasQuietMode) beeper.setQuiet(config.quietMode);
+  ignoredScreenOffWhenDark = config.ignoredScreenOffWhenDark;
+  ignoredSchedules = config.ignoredSchedules;
+  Serial.printf("mqtt: config applied (RAM only): auto-off %s, empty-room timeout %lu s, quiet mode %s%s\n",
+                automation.enabled() ? "on" : "off",
+                static_cast<unsigned long>(presence.emptyTimeoutMs() / 1000),
+                beeper.quiet() ? "on" : "off",
+                (config.ignoredScreenOffWhenDark || config.ignoredSchedules) ? " (some fields ignored)" : "");
+  publishConfigCurrent();
+}
+
+// One message per pass: a command can block loop() for an IR send.
+void drainMqttQueue() {
+  MqttMessage message;
+  if (!mqtt.pop(message)) return;
+  switch (incomingTopic(message.topic, netSettings.deviceId())) {
+    case Topic::Cmd:
+      handleCommandMessage(message);
+      break;
+    case Topic::Config:
+      handleConfigMessage(message);
+      break;
+    default:
+      Serial.println("mqtt: a message on a topic that is not ours was dropped");
+      break;
+  }
+}
+
+// At every connection: status online (retained, replaces the Last Will), state, and
+// config/current (both retained), a first telemetry, and the boot event once per boot.
+// The subscriptions are made by the client's task (net_mqtt.cpp).
+void onMqttConnected(uint32_t now) {
+  Serial.printf("mqtt: connected to %s as %s\n", mqtt.host(), netSettings.deviceId());
+  DeviceStatusData status = {kFirmwareVersion, nowTimestamp()};
+  char text[kPayloadBufferSize];
+  if (buildStatus(status, text, sizeof(text))) mqtt.publish(Topic::Status, text);
+  publishState(takeSnapshot(now), now);
+  publishConfigCurrent();
+  publishTelemetry();
+  lastTelemetryMs = now;
+  if (bootEventPending) {
+    EventData boot = newEvent(EventType::Boot);
+    boot.resetReason = resetReasonText(esp_reset_reason());
+    if (buildEvent(boot, text, sizeof(text)) && mqtt.publish(Topic::Event, text)) bootEventPending = false;
+  }
+}
+
+// --- NTP ---
+
+// The SNTP client has the time: set the RTC if it is not set or is off by more than 2 s.
+void syncClockFromNtp() {
+  const uint32_t ntpUtc = NtpSync::utcNow();
+  const ClockReading rtc = rtcClock.read();  // a fresh read: clockReading can be a second old
+  const RtcCorrection decision = decideRtcCorrection(rtc.valid, rtc.utcSeconds, ntpUtc);
+  lastNtpDecision = decision;
+  ntpDecided = true;
+  if (decision == RtcCorrection::IgnoreNtpTime) {
+    Serial.println("ntp: the time from the server is outside the years the clock accepts: ignored");
+    return;
+  }
+  if (!rtcCorrectionSetsClock(decision)) {
+    Serial.printf("ntp: synchronised, the RTC is right (within %lu s)\n", static_cast<unsigned long>(kRtcMaxDriftS));
+    return;
+  }
+  switch (rtcClock.setUtc(ntpUtc)) {
+    case SetClockResult::Ok:
+      rtcCorrections++;
+      clockReading = rtcClock.read();
+      Serial.printf("ntp: RTC corrected (%s). Was ", rtcCorrectionText(decision));
+      if (rtc.valid) {
+        printWibAndUtc(rtc.utcSeconds);
+      } else {
+        Serial.print("not set");
+      }
+      Serial.print(", now ");
+      printWibAndUtc(ntpUtc);
+      Serial.println();
+      break;
+    case SetClockResult::NoClock:
+      Serial.println("ntp: synchronised, but there is no RTC to set");
+      break;
+    case SetClockResult::NotTaken:
+      Serial.println("ERROR: ntp: the RTC did not take the new time");
+      break;
+  }
+}
+
+// --- WiFi setup portal ---
+
+void startPortal(uint32_t now, const char *why) {
+  if (portal.active()) {
+    Serial.println("wifi setup: the hotspot is already open");
+    return;
+  }
+  if (!portal.start(now, netSettings.deviceId())) {
+    Serial.println("ERROR: wifi setup: the hotspot could not be started");
+    return;
+  }
+  screenPower.wake(now);
+  // The name is printed; the password is not: it is on the screen only.
+  Serial.printf("wifi setup: hotspot %s is open (%s). Its password is on the screen. It closes after %lu minutes without use.\n",
+                portal.apName(), why, static_cast<unsigned long>(kPortalIdleTimeoutMs / 60000UL));
+}
+
+void handlePortalEnded(const PortalResult &result, uint32_t now) {
+  switch (result.end) {
+    case PortalEnd::Saved:
+      Serial.println("wifi setup: saved. The hotspot is closed. Connecting...");
+      showNotice("WiFi saved: connecting", now);
+      break;
+    case PortalEnd::TimedOut:
+      Serial.printf("wifi setup: closed after %lu minutes without use\n",
+                    static_cast<unsigned long>(kPortalIdleTimeoutMs / 60000UL));
+      break;
+    case PortalEnd::Cancelled:
+      Serial.println("wifi setup: closed");
+      break;
+    case PortalEnd::Failed:
+      Serial.println("ERROR: wifi setup: the hotspot could not be started");
+      break;
+    case PortalEnd::None:
+      break;
+  }
+  if (result.deviceIdRejected) {
+    Serial.println("wifi setup: the device ID in the form is not valid (3 to 24 characters: a to z, 0 to 9, -): it was ignored");
+  }
+  if (result.deviceIdSaved) {
+    netSettings.load();
+    mqtt.setDeviceId(netSettings.deviceId());
+    if (mqtt.changedAfterStart()) {
+      Serial.printf("wifi setup: device ID %s is stored. MQTT uses it after the next restart.\n",
+                    netSettings.deviceId());
+    } else {
+      Serial.printf("wifi setup: device ID %s\n", netSettings.deviceId());
+    }
+  }
+  // Connect with the stored login: after a save, or to recover what the portal paused.
+  if (!wifi.up()) wifi.connectNow();
+}
+
+void forgetNetwork() {
+  wifi.forget();
+  const bool idErased = NetSettings::forget();
+  netSettings.load();
+  Serial.println("wifi: the stored WiFi login is erased" );
+  Serial.printf("wifi: the device ID is %s: %s\n", idErased ? "erased" : "NOT erased", netSettings.deviceId());
+  if (mqtt.started()) Serial.println("wifi: MQTT keeps the old device ID until the next restart");
+  Serial.println("wifi: hold button 2 for 5 s, or type wifi setup, to set up again");
+}
+
+// --- The network step of loop() ---
+
+void netStep(uint32_t now) {
+  wifi.update(now, portal.active());
+  portal.update(now);
+  if (wifi.takeStationJoined()) portal.noteUse(now);
+  // The password is on the screen while the hotspot is open: keep the screen on.
+  if (portal.active()) screenPower.wake(now);
+  PortalResult portalResult;
+  if (portal.takeResult(portalResult)) handlePortalEnded(portalResult, now);
+
+  if (wifi.takeJustUp()) {
+    char ip[16];
+    wifi.localIp(ip, sizeof(ip));
+    Serial.printf("wifi: connected, IP %s, signal %d dBm\n", ip, static_cast<int>(wifi.rssi()));
+    ntp.start();
+  }
+  if (ntp.takeSynced()) syncClockFromNtp();
+
+  mqtt.update(wifi.up());
+  sensorEventsStep();
+  if (!mqtt.enabled()) return;
+
+  drainMqttQueue();
+  if (mqtt.takeConnected()) onMqttConnected(now);
+  if (!networkUp()) return;
+  stateStep(now);
+  if (now - lastTelemetryMs >= kTelemetryIntervalMs) {
+    lastTelemetryMs = now;  // also after a failed publish: no retry storm
+    publishTelemetry();
+  }
+}
+
+// --- Serial output of the network ---
+
+void printWifiStatus() {
+  char ssid[33];
+  wifi.storedSsid(ssid, sizeof(ssid));
+  if (wifi.up()) {
+    char ip[16];
+    wifi.localIp(ip, sizeof(ip));
+    Serial.print("wifi: connected to \"");
+    printSafeText(ssid);
+    Serial.printf("\", IP %s, signal %d dBm\n", ip, static_cast<int>(wifi.rssi()));
+  } else if (ssid[0] != '\0') {
+    Serial.print("wifi: not connected. Stored network: \"");
+    printSafeText(ssid);
+    Serial.println("\"");
+  } else {
+    Serial.println("wifi: no network stored. Hold button 2 for 5 s, or type wifi setup.");
+  }
+  Serial.printf("  last disconnect: %s (reason %u), disconnects since boot: %lu\n",
+                wifi.lastDisconnectText(), static_cast<unsigned>(wifi.lastDisconnectReason()),
+                static_cast<unsigned long>(wifi.disconnectCount()));
+  if (portal.active()) {
+    Serial.printf("  setup hotspot: open as %s, closes in %lu s without use\n", portal.apName(),
+                  static_cast<unsigned long>(portal.secondsLeft(millis())));
+  } else {
+    Serial.println("  setup hotspot: closed");
+  }
+}
+
+void printNtpStatus() {
+  Serial.printf("ntp: %s, synchronised %lu time%s since boot, RTC corrected %lu time%s\n", kNtpServer,
+                static_cast<unsigned long>(ntp.syncCount()), ntp.syncCount() == 1 ? "" : "s",
+                static_cast<unsigned long>(rtcCorrections), rtcCorrections == 1 ? "" : "s");
+  if (ntpDecided) Serial.printf("  last decision: %s\n", rtcCorrectionText(lastNtpDecision));
+}
+
+void printMqttStatus() {
+  if (!kSecretsPresent) {
+    Serial.println("mqtt: OFF: secrets.h was not found when this firmware was built.");
+    Serial.println("  Copy src/app/secrets.example.h to src/app/secrets.h, fill it in, and build again.");
+    return;
+  }
+  if (mqtt.configCheck() != BrokerCheck::Ok) {
+    Serial.printf("mqtt: OFF: broker settings refused: %s\n", brokerCheckText(mqtt.configCheck()));
+    Serial.println("  Fix MQTT_HOST, MQTT_PORT, MQTT_TLS, or MQTT_CA_PEM in src/app/secrets.h and build again.");
+    return;
+  }
+  Serial.printf("mqtt: enabled, broker %s, device ID %s (%s)\n", mqtt.host(), netSettings.deviceId(),
+                netSettings.stored() ? "set up on the phone" : "default");
+  if (!mqtt.tls()) Serial.println("  MQTT: WARNING: no TLS (LAN test broker only)");
+  Serial.printf("  connection: %s\n", mqtt.connected() && wifi.up() ? "connected"
+                                      : mqtt.started()            ? "not connected (retrying)"
+                                                                  : "not started (waiting for WiFi)");
+  char error[96];
+  mqtt.lastErrorText(error, sizeof(error));
+  Serial.printf("  last error: %s\n", error);
+  Serial.printf("  messages: sent %lu, received %lu, dropped %lu, publish failures %lu, connects %lu\n",
+                static_cast<unsigned long>(mqtt.sentCount()),
+                static_cast<unsigned long>(mqtt.receivedCount()),
+                static_cast<unsigned long>(mqtt.droppedCount()),
+                static_cast<unsigned long>(mqtt.publishFailedCount()),
+                static_cast<unsigned long>(mqtt.connectCount()));
 }
 
 // ---------------------------------------------------------------- Status data
@@ -569,6 +1206,20 @@ StatusData collectStatus() {
   data.acPower = static_cast<uint8_t>(gate.knownPower());
   data.acAutoEnabled = automation.enabled();
 
+  data.net.wifiStored = wifi.hasStoredLogin();
+  data.net.wifiUp = wifi.up();
+  data.net.mqttConfigured = kSecretsPresent;
+  data.net.mqttUp = mqtt.connected();
+  data.net.mqttRefused = mqtt.configCheck() != BrokerCheck::Ok;
+  data.net.mqttPlain = mqtt.enabled() && !mqtt.tls();
+  // The only place that reads the hotspot password: it goes to the screen, not the log.
+  data.setupActive = portal.active();
+  if (data.setupActive) {
+    data.setupApName = portal.apName();
+    data.setupPassword = portal.password();
+    data.setupSecondsLeft = portal.secondsLeft(millis());
+  }
+
   data.firmwareVersion = kFirmwareVersion;
   data.uptimeSeconds = uptimeSeconds();
   data.freeHeapBytes = ESP.getFreeHeap();
@@ -602,7 +1253,12 @@ void printHelp() {
   Serial.println("  ac codes                    what is learned: protocol, readable power, real off or not");
   Serial.println("  ac forget                   forget both learned codes");
   Serial.println("  auto on, auto off           empty-room auto-off (default on, lost at reset)");
+  Serial.println("  wifi                        WiFi: network name, IP address, signal (never the password)");
+  Serial.println("  wifi setup                  open the setup hotspot (its password is on the screen)");
+  Serial.println("  wifi forget yes             erase the stored WiFi login and the device ID");
+  Serial.println("  mqtt                        MQTT: on or off, connected, broker, counters, last error");
   Serial.println("Learned codes live in RAM only: learn them again after every reset.");
+  Serial.println("Hold button 2 for 5 s to open or close the WiFi setup hotspot.");
 }
 
 // One line every kStatusLineIntervalMs.
@@ -694,7 +1350,8 @@ void printAcStatus(uint32_t now) {
 void printStatusReport() {
   const uint32_t now = millis();
   Serial.println("---- status ----");
-  Serial.printf("firmware %s, settings: RAM only in this version\n", kFirmwareVersion);
+  Serial.printf("firmware %s, settings: RAM only, except the WiFi login and the device ID (flash)\n",
+                kFirmwareVersion);
   Serial.printf("uptime %lu s, reset reason: %s\n", static_cast<unsigned long>(uptimeSeconds()),
                 resetReasonText(esp_reset_reason()));
   Serial.printf("heap: free %lu bytes, minimum since boot %lu bytes\n",
@@ -785,6 +1442,10 @@ void printStatusReport() {
                 static_cast<unsigned long>(presence.changeCount()));
 
   printAcStatus(now);
+
+  printWifiStatus();
+  printNtpStatus();
+  printMqttStatus();
 
   const ProbeCounters &probeCounters = probe.counters();
   Serial.printf("probe (DS18B20, optional): %s\n", probeStatusText());
@@ -961,6 +1622,23 @@ void handleAutoCommand(const char *line) {
                 automation.enabled() ? "enabled" : "disabled");
 }
 
+// "wifi", "wifi setup", "wifi forget yes". Never prints a password.
+void handleWifiCommand(const char *line) {
+  const char *rest = line + strlen("wifi");
+  while (*rest == ' ') rest++;
+  if (*rest == '\0') {
+    printWifiStatus();
+  } else if (strcmp(rest, "setup") == 0) {
+    startPortal(millis(), "serial command");
+  } else if (strcmp(rest, "forget") == 0) {
+    Serial.println("This erases the stored WiFi login and the device ID. To do it, type: wifi forget yes");
+  } else if (strcmp(rest, "forget yes") == 0) {
+    forgetNetwork();
+  } else {
+    Serial.println("Usage: wifi | wifi setup | wifi forget yes");
+  }
+}
+
 void handleCommand(const char *rawLine, bool tooLong) {
   if (tooLong) {
     Serial.println("That line is too long. Type help for the commands.");
@@ -993,6 +1671,10 @@ void handleCommand(const char *rawLine, bool tooLong) {
     handleAcCommand(line);
   } else if (strncmp(line, "auto", 4) == 0 && (line[4] == '\0' || line[4] == ' ')) {
     handleAutoCommand(line);
+  } else if (strncmp(line, "wifi", 4) == 0 && (line[4] == '\0' || line[4] == ' ')) {
+    handleWifiCommand(line);
+  } else if (strcmp(line, "mqtt") == 0) {
+    printMqttStatus();
   } else {
     Serial.println("Not understood. Type help for the commands.");
   }
@@ -1051,7 +1733,12 @@ void pollButtons(uint32_t now) {
       screenPower.wake(now);
       beep(BeepPattern::Confirm);
       Serial.printf("button 2: long press (%lu s). ", static_cast<unsigned long>(kLongPressMs / 1000));
-      showNotice(kNoticeWifiSetup, now);
+      if (portal.active()) {
+        portal.requestClose(PortalEnd::Cancelled);
+        Serial.println("wifi setup: closing the hotspot.");
+      } else {
+        startPortal(now, "button 2");
+      }
       break;
     case ButtonEvent::StuckAtStart:
       Serial.println("WARNING: button 2 was pressed at start: check the leg pair or a short. It is ignored until released.");
@@ -1150,7 +1837,7 @@ void printBootInfo() {
   Serial.printf("PSRAM size: %lu bytes (%.2f MiB)\n", static_cast<unsigned long>(psramBytes),
                 psramBytes / (1024.0 * 1024.0));
   Serial.printf("Reset reason: %s\n", resetReasonText(esp_reset_reason()));
-  Serial.println("settings: RAM only in this version");
+  Serial.println("settings: RAM only, except the WiFi login and the device ID (flash)");
   Serial.println("AC control: every command goes through the safety gate. No AC command is sent at boot (SR-04).");
   Serial.println("The IR codes are learned with ac learn on / ac learn off and kept in RAM only.");
   Serial.printf("Presence: empty-room timeout %lu minutes. Empty-room auto-off only ever turns the AC off.\n",
@@ -1248,6 +1935,38 @@ void setup() {
                 kPinIrTransmit, kPinIrReceive);
 
   Serial.printf("Buzzer: %s\n", kBuzzerTypeText);
+
+  // Network: all of it optional (NFR-01), and nothing below waits for it. The WiFi
+  // starts first, so that the setup hotspot can make a random password.
+  netSettings.load();
+  wifi.begin();
+#if AURA_HAS_SECRETS
+  if (mqtt.begin({MQTT_HOST, static_cast<uint16_t>(MQTT_PORT), MQTT_USER, MQTT_PASSWORD, kMqttTls,
+                  kMqttCaPem})) {
+    mqtt.setDeviceId(netSettings.deviceId());
+    Serial.printf("MQTT: on, broker %s, device ID %s. It connects when the WiFi is up.\n", MQTT_HOST,
+                  netSettings.deviceId());
+    if (!mqtt.tls()) Serial.println("MQTT: WARNING: no TLS (LAN test broker only)");
+  } else if (mqtt.configCheck() != BrokerCheck::Ok) {
+    // checkBrokerConfig() refused the settings of secrets.h: MQTT stays off.
+    Serial.printf("MQTT: OFF: broker settings refused: %s\n", brokerCheckText(mqtt.configCheck()));
+    Serial.println("  Fix MQTT_HOST, MQTT_PORT, MQTT_TLS, or MQTT_CA_PEM in src/app/secrets.h and build again.");
+  } else {
+    Serial.println("ERROR: MQTT: the message queue could not be made, so MQTT is off");
+  }
+#else
+  Serial.println("MQTT: OFF: src/app/secrets.h was not found when this firmware was built.");
+  Serial.println("  Copy src/app/secrets.example.h to src/app/secrets.h and build again to turn it on. Everything else works.");
+#endif
+  if (wifi.hasStoredLogin()) {
+    char ssid[33];
+    wifi.storedSsid(ssid, sizeof(ssid));
+    Serial.print("WiFi: connecting to the stored network \"");
+    printSafeText(ssid);
+    Serial.println("\" (type wifi for the state)");
+  } else {
+    startPortal(millis(), "no WiFi is stored yet");
+  }
   Serial.println("Type help for the commands.");
   lastInteractionMs = millis();
 
@@ -1269,6 +1988,11 @@ void setup() {
 // steps are the display redraw (roughly 100 ms at 100 kHz I2C, once per second at
 // most, and only if the text changed; an estimate, not measured), then the DHT22
 // read and the serial output, a few milliseconds each.
+//
+// The network step only reads flags and queues of other tasks (the WiFi stack, the MQTT
+// client, the setup portal) and hands them messages: it never waits for a connection.
+// MQTT publishing uses esp_mqtt_client_enqueue(), which returns at once. If a pass is
+// slow because of it, the warning names the "network" step.
 void loop() {
   // Both start at 0: the first room read is 2.5 s after boot, as a DHT22 needs
   // about 2 s after power-up, and the first status line is 10 s after boot.
@@ -1324,6 +2048,11 @@ void loop() {
     lastClockReadMs = now;
     ScopedStep step(Step::Clock);
     clockReading = rtcClock.read();
+  }
+  {
+    // WiFi, NTP, and MQTT: flags and queues only, nothing waits for the network.
+    ScopedStep step(Step::Net);
+    netStep(now);
   }
 
   screenPower.update(now, light.status() == LightStatus::Ok, light.lux());

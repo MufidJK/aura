@@ -22,6 +22,7 @@ const char *acSourceText(AcSource source) {
     case AcSource::Button:     return "button";
     case AcSource::Serial:     return "serial";
     case AcSource::Automation: return "automation";
+    case AcSource::Network:    return "app";
   }
   return "?";
 }

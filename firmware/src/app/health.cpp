@@ -20,6 +20,7 @@ const char *stepName(Step step) {
     case Step::Light:      return "light read";
     case Step::Probe:      return "probe";
     case Step::Clock:      return "clock read";
+    case Step::Net:        return "network";
     case Step::Display:    return "display redraw";
     case Step::StatusLine: return "status line";
     case Step::Count:      break;

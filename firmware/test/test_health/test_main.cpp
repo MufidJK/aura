@@ -311,6 +311,19 @@ void test_the_ir_step_is_named_in_a_slow_loop_description() {
   TEST_ASSERT_EQUAL_STRING("IR send/receive 420.0 ms", buffer);
 }
 
+void test_the_network_step_is_named_in_a_slow_loop_description() {
+  // The network step is the WiFi, NTP, and MQTT work that loop() does itself (it only
+  // moves messages and flags: the connections live in other tasks).
+  TEST_ASSERT_EQUAL_STRING("network", stepName(Step::Net));
+  Health health;
+  health.beginLoop();
+  health.addStep(Step::Net, 12300);
+  health.endLoop(12500, 150000);
+  char buffer[64];
+  health.describeLastLoop(buffer, sizeof(buffer));
+  TEST_ASSERT_EQUAL_STRING("network 12.3 ms", buffer);
+}
+
 void test_every_real_step_has_its_own_name() {
   for (size_t i = 0; i < kStepCount; i++) {
     const char *name = stepName(static_cast<Step>(i));
@@ -352,6 +365,7 @@ int main() {
   RUN_TEST(test_the_no_single_step_text_is_cut_in_a_short_buffer_too);
   RUN_TEST(test_step_names);
   RUN_TEST(test_the_ir_step_is_named_in_a_slow_loop_description);
+  RUN_TEST(test_the_network_step_is_named_in_a_slow_loop_description);
   RUN_TEST(test_every_real_step_has_its_own_name);
   return UNITY_END();
 }

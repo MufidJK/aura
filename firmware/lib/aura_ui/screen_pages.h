@@ -12,6 +12,12 @@
 // Page 3, system:  firmware version, uptime, free heap, reset reason, and the
 //                  sensors that are in error.
 // A notice (for example "AC off: sent") replaces the last two lines of any page.
+//
+// The home page's second line is the network line ("net: online", see
+// formatNetLine()). While the WiFi setup hotspot is open, the whole screen is the
+// setup page instead of any of the three pages (and a notice does not cover it):
+// the hotspot name, its password, the address to open on the phone, and the minutes
+// left. The password is shown here and nowhere else (not on the serial log).
 
 #pragma once
 
@@ -23,6 +29,10 @@
 constexpr size_t kScreenColumns = 21;
 constexpr size_t kScreenRows = 8;
 constexpr uint8_t kPageCount = 3;
+
+// The address of the setup page on the hotspot (the default address of the ESP32's
+// access point, which the portal sets explicitly).
+constexpr char kSetupPageAddress[] = "192.168.4.1";
 
 // Bits of StatusData::errorMask.
 constexpr uint8_t kErrorRoom = 1 << 0;
@@ -79,6 +89,17 @@ struct StatusData {
   bool acLearning;
   uint8_t acPower;
   bool acAutoEnabled;
+
+  // The network (lib/aura_net), as plain values. See formatNetLine().
+  NetStatus net;
+
+  // The WiFi setup hotspot. While setupActive is true the screen is the setup page.
+  // The name and the password are texts that stay valid during the call; nullptr
+  // shows "?".
+  bool setupActive;
+  const char *setupApName;
+  const char *setupPassword;
+  uint32_t setupSecondsLeft;  // shown in whole minutes, rounded up
 
   const char *firmwareVersion;
   uint32_t uptimeSeconds;

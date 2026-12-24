@@ -8,27 +8,36 @@ Only code that is pure C++ (no Arduino, no pins, no `millis()` call inside it). 
 
 | Folder | Code under test | What the tests pin down |
 |---|---|---|
+| `test_ap_password` | `lib/aura_net/ap_password` | The random setup-hotspot password: 10 characters, only from the alphabet without `0 O 1 l I`, the same random words give the same password, every character of the alphabet can come out, too few words or too small a buffer give nothing |
 | `test_beep_player` | `lib/aura_buzzer/beep_player` | Beep patterns, start and stop, the `millis()` wrap |
+| `test_broker_config` | `lib/aura_net/broker_config` | Which broker hosts are LAN hosts (10/8, 172.16/12, 192.168/16, and names ending in `.local`; the edges 172.15 and 172.32, an octet of 256, leading zeros, trailing dots, upper case, a 300-character name, empty and null are not), the rules that refuse a config (plain MQTT to a host that is not LAN, port 0, a custom CA without TLS), the reason texts, and the `mqtts://` or `mqtt://` URI with a buffer that is too small |
 | `test_button` | `lib/aura_input/button` | Debounce, short and long press, a button stuck at boot, the `millis()` wrap |
+| `test_clock_sync` | `lib/aura_net/clock_sync` | When the RTC is set from NTP: not set, or off by more than 2 s either way, never from an implausible NTP time, no wrap-around at the ends of the range, the plausible years equal those of the `time` command |
+| `test_command_parser` | `lib/aura_net/command_parser` | The `cmd` message: `ac_set` on and off, `ping`, a required `id` of 1 to 32 characters, `v` must be 1, `ir_send`, `ir_learn`, `mode`, `setpoint_c`, `fan` refused as `unsupported`, everything else `invalid`, the 512-byte limit, and that an id is only reported when it could be read |
+| `test_config_parser` | `lib/aura_net/config_parser` | The `config` message: the three applied settings and their limits (300 to 7200 s), the ignored fields reported, all-or-nothing on any wrong value, the field named in a rejection, the 512-byte limit |
+| `test_device_id` | `lib/aura_net/device_id` | Which device IDs are valid: lowercase letters, digits, and `-`, 3 to 24 characters, starting with a letter, and nothing else |
 | `test_ds18b20_scratchpad` | `lib/aura_outlet_probe/ds18b20_scratchpad` | CRC check, temperature decoding, power-on value, out-of-range |
 | `test_empty_room_automation` | `lib/aura_ac/empty_room_automation` | When the empty-room automation wants an OFF: one attempt per empty period, a retry after `too fast` only, no attempt when the AC is known off or was turned off in the period, enable and disable, the status accessors |
-| `test_health` | `src/app/health` | Loop timing record: slow loops, longest loop, step descriptions (including the IR send and receive step), short buffers |
+| `test_health` | `src/app/health` | Loop timing record: slow loops, longest loop, step descriptions (including the IR send and receive step and the network step), short buffers |
 | `test_ld2410_parser` | `lib/aura_radar/ld2410_*` | Radar frames, ACKs and commands, bad frames and how they are counted |
 | `test_line_reader` | `src/app/line_reader` | Serial input lines, overflow, line endings |
+| `test_payloads` | `lib/aura_net/payloads` | Every JSON message of the device (`status`, `telemetry`, `state`, `event`, `cmd/result`, `config/current`) compared, after parsing, with the examples of SCHEMA.md v0.2: `null` for a missing value, the radar fields, every event type, the `retry_after_s` rule, buffers that are too small (the message is never cut) |
 | `test_power_guard` | `src/hwtest/block6_ir/power_guard` | The 3-minute rule and `force` |
 | `test_presence` | `lib/aura_presence/presence` | The room state (`unknown`, `occupied`, `leaving`, `empty`): the empty-room timeout to the millisecond, a short radar dropout, the two sources (UART and OUT pin), a changed timeout, the `millis()` wrap |
-| `test_safety_gate` | `lib/aura_ac/safety_gate`, `ac_types`, `ac_code_check` | The seven gate rules in their order, with the exact waits: no code, too fast, the 3-minute compressor rest (from an OFF that was sent, an OFF heard from the remote, and boot), automation never turns the AC on, the boot grace, presence unknown or degraded, radar error, an OFF code that is not a real off, a manual OFF always allowed, the `millis()` wrap, and the checks of a learned code |
-| `test_screen_pages` | `lib/aura_ui/screen_pages` | Text of each screen page, line cutting, and the AC line on the home page |
+| `test_reason` | `lib/aura_net/reason` | The SCHEMA reason of every gate verdict, `retry_after_s` rounded up and only for the two waits, and the source words (`app`, `local`, `button`, `automation`) |
+| `test_safety_gate` | `lib/aura_ac/safety_gate`, `ac_types`, `ac_code_check` | The seven gate rules in their order, a command from the network (`AcSource::Network`, MQTT) treated like a manual source, with the exact waits: no code, too fast, the 3-minute compressor rest (from an OFF that was sent, an OFF heard from the remote, and boot), automation never turns the AC on, the boot grace, presence unknown or degraded, radar error, an OFF code that is not a real off, a manual OFF always allowed, the `millis()` wrap, and the checks of a learned code |
+| `test_screen_pages` | `lib/aura_ui/screen_pages` | Text of each screen page, line cutting, the AC line and the network line on the home page, and the whole-screen WiFi setup page (hotspot name, password, minutes left) |
 | `test_screen_power` | `lib/aura_ui/screen_power` | When the screen goes on and off |
-| `test_status_text` | `lib/aura_ui/status_text` | Fixed-width text of temperature, humidity, light, and other values for the screen and serial log, and the AC line |
+| `test_status_text` | `lib/aura_ui/status_text` | Fixed-width text of temperature, humidity, light, and other values for the screen and serial log, the AC line, and the network line (`net: online`, `net: wifi, no mqtt`, `net: no wifi`, `net: no setup`, `net: off (no secrets)`, `net: off (bad config)`, `net: mqtt ok (no TLS)`, `net: no mqtt (no TLS)`) |
 | `test_temp_humidity_tracker` | `lib/aura_temperature/temp_humidity_tracker` | Valid and invalid readings, error after 3 failures, 60-second expiry, change between readings |
 | `test_time_command` | `lib/aura_clock/time_command` | The `time` command: parsing, WIB to UTC, calendar and leap years |
+| `test_topics` | `lib/aura_net/topics` | The topic names of SCHEMA.md for a device ID, their QoS and retain flags, which incoming topic is ours (the exact `cmd` and `config` only), buffers that are too small |
 
 Each test checks one behavior and has a name that says which. Time arithmetic uses unsigned numbers, and several tests cross the 32-bit `millis()` wrap on purpose.
 
 ### What is not tested here
 
-Everything that talks to hardware (display, I2C sensors, radar UART, RTC, buzzer pin, IR) is not covered. It is checked on the real board with the test programs by block (see [../README.md](../README.md)). Those files are skipped in the host build: each one starts with `#ifdef ARDUINO` and a comment that says so.
+Everything that talks to hardware (display, I2C sensors, radar UART, RTC, buzzer pin, IR) is not covered, and neither is the network code that needs the WiFi, TLS, or the broker (the WiFi service, the setup hotspot, the SNTP client, the MQTT client in `lib/aura_net/net_*.cpp`). Only the message code of `lib/aura_net/` is tested here. It is checked on the real board with the test programs by block (see [../README.md](../README.md)). Those files are skipped in the host build: each one starts with `#ifdef ARDUINO` and a comment that says so.
 
 ## How to run
 
@@ -54,7 +63,7 @@ pio test -e native -v                      show every test case
 pio test -e native --without-testing       build only, do not run
 ```
 
-The first run downloads the `native` platform and Unity, so it needs internet once.
+The first run downloads the `native` platform, Unity, and ArduinoJson (used by the tests of `lib/aura_net/`), so it needs internet once.
 
 A passing run ends with a table where every folder says `PASSED`. A failing test prints its file, line, and the expected and actual values.
 

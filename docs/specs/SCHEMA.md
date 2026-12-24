@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Schema version | 0.1 (draft) |
+| Schema version | 0.2 (draft) |
 | Status | **Proposed. Not agreed yet.** Review before firmware or dashboard code depends on it. |
-| Last updated | 20 December 2026 |
+| Last updated | 21 December 2026 |
 | Owner | Mufid (software) |
 
 This is the contract between the AURA firmware and the dashboard. Both sides are written against this file, so they can be built separately and still work together. What AURA must do is in [PRD.md](PRD.md); how the parts connect is in [ARCHITECTURE.md](../design/ARCHITECTURE.md).
 
-Decided so far (15 December 2026): messages go through an MQTT broker, with username, password, and TLS. Everything else in this file is a proposal.
+Decided so far (15 December 2026): messages go through an MQTT broker, with username, password, and TLS (TLS may be off only for a LAN test broker, decided 21 December 2026; the hosted broker is EMQX Cloud Serverless). Everything else in this file is a proposal.
 
 ## 1. Conventions
 
@@ -40,6 +40,12 @@ Who publishes what:
 |---|---|---|
 | `status`, `telemetry`, `state`, `event`, `cmd/result`, `config/current` | publishes | subscribes |
 | `cmd`, `config` | subscribes | publishes |
+
+Delivery rules (v0.2, implemented by the firmware):
+
+- The device connects with a **clean session**, keepalive 60 s, and subscribes only to its own `cmd` and `config`. The Last Will is on `status` (section 3.1).
+- A **retained message on `cmd` is ignored** (it is logged, never acted on): a command is a one-time order, so the dashboard must publish `cmd` with the retain flag off. A retained message on `config` is expected and applied (section 4.3).
+- A message over **512 bytes** on `cmd` or `config` is dropped, with a line in the device log. A message that is not valid JSON is refused (a `cmd` is answered on `cmd/result` only if its `id` can be read, section 4.2).
 
 Broker access control (Proposed): the device account may only publish and subscribe under its own `aura/<device_id>/`. The dashboard account may read everything under `aura/` and write only to `cmd` and `config`.
 
@@ -88,9 +94,9 @@ The device sets a Last Will of `{ "v": 1, "online": false }` on this topic, so t
   "ts": 1798790400,
   "ac": {
     "power": "on",
-    "mode": "cool",
-    "setpoint_c": 24,
-    "fan": "auto",
+    "mode": null,
+    "setpoint_c": null,
+    "fan": null,
     "source": "button",
     "confirmed": false
   },
@@ -103,11 +109,14 @@ The device sets a Last Will of `{ "v": 1, "online": false }` on this topic, so t
 | Field | Values |
 |---|---|
 | `ac.power` | `on`, `off`, `unknown` |
-| `ac.mode` | `cool`, `dry`, `fan`, `auto`, `heat`, `unknown` (only modes the AC model supports) |
-| `ac.fan` | `auto`, `low`, `mid`, `high`, `unknown` |
-| `ac.source` | Who caused the last change: `app`, `local`, `button`, `automation`, `schedule`, `remote` (original AC remote seen by the IR receiver) |
+| `ac.mode` | `cool`, `dry`, `fan`, `auto`, `heat`, `unknown` (only modes the AC model supports). **`null` in this version** (the firmware only replays the learned ON and OFF codes). |
+| `ac.setpoint_c` | A number. **`null` in this version.** |
+| `ac.fan` | `auto`, `low`, `mid`, `high`, `unknown`. **`null` in this version.** |
+| `ac.source` | Who caused the last change: `app` (a `cmd` from the network), `local` (the serial console), `button`, `automation`, `schedule` (not sent yet), `remote` (original AC remote seen by the IR receiver). `null` until something has changed the AC since boot. |
 | `ac.confirmed` | `true` only when the DS18B20 outlet probe shows the AC is really cooling. Without the probe it stays `false`, and the state is what AURA sent or heard, not a measurement. |
-| `compressor_wait_s` | Seconds left before the AC may be turned on again (3-minute rule). `0` when free. |
+| `compressor_wait_s` | Seconds left before the AC may be turned on again (3-minute rule), rounded up. `0` when free. While it counts down the device sends `state` at most once every 5 s, so use `ts` and this value to run a countdown on the screen. |
+
+`state` is sent on every change of `ac.power`, `ac.source`, `automation.empty_off`, `automation.empty_timeout_s`, or `quiet_mode`, and at every connection. A change that is made on the device itself (serial console) is sent too.
 
 ### 3.4 `event`
 
@@ -117,15 +126,32 @@ The device sets a Last Will of `{ "v": 1, "online": false }` on this topic, so t
 
 | `type` | When |
 |---|---|
-| `boot` | Device started. `detail.reset_reason`. |
-| `auto_off` | AC turned off by the empty-room rule. |
-| `schedule_run` | A schedule fired. |
-| `remote_seen` | Original AC remote used. |
-| `cmd_held` | An "on" command is waiting for the 3-minute compressor delay. |
-| `cmd_refused` | A command was refused. `detail.reason`: `compressor_wait`, `sensor_error`, `boot_grace`, `unknown_code`. |
-| `sensor_error` / `sensor_ok` | A sensor failed or recovered. `detail.sensor`. |
-| `ac_on_room_empty` | AC is on while the room is empty (for notifications). |
-| `room_too_hot` | Room temperature above the threshold (threshold Open). |
+| `boot` | Device started. `detail.reset_reason`. Sent once per boot, at the first connection. |
+| `auto_off` | AC turned off by the empty-room rule. `detail.empty_for_s`. |
+| `schedule_run` | A schedule fired. Not sent yet. |
+| `remote_seen` | Original AC remote used. `detail.power` (`on` or `off`). |
+| `cmd_refused` | A command or a `config` was refused (also an automatic off that the safety gate refused). `detail.reason`, see below. Also `detail.source` (`app` or `automation`), `detail.id` (the command, if it had one), `detail.retry_after_s` (only for `compressor_wait` and `too_fast`), `detail.field` (for a refused `config`). |
+| `sensor_error` / `sensor_ok` | A sensor failed or recovered. `detail.sensor`: `room`, `light`, `radar`, `clock`. |
+| `ac_on_room_empty` | AC is on while the room is empty (for notifications). Not sent yet. |
+| `room_too_hot` | Room temperature above the threshold (threshold Open). Not sent yet. |
+
+The **reasons** (`detail.reason` here, and `reason` in `cmd/result`, section 4.2) are the same words everywhere:
+
+| Reason | Meaning |
+|---|---|
+| `compressor_wait` | An ON less than 3 minutes after the last OFF (or after boot). `retry_after_s` says how long. |
+| `too_fast` | Another AC command went out less than 2 s ago. `retry_after_s` says how long. |
+| `no_code` | The IR code for this command has not been learned on the device. |
+| `boot_grace` | The automation, within 2 minutes of boot. |
+| `presence_unknown` | The automation, while the room state is unknown. |
+| `presence_degraded` | The automation, while only the radar's OUT pin works. |
+| `sensor_error` | The automation, while the radar is in error. |
+| `off_code_not_real` | The automation, with an OFF code that the device cannot read as a real "power off" (a toggle code). |
+| `automation_on` | The automation tried to turn the AC on (never allowed). |
+| `unsupported` | A valid message that this version does not do (`ir_send`, `ir_learn`, `mode`, `setpoint_c`, `fan`). |
+| `invalid` | Not valid JSON, not an object, a wrong or missing field, a `v` that is not 1, or a value out of range. |
+
+A command that is refused is **not held and sent later** (the v0.1 event `cmd_held` is removed). The dashboard asks again after `retry_after_s`.
 
 ## 4. Messages to the device
 
@@ -139,10 +165,18 @@ Every command has an `id` chosen by the sender, so the answer can be matched.
 
 | `type` | Fields | Notes |
 |---|---|---|
-| `ac_set` | any of `power`, `mode`, `setpoint_c`, `fan` | Goes through the safety gate. Missing fields keep their current value. |
-| `ir_send` | `code_name` | Sends a learned code (TV, fan). Only names already stored on the device. |
-| `ir_learn` | `code_name` | Next code heard by the receiver is stored under this name. |
-| `ping` | none | Device answers on `cmd/result`. |
+| `ac_set` | `power`; later also `mode`, `setpoint_c`, `fan` | Goes through the safety gate with the source `app`. **This version only does `power`**: `"on"` or `"off"` is required, and a message that has `mode`, `setpoint_c`, or `fan` (even as `null`) is refused as `unsupported`. Later versions: missing fields keep their current value. |
+| `ir_send` | `code_name` | Sends a learned code (TV, fan). Only names already stored on the device. **Not in this version**: refused as `unsupported`. |
+| `ir_learn` | `code_name` | Next code heard by the receiver is stored under this name. **Not in this version**: refused as `unsupported`. |
+| `ping` | none | Device answers `ok: true` on `cmd/result`. |
+
+Rules of this version:
+
+- `id` is required: a string of 1 to 32 characters. `v` must be the number 1.
+- A `type` that is not in the table is refused as `invalid`.
+- The safety gate treats `app` like the button: a command to turn the AC **off** is always allowed. A command to turn it **on** is refused during the compressor rest (`compressor_wait`) and, with the other safety rules, when no code is learned or another command went out less than 2 s ago. See [ARCHITECTURE.md](../design/ARCHITECTURE.md) section 7.
+- A message on `cmd` with the **retain flag** is ignored (section 2).
+- The device does not remember an `id`: if the broker delivers the same QoS 1 command twice, it is acted on twice (the 2 s `too_fast` rule is the only protection). Send each command once.
 
 Raw IR timings are never accepted over the network. Only stored code names can be sent.
 
@@ -152,7 +186,13 @@ Raw IR timings are never accepted over the network. Only stored code names can b
 { "v": 1, "id": "c-7f3a", "ok": false, "reason": "compressor_wait", "retry_after_s": 95 }
 ```
 
-`reason` uses the same values as `cmd_refused` in section 3.4.
+```json
+{ "v": 1, "id": "c-7f3b", "ok": true }
+```
+
+`reason` uses the reasons table of section 3.4. `retry_after_s` is only there for `compressor_wait` and `too_fast`, in whole seconds, rounded up. `reason` and `retry_after_s` are left out when `ok` is `true`. `ok: true` for `ac_set` means the safety gate allowed it and the IR code was sent, not that the AC changed.
+
+A message that was refused for being invalid or unsupported gets this answer too, if its `id` could be read. If it could not (not JSON, no `id`, an `id` that is not a string of 1 to 32 characters), the device only writes a line in its own log: there is nothing to answer to.
 
 ### 4.3 `config` (desired) and `config/current` (in use)
 
@@ -169,13 +209,32 @@ Raw IR timings are never accepted over the network. Only stored code names can b
 }
 ```
 
-The device validates the settings, stores what it accepts, and publishes the result on `config/current`. Invalid values are rejected with an `event` of type `cmd_refused`. Limits (Proposed): `empty_timeout_s` from 300 to 7200; `setpoint_c` from 16 to 30.
+The device validates the settings, applies what it accepts, and publishes the result on `config/current`. Limits (Proposed): `empty_timeout_s` from 300 to 7200; `setpoint_c` from 16 to 30.
+
+What this version does with each field:
+
+| Field | This version |
+|---|---|
+| `empty_off`, `empty_timeout_s`, `quiet_mode` | **Applied**, in RAM only: they are lost at reset. The broker keeps `config` retained, so the device receives it again at every connection and applies it again. |
+| `screen_off_when_dark`, `schedules` | **Ignored** (not checked, not applied). `config/current` lists them in `ignored`. |
+| any other field | Ignored, not reported. |
+
+The message is **all or nothing**: if `v` is not 1, or any of the three applied fields has the wrong type or is out of range, or the message is over 512 bytes or is not JSON, nothing is applied. The device writes a log line and sends an `event` of type `cmd_refused` with `detail.reason` `invalid`, `detail.source` `app`, and `detail.field` (the field at fault, if one).
+
+`config/current` (retained) shows what is in use:
+
+```json
+{ "v": 1, "empty_off": true, "empty_timeout_s": 900, "quiet_mode": false, "ignored": ["schedules"] }
+```
+
+`ignored` is an empty list when nothing was ignored; it keeps the answer for the last `config` message until the next one. The three values are always the ones in use, also after a change made on the device itself (serial console), which is sent on `config/current` too.
 
 ## 5. Safety rules visible in the schema
 
 - The dashboard cannot bypass the 3-minute compressor delay. It can only see `compressor_wait_s` and the refusal.
 - Automation refusals for sensor errors appear as events, so the owner understands why the AC did not switch.
 - No command is accepted from a topic outside the device's own `aura/<device_id>/`.
+- A retained `cmd` is never acted on, so a command cannot come back after a reconnect or a reboot.
 
 ## 6. Data that must never appear in messages
 
@@ -195,3 +254,5 @@ If history (PRD FR-17) is stored in Supabase, a server-side job (not the device)
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 20 Dec 2026 | First draft. |
+| 0.2 | 21 Dec 2026 | Reasons are now `compressor_wait`, `too_fast`, `no_code`, `boot_grace`, `presence_unknown`, `presence_degraded`, `sensor_error`, `off_code_not_real`, `automation_on`, `unsupported`, `invalid` (`unknown_code` removed). Event `cmd_held` removed: a refused command is not held. `cmd_refused` gets `source`, `id`, `retry_after_s`, `field`. `ac.mode`, `ac.setpoint_c`, `ac.fan` are `null` in this version, and an `ac_set` with them is refused as `unsupported`. A retained `cmd` is ignored, and the device uses a clean session. `config`: which fields are applied (in RAM) and which are ignored, `config/current.ignored`, all-or-nothing, 512-byte limit. `cmd/result`: `ok: true` form, no `reason` when ok. |
+| 0.2 | 21 Dec 2026 | Editorial only, the message format is unchanged: the hosted broker is EMQX Cloud Serverless (TLS, username and password), and TLS may be off only for a LAN test broker. |

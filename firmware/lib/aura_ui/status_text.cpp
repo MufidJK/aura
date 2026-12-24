@@ -182,6 +182,22 @@ void formatAcLine(char *out, size_t size, bool learning, uint8_t power, bool aut
   putText(out, size, text);
 }
 
+void formatNetLine(char *out, size_t size, const NetStatus &status) {
+  const char *text = "net: wifi, no mqtt";
+  if (!status.wifiUp) {
+    text = status.wifiStored ? "net: no wifi" : "net: no setup";
+  } else if (!status.mqttConfigured) {
+    text = "net: off (no secrets)";
+  } else if (status.mqttRefused) {
+    text = "net: off (bad config)";
+  } else if (status.mqttUp) {
+    text = status.mqttPlain ? "net: mqtt ok (no TLS)" : "net: online";
+  } else if (status.mqttPlain) {
+    text = "net: no mqtt (no TLS)";
+  }
+  putText(out, size, text);
+}
+
 void formatTime(char *out, size_t size, bool valid, uint8_t hour, uint8_t minute) {
   char text[16];
   if (valid && hour <= 23 && minute <= 59) {

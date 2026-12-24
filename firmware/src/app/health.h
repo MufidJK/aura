@@ -21,6 +21,7 @@ enum class Step : uint8_t {
   Light,
   Probe,
   Clock,
+  Net,         // WiFi, NTP, and MQTT work of loop(): moves messages and flags only
   Display,
   StatusLine,  // the 10 s serial line
   Count,
