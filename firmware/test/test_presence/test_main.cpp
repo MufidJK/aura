@@ -3,7 +3,7 @@
 //
 // All times are unsigned milliseconds, as millis() gives them. The tests pass the
 // time in, so they control the clock. The rules under test are the ones written at
-// the top of presence.h (Proposed, for Raden's review).
+// the top of presence.h (approved by Raden, 24 Dec 2026).
 
 #include <stdint.h>
 

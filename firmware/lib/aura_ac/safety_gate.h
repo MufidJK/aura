@@ -10,8 +10,8 @@
 // section 7).
 //
 // ======================================================================================
-// GATE RULES. Proposed implementation of Decided rules (team safety notes section G,
-// PRD SR-01 to SR-05 and SR-07), for Raden's review. Not merged before Raden approves.
+// GATE RULES. Implementation of Decided rules (team safety notes section G,
+// PRD SR-01 to SR-05 and SR-07), approved by Raden, 24 Dec 2026.
 // The same seven rules are in docs/design/ARCHITECTURE.md, section 7.
 // ======================================================================================
 //
@@ -27,21 +27,20 @@
 //    minutes) after the last OFF.                                -> RefusedCompressorRest
 //    The last OFF is the latest of: an OFF that AURA sent, an OFF heard from the
 //    original remote, and BOOT. AURA cannot know whether the AC was turned off just
-//    before a power cut, so after boot it assumes it was (SR-04). Open decision 10,
-//    Proposed: a refused ON is NOT held and sent later; the user asks again when the
+//    before a power cut, so after boot it assumes it was (SR-04). Decision 10:
+//    a refused ON is NOT held and sent later; the user asks again when the
 //    wait is over. The screen and the log show the time left.
 //
 // 4. Automation never turns the AC on in this version.           -> RefusedAutomationOn
 //
-// 5. Automation only (SR-02, SR-03, SR-04; open decisions 11 and 13):
+// 5. Automation only (SR-02, SR-03, SR-04; decisions 11 and 13):
 //      within kBootGraceMs (2 minutes) of boot                    -> RefusedBootGrace
 //      presence is Unknown                                        -> RefusedPresenceUnknown
 //      presence is degraded (radar OUT pin only)                  -> RefusedPresenceDegraded
 //      the radar is in error                                      -> RefusedRadarError
 //      the learned OFF code is not a decoded "power off" state    -> RefusedOffCodeNotReal
 //    A toggle code, or a raw code the library cannot read, could turn an AC that is
-//    already off ON, so automation only sends a code that is a real off. The grace
-//    period (decision 11) and the degraded rule (decision 13) are Proposed.
+//    already off ON, so automation only sends a code that is a real off.
 //
 // 6. A manual OFF is always allowed (SR-05), from the button and from serial: only
 //    rules 1 and 2 apply to it. No boot grace, no presence condition, no compressor
@@ -62,7 +61,7 @@
 constexpr uint32_t kCompressorRestMs = 3UL * 60UL * 1000UL;
 // Proposed: the same gap as the block 6 test.
 constexpr uint32_t kMinSendGapMs = 2000;
-// Proposed for open decision 11 (ARCHITECTURE.md section 12).
+// Decision 11 (ARCHITECTURE.md section 12).
 constexpr uint32_t kBootGraceMs = 2UL * 60UL * 1000UL;
 
 enum class GateVerdict : uint8_t {

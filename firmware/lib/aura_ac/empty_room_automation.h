@@ -9,7 +9,7 @@
 // state Empty, not to a timer of its own. It never turns the AC on.
 //
 // ======================================================================================
-// RULES. Proposed, for Raden's review. Not merged before Raden approves.
+// RULES. Approved by Raden, 24 Dec 2026.
 // ======================================================================================
 //
 // 1. It wants an OFF only when it is enabled, the room is Empty, and the known AC

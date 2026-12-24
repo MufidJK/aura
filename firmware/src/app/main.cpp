@@ -10,7 +10,7 @@
 //   and kept in flash (lib/aura_ir_store). setup() loads them; a stored code that is
 //   damaged or does not fit is refused and must be learned again. Loading sends nothing.
 // - EVERY transmission to the AC goes through requestAc() below, which asks the
-//   safety gate (lib/aura_ac/safety_gate.h, rules Proposed, for Raden's review) and
+//   safety gate (lib/aura_ac/safety_gate.h, approved by Raden, 24 Dec 2026) and
 //   is the only caller of AcIr::send(). Button 1, the serial commands, and the
 //   empty-room automation all use it.
 // - The empty-room automation (lib/aura_ac/empty_room_automation.h) can only ask for

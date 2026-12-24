@@ -9,7 +9,7 @@
 // change (automation, AC controller, safety gate).
 //
 // ======================================================================================
-// RULES. Proposed, for Raden's review (SR-06). Not merged before Raden approves.
+// RULES (SR-06). Approved by Raden, 24 Dec 2026.
 // The same eight rules are in docs/design/ARCHITECTURE.md, section 6.
 // ======================================================================================
 //

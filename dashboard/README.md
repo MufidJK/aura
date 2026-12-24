@@ -12,7 +12,7 @@ It works with a simulated device. An AC command is never kept and sent later: se
 
 - How it works and stays safe: [docs/design/DASHBOARD.md](../docs/design/DASHBOARD.md)
 - How it looks and what it says: [DESIGN.md](DESIGN.md)
-- The messages: SCHEMA **version 0.3** ([docs/specs/SCHEMA.md](../docs/specs/SCHEMA.md), once the firmware from the branch `mufid/firmware-radar-live` is merged)
+- The messages: SCHEMA **version 0.3** ([docs/specs/SCHEMA.md](../docs/specs/SCHEMA.md))
 
 ## Rules
 
