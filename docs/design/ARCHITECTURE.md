@@ -159,7 +159,7 @@ flowchart TB
 | `ir/rx` | Captures codes for learning, recognizes the original remote, ignores its own transmissions. Code: `firmware/lib/aura_ir/` (`AcIr::poll()`, which pauses the receiver during a send and for 500 ms after it). |
 | `ui` | OLED pages (temperature, presence, AC), screen off when dark, buzzer beeps with quiet mode, buttons with debounce (30 to 50 ms) and long-press detection (button 2, 5 to 10 s). Code: `firmware/lib/aura_ui/` (screen), `firmware/lib/aura_input/` (buttons), `firmware/lib/aura_buzzer/` (buzzer). |
 | `net` | WiFi provisioning from a phone, MQTT client with TLS and reconnect backoff, local access when the internet is down, notifications. Code so far: `firmware/lib/aura_net/` (WiFi, setup portal, NTP, MQTT client, and the pure message code that is unit-tested) and the network step in `firmware/src/app/main.cpp`. Local access and notifications come later. |
-| `storage` | Settings and learned IR codes in non-volatile flash. |
+| `storage` | Settings and learned IR codes in non-volatile flash. Code so far: `firmware/lib/aura_ir_store/` keeps the learned ON and OFF codes, each as a record with a version and a checksum. A record that is damaged, was made with another IR library version, or contradicts its slot is refused at boot and must be learned again. The settings (empty-room timeout, auto on/off, quiet mode) are not stored yet: they are in RAM and are lost at reset. |
 | `ota` | Password-protected firmware update over WiFi. |
 | `log` | Serial log over USB, optional remote log over WiFi. |
 
@@ -228,7 +228,7 @@ The empty-room automation (PRD FR-08) only asks for OFF, and only when the room 
 
 1. Set GPIO5 (IR) LOW before anything else.
 2. Print "AURA boot OK", flash size, PSRAM size, firmware version, reset reason.
-3. Load settings and learned IR codes from flash.
+3. Load settings and learned IR codes from flash. Loading a code never sends it. (So far only the learned codes are loaded, after the sensors of step 4 have started; the settings come later.)
 4. Start sensors. Presence starts as `Unknown`.
 5. Read time from the RTC. Correct it from NTP when the internet is available.
 6. Start the screen and buttons. The button works from this point.
@@ -254,8 +254,8 @@ MQTT reconnects use an increasing delay so a dead broker does not keep the devic
 |---|---|---|
 | WiFi credentials | Flash (provisioned) | Never in code or in the repository |
 | MQTT and OTA credentials | `secrets.h` at build time, or provisioned | `secrets.h` is git-ignored |
-| Settings (empty-room timeout, schedules, quiet mode) | Flash | Changeable from the app |
-| Learned IR codes | Flash | Codes are not secret and may be exported to the repository |
+| Settings (empty-room timeout, schedules, quiet mode) | Flash | Changeable from the app. Not stored yet: in RAM, lost at reset |
+| Learned IR codes | Flash (NVS, namespace `aura_ir`, keys `on` and `off`) | Codes are not secret and may be exported to the repository. Not erased by `wifi forget yes`. The format is at the top of `firmware/lib/aura_ir_store/ir_record.h` |
 | Last AC off time | Flash | Needed so the 3-minute rule survives a quick reboot (Proposed) |
 
 ## 11. Firmware test plan by block

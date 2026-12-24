@@ -421,9 +421,8 @@ Part D of the wiring guide (all blocks running together for 30 minutes) is done 
 
 **What it does not do yet:**
 
-- **No stored IR codes.** The codes learned from the AC remote live in RAM and are lost at reset: learn them again after every reset. The next change stores them in flash.
 - **Nothing beyond on and off.** No temperature, mode, or fan control (it only replays the two learned codes), no schedules, and no other IR devices.
-- **No Bluetooth, no OTA, and no web page of its own** (local access when the internet is down is still an open decision). WiFi, NTP, and MQTT are in (see [WiFi and MQTT](#wifi-and-mqtt)). Only the WiFi login and the device ID are written to flash. Settings (quiet mode, the presence timeout, auto on/off) are kept in RAM and are lost at reset.
+- **No Bluetooth, no OTA, and no web page of its own** (local access when the internet is down is still an open decision). WiFi, NTP, and MQTT are in (see [WiFi and MQTT](#wifi-and-mqtt)). Only the WiFi login, the device ID, and the learned AC codes are written to flash. Settings (quiet mode, the presence timeout, auto on/off) are kept in RAM and are lost at reset.
 - **No AC command at boot** (SR-04). GPIO5 (the IR transmitter) is set LOW at the very first line of `setup()`, and the build stops with an error if the QC-only LED test flag `AURA_IR_QC_MODE` is ever set for it (SR-07).
 
 ### Build and upload
@@ -485,12 +484,12 @@ Type a command and press **Enter**:
 | `presence timeout` | Shows the empty-room timeout. |
 | `presence timeout <minutes>` | Sets the empty-room timeout, from 1 to 120 whole minutes. Kept in RAM only: **lost at reset**, back to 15 minutes. For tests. |
 | `ac on`, `ac off` | Sends the learned ON or OFF code, through the safety gate (source `serial`). |
-| `ac learn on`, `ac learn off` | Listens for 15 seconds and learns the next valid code from the AC remote as the ON or OFF code. |
+| `ac learn on`, `ac learn off` | Listens for 15 seconds and learns the next valid code from the AC remote as the ON or OFF code. The code is saved in flash. |
 | `ac cancel` | Stops learning. |
-| `ac codes` | Shows what is learned: protocol, bits, the power state the code says, and whether the OFF code is a real off. |
-| `ac forget` | Forgets both learned codes. |
+| `ac codes` | Shows what is learned: protocol, bits, the power state the code says, whether each code is in flash or only in RAM, and whether the OFF code is a real off. |
+| `ac forget` | Forgets both learned codes, in RAM and in flash. |
 | `auto on`, `auto off` | Empty-room auto-off on or off (default on). Kept in RAM only: lost at reset. |
-| `wifi`, `wifi setup`, `wifi forget yes` | The WiFi state (never the password), the setup hotspot, and erasing the stored login. See [WiFi and MQTT](#wifi-and-mqtt). |
+| `wifi`, `wifi setup`, `wifi forget yes` | The WiFi state (never the password), the setup hotspot, and erasing the stored login (the AC codes stay). See [WiFi and MQTT](#wifi-and-mqtt). |
 | `mqtt` | The MQTT state: on or off, connected, broker, counters, last error. |
 
 The program watches itself: if the main loop ever stops for more than 5 seconds (the core's loop watchdog), the device restarts, and the reset reason then says `task watchdog`.
@@ -561,7 +560,21 @@ The codes are learned from your own AC remote. Learning listens for **15 seconds
 | 2 | `ac learn on` | Press its **ON** button. |
 | 3 | `ac codes` | Read the result: the protocol name, the number of bits, the power state the code says, and `OFF code is a real off: yes` or `no`. It also warns when the ON and OFF codes are the same (a remote that only toggles). |
 
-A code is refused (and not stored) when it is too short, too long for the buffer, a repeat signal, or when it contradicts what is being learned (for example an ON code while learning OFF). The log says why. **The codes live in RAM only: after every reset, learn them again.** The next change stores them in flash.
+A code is refused (and not stored) when it is too short, too long for the buffer, a repeat signal, or when it contradicts what is being learned (for example an ON code while learning OFF). The log says why.
+
+**The codes are kept in flash.** After a successful learn the log says `saved in flash`, and the code survives a reset, a power cut, and a normal upload of new firmware. If it says `NOT saved: it will be lost at reset` (with the error beep), the code works until the next reset: learn it again.
+
+At boot the log has one line for each code:
+
+| Boot line | Meaning |
+|---|---|
+| `ir: ON code: loaded from flash (COOLIX, power on)` | Ready to use, with the protocol and the power state that the code says. |
+| `ir: ON code: nothing stored` | Not learned yet, or forgotten. Learn it. |
+| `ir: ON code: stored code refused: <reason>. Learn it again: ac learn on` | Something is stored, but AURA does not use it. It stays in flash until you learn the code again. |
+
+You must learn the codes again after `ac forget`, after the whole flash was erased, for another AC remote, and when a boot line says `refused`. This also happens after a firmware update that uses another version of the IR library.
+
+Loading a code never sends it. After a reset AURA still does not know if the AC is on, and an ON is still refused for 3 minutes.
 
 **A real off.** Automatic off is only allowed when the learned OFF code is one the library can decode as "power off". Many remotes have one power button that toggles: its code, replayed to an AC that is already off, would switch it **on**. For such a remote (or one with a raw code the library cannot read), `ac codes` says `OFF code is a real off: no`, the empty-room auto-off is refused with `off code not a real off`, and only the manual OFF works. This is on purpose.
 
@@ -593,9 +606,23 @@ This test sends IR to a real AC, and the safety rules are Raden's. **Do not run 
 6. **The original remote.** Turn the AC on with the original remote. The log must say `heard the original remote: AC power on`, and `status` must show `AC: known power on (from heard)`. Write down any state that AURA heard wrongly.
 7. **Auto-off.** Type `presence timeout 1`. With the AC on, at least 2 minutes after the reset, leave the room. About 1 minute after the state becomes `empty`, the AC must turn **off** by itself (only if `OFF code is a real off: yes`; otherwise `status` says why it did not).
 8. **One OFF per empty period.** Come back, turn the AC on with the original remote, and leave again: one OFF per empty period, and never a loop of OFF commands.
-9. **Degraded presence.** Unplug USB. Remove the wire from the radar TX to GPIO18. Plug USB in, learn the codes again, type `presence timeout 1`, and leave: presence is degraded (`OUT` on the screen) and the automation must refuse with `presence degraded`. **Put the wire back with USB unplugged.**
+9. **Degraded presence.** Unplug USB. Remove the wire from the radar TX to GPIO18. Plug USB in, check with `ac codes` that both codes are there, type `presence timeout 1`, and leave: presence is degraded (`OUT` on the screen) and the automation must refuse with `presence degraded`. **Put the wire back with USB unplugged.**
 
 At the end, type `presence timeout 15` or press the reset button. **Tell the testers to write down:** the protocol name of the AC, any wrong `heard` state, and the longest loop after a send (the `slow loop` line).
+
+#### Stored codes test
+
+Steps 1, 2, and 4 to 7 only need the board and the remote. **Step 3 sends to a real AC: do it with Raden present**, like the Wednesday test.
+
+1. **Reset.** Learn ON and OFF: each time the log says `saved in flash`. Press the reset button. `ac codes` still shows both codes, `in flash`.
+2. **Power cut.** Pull the power for 10 seconds. `ac codes` still shows both.
+3. **Use it.** After the reset, without learning, `ac off` turns the real AC off.
+4. **No early ON.** Right after a reset, `ac on` is refused, for up to 3 minutes.
+5. **Forget.** Type `ac forget` and reset: both boot lines say `nothing stored`.
+6. **WiFi reset.** Learn both codes, type `wifi forget yes`, and reset: the codes are still there.
+7. **Replace.** Learn a different code over an old one (for example OFF from another remote) and reset: `ac codes` shows the new one. Learn the right code again at the end.
+
+Also write down any `WARNING: slow loop` line that appears right after `saved in flash`: the write to flash blocks the loop for a moment, and its length has not been measured yet.
 
 ## WiFi and MQTT
 
@@ -714,7 +741,7 @@ The second line of page 1:
 |---|---|
 | `wifi` | The network name (never the password), the IP address, the signal, the reason of the last disconnect, and whether the hotspot is open. |
 | `wifi setup` | Opens the setup hotspot (the password is on the screen). |
-| `wifi forget yes` | Erases the stored WiFi login and the device ID. Without `yes` it only explains. |
+| `wifi forget yes` | Erases the stored WiFi login and the device ID. The learned AC codes stay (`ac forget` erases those). Without `yes` it only explains. |
 | `mqtt` | On or off (and why, including refused broker settings and a `WARNING: no TLS` line in plain mode), connected or not, the broker host, the device ID, the last error, and the counters: sent, received, dropped, publish failures, connects. |
 | `status` | Has the same network lines. |
 
@@ -816,6 +843,7 @@ firmware/
     aura_clock/                      DS3231 clock (UTC) and the time command (WIB)
     aura_input/                      button debounce and long press
     aura_ir/                         IR code capture, learning, and send (IRremoteESP8266; device only)
+    aura_ir_store/                   the learned codes in flash: the record format (plain C++, unit-tested) and the storage (device only)
     aura_light/                      BH1750 light sensor
     aura_net/                        WiFi, setup hotspot, NTP, and MQTT (device only), and the message code: topics, JSON, parsers (plain C++, unit-tested)
     aura_outlet_probe/               DS18B20 probe at the AC outlet

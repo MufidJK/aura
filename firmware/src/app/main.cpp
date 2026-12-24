@@ -7,8 +7,8 @@
 //
 // AC control (this version):
 // - The IR codes of the AC remote are learned with "ac learn on" and "ac learn off"
-//   and kept in RAM only: they are lost at reset, and learned again until a later
-//   version stores them in flash.
+//   and kept in flash (lib/aura_ir_store). setup() loads them; a stored code that is
+//   damaged or does not fit is refused and must be learned again. Loading sends nothing.
 // - EVERY transmission to the AC goes through requestAc() below, which asks the
 //   safety gate (lib/aura_ac/safety_gate.h, rules Proposed, for Raden's review) and
 //   is the only caller of AcIr::send(). Button 1, the serial commands, and the
@@ -22,7 +22,7 @@
 // Network (this version): WiFi, NTP, and MQTT, all optional (NFR-01):
 // - WiFi is set up from a phone through a hotspot (lib/aura_net/net_portal.h), started by
 //   a long press of button 2 or by itself at boot when no WiFi is stored. The login is
-//   kept by the WiFi stack; the device ID is the only other thing written to flash.
+//   kept by the WiFi stack; the device ID is in flash too.
 // - NTP corrects the RTC when it is not set or off by more than 2 s.
 // - MQTT (docs/specs/SCHEMA.md v0.2) needs src/app/secrets.h, which is not in the
 //   repository. Without it everything else works and MQTT says "off".
@@ -33,8 +33,8 @@
 //
 // What it does NOT do, on purpose:
 // - No Bluetooth, no OTA, no web page of its own, no history. Settings (quiet mode, the
-//   presence timeout, auto on/off, the learned codes, the clock aside) live in RAM and
-//   are lost at reset; only the WiFi login and the device ID are kept in flash.
+//   presence timeout, auto on/off, the clock aside) live in RAM and are lost at reset;
+//   only the WiFi login, the device ID, and the learned AC codes are kept in flash.
 // - No schedules, no other IR devices, no temperature, mode, or fan control beyond
 //   replaying the two learned codes.
 //
@@ -48,6 +48,7 @@
 // ac codes, ac forget, auto on, auto off, wifi, wifi setup, wifi forget yes, mqtt.
 
 #include <Arduino.h>
+#include <IRutils.h>
 #include <Wire.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -70,6 +71,7 @@
 #include "display.h"
 #include "empty_room_automation.h"
 #include "health.h"
+#include "ir_store.h"
 #include "light_sensor.h"
 #include "line_reader.h"
 #include "net_mqtt.h"
@@ -167,6 +169,8 @@ PresenceTracker presence(kPresenceEmptyTimeoutMs);
 SafetyGate gate;
 EmptyRoomAutomation automation;
 AcIr acIr(kIrLearnWindowMs, kIrPauseAfterSendMs);
+// Whether the code that is in use is also in flash. Index: AcCommand (0 = OFF, 1 = ON).
+bool codeInFlash[2] = {false, false};
 OutletProbe probe;
 LightSensor light;
 Clock rtcClock;
@@ -551,7 +555,6 @@ void printLearnStored(const IrEvent &event) {
   Serial.printf("Stored the %s code: ", acCommandText(event.slot));
   irPrintCode(Serial, acIr.code(event.slot));
   Serial.println();
-  Serial.println("It is kept in RAM only and is lost at reset.");
   if (event.slot == AcCommand::On) {
     if (event.check == LearnCheck::AcceptUnreadable) {
       Serial.println("Note: AURA cannot read the power state from this ON code. It is accepted.");
@@ -568,6 +571,51 @@ void printLearnStored(const IrEvent &event) {
     Serial.println(
         "WARNING: the ON code and the OFF code are the same. This remote only toggles power. "
         "Auto-off is disabled for it (gate rule 5).");
+  }
+}
+
+const char *codeSlotName(AcCommand slot) { return slot == AcCommand::On ? "ON" : "OFF"; }
+
+// Saves a code that was just learned (PRD FR-05). Called once per learned code, in the IR
+// step of loop(): the write to flash blocks for a moment.
+void saveLearnedCode(AcCommand slot) {
+  const bool saved = IrStore::save(slot, acIr.code(slot));
+  codeInFlash[static_cast<uint8_t>(slot)] = saved;
+  if (saved) {
+    Serial.printf("ir: %s code: saved in flash\n", codeSlotName(slot));
+    return;
+  }
+  Serial.printf("ERROR: ir: %s code: NOT saved: it will be lost at reset. It works until then. "
+                "An older stored code may come back at the reset.\n",
+                codeSlotName(slot));
+  beep(BeepPattern::Error);
+}
+
+// Loads the codes from flash. Only for setup(). It sends nothing, and it says nothing
+// about the AC: the known AC power stays unknown, and the safety gate's boot rules apply.
+void loadStoredCodes() {
+  static IrCode stored;  // about 2.3 kB: not on the stack
+  for (const AcCommand slot : {AcCommand::On, AcCommand::Off}) {
+    const IrLoadResult result = IrStore::load(slot, stored);
+    Serial.printf("ir: %s code: ", codeSlotName(slot));
+    switch (result.outcome) {
+      case IrLoadOutcome::Found:
+        acIr.restoreCode(slot, stored);
+        codeInFlash[static_cast<uint8_t>(slot)] = true;
+        Serial.printf("loaded from flash (%s, power %s)\n", typeToString(stored.protocol).c_str(),
+                      acPowerStateText(stored.power));
+        break;
+      case IrLoadOutcome::Nothing:
+        Serial.println("nothing stored");
+        break;
+      case IrLoadOutcome::Refused:
+        Serial.printf("stored code refused: %s. Learn it again: ac learn %s\n", result.reason,
+                      acCommandText(slot));
+        break;
+    }
+  }
+  if (!acIr.hasCode(AcCommand::On) && !acIr.hasCode(AcCommand::Off)) {
+    Serial.println("IR: No codes learned: type ac learn on, ac learn off.");
   }
 }
 
@@ -595,6 +643,7 @@ void irStep(uint32_t now) {
       break;
     case LearnResult::Stored:
       printLearnStored(event);
+      saveLearnedCode(event.slot);
       break;
     case LearnResult::TimedOut:
       Serial.printf("Nothing valid received in %lu s: the %s code was not changed.\n",
@@ -1051,12 +1100,15 @@ void handlePortalEnded(const PortalResult &result, uint32_t now) {
   if (!wifi.up()) wifi.connectNow();
 }
 
+// Erases the login of the WiFi stack and the device ID, each by itself. The learned AC
+// codes have their own namespace in flash (lib/aura_ir_store) and are not touched.
 void forgetNetwork() {
   wifi.forget();
   const bool idErased = NetSettings::forget();
   netSettings.load();
   Serial.println("wifi: the stored WiFi login is erased" );
   Serial.printf("wifi: the device ID is %s: %s\n", idErased ? "erased" : "NOT erased", netSettings.deviceId());
+  Serial.println("wifi: the learned AC codes are not erased (ac forget does that)");
   if (mqtt.started()) Serial.println("wifi: MQTT keeps the old device ID until the next restart");
   Serial.println("wifi: hold button 2 for 5 s, or type wifi setup, to set up again");
 }
@@ -1250,14 +1302,14 @@ void printHelp() {
   Serial.printf("  ac learn on, ac learn off   learn the ON or OFF code: press the remote within %lu s\n",
                 static_cast<unsigned long>(kIrLearnWindowMs / 1000));
   Serial.println("  ac cancel                   stop learning");
-  Serial.println("  ac codes                    what is learned: protocol, readable power, real off or not");
-  Serial.println("  ac forget                   forget both learned codes");
+  Serial.println("  ac codes                    what is learned: protocol, power, in flash or not, real off or not");
+  Serial.println("  ac forget                   forget both learned codes, also in flash");
   Serial.println("  auto on, auto off           empty-room auto-off (default on, lost at reset)");
   Serial.println("  wifi                        WiFi: network name, IP address, signal (never the password)");
   Serial.println("  wifi setup                  open the setup hotspot (its password is on the screen)");
-  Serial.println("  wifi forget yes             erase the stored WiFi login and the device ID");
+  Serial.println("  wifi forget yes             erase the stored WiFi login and the device ID (not the AC codes)");
   Serial.println("  mqtt                        MQTT: on or off, connected, broker, counters, last error");
-  Serial.println("Learned codes live in RAM only: learn them again after every reset.");
+  Serial.println("Learned AC codes are kept in flash: they are still there after a reset.");
   Serial.println("Hold button 2 for 5 s to open or close the WiFi setup hotspot.");
 }
 
@@ -1304,6 +1356,10 @@ void printDeviceLine(const char *name, uint8_t address, bool found) {
 void printCodeSlot(const char *name, AcCommand slot) {
   Serial.printf("  %s code: ", name);
   irPrintCode(Serial, acIr.code(slot));
+  if (acIr.hasCode(slot)) {
+    Serial.print(codeInFlash[static_cast<uint8_t>(slot)] ? " | in flash"
+                                                         : " | ONLY IN RAM: lost at reset");
+  }
   Serial.println();
 }
 
@@ -1350,7 +1406,7 @@ void printAcStatus(uint32_t now) {
 void printStatusReport() {
   const uint32_t now = millis();
   Serial.println("---- status ----");
-  Serial.printf("firmware %s, settings: RAM only, except the WiFi login and the device ID (flash)\n",
+  Serial.printf("firmware %s, settings: RAM only. In flash: WiFi login, device ID, learned AC codes\n",
                 kFirmwareVersion);
   Serial.printf("uptime %lu s, reset reason: %s\n", static_cast<unsigned long>(uptimeSeconds()),
                 resetReasonText(esp_reset_reason()));
@@ -1570,7 +1626,7 @@ void startLearning(AcCommand slot) {
 }
 
 void printAcCodes() {
-  Serial.println("Learned codes (RAM only, lost at reset):");
+  Serial.println("Learned codes:");
   printCodeSlot("ON ", AcCommand::On);
   printCodeSlot("OFF", AcCommand::Off);
   if (acIr.hasCode(AcCommand::Off)) {
@@ -1603,7 +1659,15 @@ void handleAcCommand(const char *line) {
     printAcCodes();
   } else if (strcmp(rest, "forget") == 0) {
     acIr.forget();
-    Serial.println("Both learned codes forgotten. Auto-off cannot work until they are learned again.");
+    codeInFlash[0] = codeInFlash[1] = false;
+    if (IrStore::forget()) {
+      Serial.println("Both learned codes forgotten, in RAM and in flash.");
+    } else {
+      Serial.println("ERROR: the codes are forgotten in RAM, but NOT erased from flash: the old codes "
+                     "would come back at the next reset. Type ac forget again.");
+      beep(BeepPattern::Error);
+    }
+    Serial.println("Auto-off cannot work until they are learned again.");
   } else {
     printAcUsage();
   }
@@ -1631,7 +1695,7 @@ void handleWifiCommand(const char *line) {
   } else if (strcmp(rest, "setup") == 0) {
     startPortal(millis(), "serial command");
   } else if (strcmp(rest, "forget") == 0) {
-    Serial.println("This erases the stored WiFi login and the device ID. To do it, type: wifi forget yes");
+    Serial.println("This erases the stored WiFi login and the device ID. The learned AC codes stay. To do it, type: wifi forget yes");
   } else if (strcmp(rest, "forget yes") == 0) {
     forgetNetwork();
   } else {
@@ -1837,9 +1901,9 @@ void printBootInfo() {
   Serial.printf("PSRAM size: %lu bytes (%.2f MiB)\n", static_cast<unsigned long>(psramBytes),
                 psramBytes / (1024.0 * 1024.0));
   Serial.printf("Reset reason: %s\n", resetReasonText(esp_reset_reason()));
-  Serial.println("settings: RAM only, except the WiFi login and the device ID (flash)");
+  Serial.println("settings: RAM only. In flash: WiFi login, device ID, learned AC codes");
   Serial.println("AC control: every command goes through the safety gate. No AC command is sent at boot (SR-04).");
-  Serial.println("The IR codes are learned with ac learn on / ac learn off and kept in RAM only.");
+  Serial.println("The IR codes are learned with ac learn on / ac learn off and kept in flash.");
   Serial.printf("Presence: empty-room timeout %lu minutes. Empty-room auto-off only ever turns the AC off.\n",
                 static_cast<unsigned long>(kPresenceEmptyTimeoutMs / 60000UL));
   if (!buzzerReady) Serial.println("ERROR: the buzzer PWM could not be set up");
@@ -1931,8 +1995,9 @@ void setup() {
   // The IR receiver and sender start after the display and the buttons. This only
   // listens: the sender keeps GPIO5 LOW.
   acIr.begin();
-  Serial.printf("IR: transmitter GPIO%u (LOW), receiver GPIO%u. No codes learned: type ac learn on, ac learn off.\n",
-                kPinIrTransmit, kPinIrReceive);
+  Serial.printf("IR: transmitter GPIO%u (LOW), receiver GPIO%u\n", kPinIrTransmit,
+                kPinIrReceive);
+  loadStoredCodes();
 
   Serial.printf("Buzzer: %s\n", kBuzzerTypeText);
 
@@ -1984,7 +2049,8 @@ void setup() {
 // carrier in software. Estimate, not measured: an AC message takes about 0.2 to
 // 0.6 s, and the longest raw replay that fits a slot (1024 timings) about 0.6 to
 // 1.0 s, against the 5 s loop watchdog. A "slow loop" warning right after a send,
-// naming the IR step (or buttons or serial command), is expected. The other long
+// naming the IR step (or buttons or serial command), is expected. Saving a code that was
+// just learned also blocks for a moment (the flash write; not measured yet). The other long
 // steps are the display redraw (roughly 100 ms at 100 kHz I2C, once per second at
 // most, and only if the text changed; an estimate, not measured), then the DHT22
 // read and the serial output, a few milliseconds each.

@@ -19,6 +19,7 @@ Only code that is pure C++ (no Arduino, no pins, no `millis()` call inside it). 
 | `test_ds18b20_scratchpad` | `lib/aura_outlet_probe/ds18b20_scratchpad` | CRC check, temperature decoding, power-on value, out-of-range |
 | `test_empty_room_automation` | `lib/aura_ac/empty_room_automation` | When the empty-room automation wants an OFF: one attempt per empty period, a retry after `too fast` only, no attempt when the AC is known off or was turned off in the period, enable and disable, the status accessors |
 | `test_health` | `src/app/health` | Loop timing record: slow loops, longest loop, step descriptions (including the IR send and receive step and the network step), short buffers |
+| `test_ir_record` | `lib/aura_ir_store/ir_record` | The stored form of a learned AC code: the exact bytes of one record (so that an accidental format change fails), the CRC-32, round trips (state, value, and unknown protocols, the smallest and largest record, every allowed power value), and every reason to refuse a record: shortened, any changed byte, wrong magic, format, CRC, IR library version, or slot, a field out of range, a code that contradicts its slot. After a refusal nothing of the record is left |
 | `test_ld2410_parser` | `lib/aura_radar/ld2410_*` | Radar frames, ACKs and commands, bad frames and how they are counted |
 | `test_line_reader` | `src/app/line_reader` | Serial input lines, overflow, line endings |
 | `test_payloads` | `lib/aura_net/payloads` | Every JSON message of the device (`status`, `telemetry`, `state`, `event`, `cmd/result`, `config/current`) compared, after parsing, with the examples of SCHEMA.md v0.2: `null` for a missing value, the radar fields, every event type, the `retry_after_s` rule, buffers that are too small (the message is never cut) |
@@ -37,7 +38,7 @@ Each test checks one behavior and has a name that says which. Time arithmetic us
 
 ### What is not tested here
 
-Everything that talks to hardware (display, I2C sensors, radar UART, RTC, buzzer pin, IR) is not covered, and neither is the network code that needs the WiFi, TLS, or the broker (the WiFi service, the setup hotspot, the SNTP client, the MQTT client in `lib/aura_net/net_*.cpp`). Only the message code of `lib/aura_net/` is tested here. It is checked on the real board with the test programs by block (see [../README.md](../README.md)). Those files are skipped in the host build: each one starts with `#ifdef ARDUINO` and a comment that says so.
+Everything that talks to hardware (display, I2C sensors, radar UART, RTC, buzzer pin, IR, and the flash storage of the learned codes in `lib/aura_ir_store/ir_store.cpp`) is not covered, and neither is the network code that needs the WiFi, TLS, or the broker (the WiFi service, the setup hotspot, the SNTP client, the MQTT client in `lib/aura_net/net_*.cpp`). Only the message code of `lib/aura_net/` is tested here. It is checked on the real board with the test programs by block (see [../README.md](../README.md)). Those files are skipped in the host build: each one starts with `#ifdef ARDUINO` and a comment that says so.
 
 ## How to run
 
