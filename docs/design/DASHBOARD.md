@@ -18,8 +18,8 @@ The five members of BIPANG want to open one page and see the condition of the ro
 
 | | |
 |---|---|
-| **In version 1** | Login. Live temperature, humidity, light, presence, AC state. AC on and off. Compressor countdown. Sensor and connection problems. Events since the page was opened. Three settings: empty-room off, its timeout, quiet mode. A Radar page with live data of the radar, every second while it is open. |
-| **Later** | Android app (Capacitor), control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18), English UI. |
+| **In version 1** | Login. Live temperature, humidity, light, presence, AC state. AC on and off. Compressor countdown. Sensor and connection problems. Events since the page was opened. Three settings: empty-room off, its timeout, quiet mode. A Radar page with live data of the radar, every second while it is open. The same page as an Android app. |
+| **Later** | Control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18), English UI. |
 | **Not possible yet** | AC temperature, mode, and fan speed. The firmware refuses them as `unsupported`, so the dashboard has no control for them. |
 | **Must never happen** | An AC command that arrives later than the moment the user pressed the button. An old value that looks live. A password in the repository or in the built files. |
 
@@ -29,7 +29,7 @@ The five members of BIPANG want to open one page and see the condition of the ro
 |---|---|---|
 | 1 | Vite, React, and TypeScript. The dashboard has no server code, so Next.js adds nothing here. ARCHITECTURE still says Next.js; it is corrected in a separate PR after #26. | Decided (21 Dec, Mufid) |
 | 2 | Login with email and password, checked by the **MQTT broker**. One broker account per member, and the username is the email. No OAuth. | Decided (21 Dec, Mufid) |
-| 3 | Web app first, then an Android APK with Capacitor from the same code. | Decided (21 Dec, Mufid) |
+| 3 | Web app first, then an Android APK with Capacitor from the same code (section 4, "Android app"). iPhones use the page on the home screen. | Decided (21 and 25 Dec, Mufid) |
 | 4 | Mosquitto on a laptop first, EMQX Cloud Serverless once the system is stable. | Decided (21 Dec, Mufid, Raden, Faiz) |
 | 5 | No TLS is allowed only for a broker on the LAN. | Decided (21 Dec, Raden, SR-10) |
 | 6 | First screen: room conditions, current values. History later. | Decided (22 Dec, Raden, Mufid) |
@@ -65,11 +65,21 @@ The screens talk to a `Transport` interface, not to MQTT, so a move from A to B 
 `dashboard/vercel.json` tells Vercel how to build and serve the page.
 
 - **Only `main` goes online.** Pull requests are checked by GitHub Actions, not by a preview on Vercel.
-- **The same security headers** as in the team test: a test compares `vercel.json` with `tools/security-headers.ts`. There is one difference. The address of the broker is not in this repository, so the header allows every `wss://` address, and the build writes a second policy into the page that names the broker. A browser applies both, so only the broker is allowed.
+- **The same security headers** as in the team test: a test compares `vercel.json` with `tools/security-headers.ts`. There is one difference. The address of the broker is not in this repository, so the header allows every `wss://` address, and the build writes the policy into the page as well, with the address of the broker. A browser applies both, so only the broker is allowed.
 - **`vercel.json` and not `vercel.ts`:** Vercel reads the file before the build and refused the calculated headers of the first version, so no deployment started.
 - **A build stops** when `VITE_MQTT_URL` is missing or not `wss://`.
 - **It can be installed** on a phone: there is a manifest and an icon. There is no service worker, on purpose. The page is useless without the broker, and a kept copy could show an old version.
 - The page is public, but it is empty without a login, and it asks search engines to stay away.
+
+### Android app
+
+`dashboard/android/` is a small Android project made with [Capacitor](https://capacitorjs.com). It shows the built page in the browser engine of Android (WebView).
+
+- **The page is inside the app.** The app loads nothing from Vercel, so a new version of the page needs a new APK. The other way, an app that opens the address on Vercel, would update itself, but then a change on that address reaches every phone at once without an install.
+- **The page is the same.** Only `src/native/android.ts` is extra, and only `vite build --mode android` includes it: the "back" button, and the color of the icons in the bars of Android.
+- **GitHub builds it** (`.github/workflows/android.yml`), so nobody needs Android Studio. A pull request builds the app and starts it in an emulator, without any secret. A published release gets the signed APK.
+- **One key signs every version.** Android installs an update only when the key is the same as before. The key is in the secrets of the repository and in a private backup, never in the repository. When it is lost, everybody has to remove the app and install it again.
+- **The login** stays in the app only with "Ingat perangkat ini", like in a browser. It is in the private storage of the app, and Android may not copy it to a backup or to another phone.
 
 ## 5. Parts
 
@@ -84,7 +94,9 @@ dashboard/
   src/session/      Login, logout, where the credentials are kept, and when to ask for
                     live radar data.
   src/screens/      Login, Room, Radar, Settings.
+  src/native/       Only for the Android app: the "back" button and the bars of Android.
   src/text/         All UI text (Indonesian), so English can be added later.
+  android/          The Android project around the page.
   tools/            Simulated device, development broker, Mosquitto example files.
 ```
 
@@ -176,12 +188,14 @@ Reviewed with the client-side and messaging checklists of Cloudflare's `security
 | A member account, or a stolen one, pretends to be the device | Broker access rules (below). A dashboard account may write only to `cmd` and `config`. |
 | The device account is stolen from the ESP32 | It may use only its own `aura/<device_id>/` topics. |
 | **EMQX allows everything that no rule forbids** ([source](https://docs.emqx.com/en/cloud/latest/deployments/default_authz.html)) | Add a last rule "All Users, topic `#`, Publish & Subscribe, Deny" before the first real use. Stage 3 may not start without this check. |
-| Injected script reads the saved login | No third-party scripts, fonts and icons are in our own files, React escapes text, `dangerouslySetInnerHTML` is not used, and a strict Content-Security-Policy limits scripts to our own and connections to the broker. |
+| Injected script reads the saved login | No third-party scripts, fonts and icons are in our own files, React escapes text, `dangerouslySetInnerHTML` is not used, and a strict Content-Security-Policy limits scripts to our own and connections to the broker. The app has the same policy, inside its page. |
 | A broken or hostile message | Every message is checked, with limits on length and numbers. |
 | Another website frames the page and tricks a member into pressing the button | `frame-ancestors 'none'`. |
 | Password read on the WiFi in stage 2 (`ws://` is not encrypted) | LAN only, on a home network with a password. Stage 2 uses **temporary passwords**; EMQX gets new ones. |
 | Secrets in the public repository or in the built files | Everything that starts with `VITE_` ends up in the public files, so it only holds addresses. Real passwords, member emails, and the Mosquitto password file stay out of the repository. |
 | A lost phone or a member who leaves | Delete the broker account **and** end its open connection: with Mosquitto, restart or reload it (tested: a reload drops the removed account); with EMQX, also disconnect the client in the console. |
+| Somebody spreads a changed copy of the app | Members install it only from the Releases page of this repository. Android refuses an update that another key signed. |
+| The signing key leaks from GitHub | Only the job for a release can read it, never a pull request from a fork. Everybody with write access could change that job, so write access stays inside the team. |
 | A bad npm package | Few dependencies, exact versions in the lockfile, `npm ci`, `npm audit` in CI, and GitHub Actions pinned to a commit. |
 
 Broker access rules, tested on Mosquitto 2.0.18 with email usernames (a member who publishes fake telemetry is denied, a member command arrives):
@@ -218,6 +232,7 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 | Unit | Vitest | Message checks (good, broken, missing, too long), reducer, freshness, countdown, button rules, broker address rules, every `reason` has a text |
 | Integration | Vitest with the development broker | Login right and wrong, commands and answers, **no late command** in both cases, reconnect |
 | Browser | Playwright with Chromium, on the built page with its security headers | Login to AC command, refused, no answer, lost connection, live radar data and all its states, settings, theme without a flash, keyboard only, no sideways scrolling, no console error. On a phone and a laptop size, in both themes |
+| Android app | Gradle lint, and the real APK in an emulator (`tools/try-android-app.sh`) | The login page shows up in light and dark mode, the clock on top of it is readable, and "back" leaves the app. Pictures of it are kept with the run |
 | CI | GitHub Actions, job `dashboard-ok` | Lint, types, unit and integration tests, build, `npm audit` for production packages, browser tests |
 
 ## 11. Build order
@@ -227,7 +242,8 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 3. **Part 2b:** Radar page and icons for the theme choices. The page was first built with made-up numbers, and shows the real radar since 24 December 2026 (SCHEMA v0.3).
 4. **Part 3:** test with the real device on Mosquitto.
 5. **Part 4:** hosting, EMQX with TLS and the deny rule, installing the page on a phone.
-6. **Part 5:** Android APK and control without internet (ARCHITECTURE open decision 3).
+6. **Part 5:** Android APK.
+7. **Part 6:** control without internet (ARCHITECTURE open decision 3).
 
 ## 12. Open
 

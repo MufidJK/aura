@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "A" of public/icon-512.png. AURA has no logo yet: see DESIGN.md. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M39.93 68.77 49.92 39.23H58.08L68.07 68.77H61.37L59.39 62.74H48.57L46.59 68.77ZM50.27 57.39H57.69L53.17 43.44H54.83Z" />
+</vector>

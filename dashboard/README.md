@@ -148,6 +148,43 @@ Before the first deploy, check the last access rule of EMQX (All Users, `#`, Den
 
 To install it on a phone, open the page and choose "Add to Home screen" in the menu of the browser (Android) or in the share menu (iPhone). Choose "Ingat perangkat ini" at the login, or the phone asks again every time.
 
+## Android app
+
+The same dashboard as an APK, made with [Capacitor](https://capacitorjs.com). How it works: section 4 of the design.
+
+**Install it:** open the [Releases](https://github.com/MufidJK/aura/releases) page of this repository on the phone, download `aura-<version>.apk`, open it, and allow the browser to install apps when Android asks. Install a newer version over the old one. Choose "Ingat perangkat ini" at the login, or the app asks again after it was closed. An iPhone cannot install an APK: use "Add to Home screen" (above).
+
+**Make a new version:** publish a release with a new tag, for example `v0.1.0-beta.2`. The workflow `android` builds the APK, signs it, and adds it to the release after a few minutes. For a test without a release, use "Run workflow" on the page of the workflow: the APK is then at the bottom of the page of the run.
+
+**Set it up (once, by the maintainer):**
+
+1. Make the signing key in a new folder **outside** the repository. This needs OpenSSL, which is a part of Git for Windows:
+
+   ```powershell
+   npm run android:key -- C:\aura-key
+   ```
+
+2. On GitHub, open Settings > Secrets and variables > Actions, and add three repository secrets:
+
+   | Name | Value |
+   |---|---|
+   | `AURA_KEYSTORE_BASE64` | The text in `AURA_KEYSTORE_BASE64.txt` |
+   | `AURA_KEYSTORE_PASSWORD` | The text in `AURA_KEYSTORE_PASSWORD.txt` |
+   | `VITE_MQTT_URL` | The `wss://` address of the broker, the same as in `.env` |
+
+3. Copy the folder to a private place that is not this laptop. **Without this key no update can be installed over the old app.** Never send it in a chat.
+
+**Build it on a laptop (not needed):** with Node.js 24, Java 21, and the Android SDK, and the broker address in `.env`:
+
+```bash
+npm run build:android
+cd android && sh ./gradlew assembleRelease
+```
+
+The APK is in `android/app/build/outputs/apk/release/`. A debug key signs it, so it cannot replace the app from the Releases page.
+
+`capacitor.build.gradle` and `capacitor.settings.gradle` are generated: do not edit them. To update Capacitor, update all `@capacitor/` packages together and follow its [upgrade guide](https://capacitorjs.com/docs/updating).
+
 ## Checks
 
 | Command | What it does |
@@ -166,7 +203,7 @@ npx playwright install chromium
 
 When a browser test fails, a screenshot is in `node_modules/.e2e/results/`.
 
-The same checks run on every pull request (`.github/workflows/dashboard.yml`).
+The same checks run on every pull request (`.github/workflows/dashboard.yml`). Another workflow builds the Android app and starts it in an emulator (`.github/workflows/android.yml`): the pictures of the app are at the bottom of the page of the run.
 
 ## Folders
 
@@ -179,12 +216,14 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`).
 | `src/session/` | Login, logout, where the login is kept, and when to ask for live radar data |
 | `src/screens/`, `src/components/` | Login, Kamar, Radar, and Pengaturan. The charts are in `src/components/radar/`. |
 | `src/navigation.ts`, `src/theme.ts`, `public/theme.js` | Which page the address shows, and the theme. `theme.js` sets the saved theme before the first paint. |
+| `src/native/` | The few things that only the Android app needs |
 | `src/text/` | All UI text (Indonesian) and number and time formats |
 | `tests/` | Integration tests with a real broker |
 | `e2e/` | Browser tests |
-| `tools/` | Development broker, simulated device, Mosquitto example files, security headers |
+| `android/` | The Android project around the page (Capacitor) |
+| `tools/` | Development broker, simulated device, Mosquitto example files, security headers, signing key and emulator check of the Android app |
 
 ## Not built yet
 
 - Test with the real device (part 3)
-- Android app, and control without internet (part 5)
+- Control without internet (part 6)

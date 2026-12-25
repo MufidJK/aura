@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The same as public/icon-512.png and as the background in src/index.css. -->
+    <color name="icon_background">#0B5E66</color>
+    <color name="page">#E9EFF0</color>
+</resources>

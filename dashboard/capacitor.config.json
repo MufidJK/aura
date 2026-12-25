@@ -1,0 +1,10 @@
+{
+  "appId": "io.github.mufidjk.aura",
+  "appName": "AURA",
+  "webDir": "dist",
+  "plugins": {
+    "SystemBars": {
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

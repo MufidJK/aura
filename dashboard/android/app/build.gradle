@@ -1,0 +1,49 @@
+apply plugin: 'com.android.application'
+
+// The workflow (.github/workflows/android.yml) sets these. Nothing about the key is in this repository.
+def keystoreFile = System.getenv('AURA_KEYSTORE_FILE')
+def keystorePassword = System.getenv('AURA_KEYSTORE_PASSWORD')
+
+android {
+    namespace = "io.github.mufidjk.aura"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        // Android knows the app by this ID. With another ID it is another app, so it never changes.
+        applicationId "io.github.mufidjk.aura"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode((System.getenv('AURA_VERSION_CODE') ?: '1') as Integer)
+        versionName(System.getenv('AURA_VERSION_NAME') ?: '0.0.0-dev')
+        aaptOptions {
+            // Files and folders that stay out of the app. From the Capacitor template.
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        release {
+            if (keystoreFile) {
+                storeFile file(keystoreFile)
+                storePassword keystorePassword
+                keyAlias 'aura'
+                keyPassword keystorePassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Without the key of the team, the result is only good for a test: the debug key signs it.
+            signingConfig = keystoreFile ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
+    implementation "androidx.core:core-splashscreen:${rootProject.ext.coreSplashScreenVersion}"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'
