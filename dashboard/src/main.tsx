@@ -21,6 +21,9 @@ const session = createSession({
   visibility: createVisibility(),
 })
 
+// Only `vite build --mode android` keeps this line. Every other build drops it, and the packages with it.
+if (import.meta.env.MODE === 'android') void import('./native/android.ts').then(({ startAndroid }) => startAndroid())
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App session={session} deviceId={deviceId} />

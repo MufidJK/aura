@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:android": "tsc -b && vite build --mode android && cap sync android",
+    "android:key": "node tools/make-signing-key.ts",
     "lint": "oxlint --deny-warnings",
     "dev:broker": "node tools/dev-broker.ts",
     "dev:device": "node tools/fake-device.ts",
@@ -15,6 +17,8 @@
     "test:e2e": "playwright test --trace off"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
@@ -26,6 +30,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
     "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "^16.3.3",

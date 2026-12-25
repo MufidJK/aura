@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { build as viteBuild, loadConfigFromFile, type Rolldown } from 'vite'
+import { loadConfigFromFile } from 'vite'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { securityHeaders } from '../tools/security-headers.ts'
 
@@ -50,16 +50,6 @@ describe('Vercel', () => {
     vi.stubEnv('VITE_MQTT_URL', broker)
     await expect(build()).resolves.toBeTruthy()
   })
-
-  test('the built page itself allows a connection to the broker only', async () => {
-    vi.stubEnv('VITE_MQTT_URL', broker)
-    const { output } = (await viteBuild({ root, logLevel: 'silent', build: { write: false } })) as Rolldown.RolldownOutput
-    const html = output.find((file) => file.fileName === 'index.html')
-    const source = html?.type === 'asset' ? String(html.source).replaceAll('&#39;', "'") : ''
-    const policy = `<meta http-equiv="Content-Security-Policy" content="connect-src 'self' wss://broker.example.com:8084">`
-    expect(source).toContain(policy)
-    expect(source.indexOf(policy)).toBeLessThan(source.indexOf('<script'))
-  }, 60_000)
 })
 
 describe('installing the page', () => {

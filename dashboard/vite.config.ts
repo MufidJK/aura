@@ -5,16 +5,16 @@ import { loadEnv, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { resolveBrokerUrl } from './src/connection/broker-url.ts'
 import { isDeviceId } from './src/contract/topics.ts'
-import { connectPolicy, securityHeaders } from './tools/security-headers.ts'
+import { pagePolicy, securityHeaders } from './tools/security-headers.ts'
 
 /**
- * Writes the address of the broker into the security policy of the built page. The headers in
- * vercel.json cannot name it: that file is public and has no access to the project settings.
+ * Writes the security policy into the built page. The Android app has no response headers. On Vercel
+ * the headers allow any broker: vercel.json is public and has no access to the project settings.
  */
-function brokerPolicy(brokerUrl: string | undefined): Plugin {
-  const attrs = { 'http-equiv': 'Content-Security-Policy', content: connectPolicy(brokerUrl) }
+function policyInPage(brokerUrl: string | undefined): Plugin {
+  const attrs = { 'http-equiv': 'Content-Security-Policy', content: pagePolicy(brokerUrl) }
   return {
-    name: 'aura-broker-policy',
+    name: 'aura-page-policy',
     apply: 'build',
     transformIndexHtml: () => [{ tag: 'meta', attrs, injectTo: 'head-prepend' }],
   }
@@ -25,12 +25,13 @@ export default defineConfig(({ mode }) => {
   if (env.VITE_AURA_DEVICE_ID && !isDeviceId(env.VITE_AURA_DEVICE_ID)) {
     throw new Error('VITE_AURA_DEVICE_ID is not a valid device ID. See .env.example.')
   }
-  // Vercel sets VERCEL. Without this check, a forgotten setting is a page that cannot log in.
-  if (process.env.VERCEL && !resolveBrokerUrl(env.VITE_MQTT_URL, { protocol: 'https:', hostname: 'vercel.app' }).ok) {
-    throw new Error('VITE_MQTT_URL must be the wss:// address of the broker. Set it in the Vercel project.')
+  // Vercel sets VERCEL. Without this check, a forgotten setting is a page or an app that cannot log in.
+  const published = process.env.VERCEL || mode === 'android'
+  if (published && !resolveBrokerUrl(env.VITE_MQTT_URL, { protocol: 'https:', hostname: 'localhost' }).ok) {
+    throw new Error('VITE_MQTT_URL must be the wss:// address of the broker. See README.md.')
   }
   return {
-    plugins: [react(), tailwindcss(), brokerPolicy(env.VITE_MQTT_URL)],
+    plugins: [react(), tailwindcss(), policyInPage(env.VITE_MQTT_URL)],
     resolve: {
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },

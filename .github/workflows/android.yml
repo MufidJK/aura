@@ -1,0 +1,181 @@
+# The Android app (dashboard/android): the same dashboard as online, packed in an APK.
+# On a pull request it builds the app without any secret and starts it in an emulator.
+# On a published release (also a pre-release) it signs the app with the key of the team and
+# adds the APK to that release. "Run workflow" does the same without a release: the APK is then
+# at the bottom of the page of the run.
+# The secrets that it needs are in dashboard/README.md, section "Android app".
+name: android
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "dashboard/**"
+      - ".github/workflows/android.yml"
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run on the same PR cancels the older one. A release is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  APK: dashboard/android/app/build/outputs/apk/release/app-release.apk
+
+jobs:
+  try:
+    name: build and start
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Install the exact packages of the lockfile
+        working-directory: dashboard
+        run: npm ci
+
+      - name: Build the page for the app
+        working-directory: dashboard
+        env:
+          VITE_MQTT_URL: wss://broker.example.com:8084/mqtt
+        run: npm run build:android
+
+      # "sh", because a commit from Windows can lose the permission to run the file.
+      - name: Check and build the app
+        working-directory: dashboard/android
+        run: sh ./gradlew --no-daemon lintRelease assembleRelease
+
+      - name: Allow the emulator to use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start the app in an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          script: bash dashboard/tools/try-android-app.sh "$APK" pictures
+
+      - name: Keep the pictures of the app
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    name: signed APK
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # Adds the APK to the release.
+    steps:
+      # First, so a forgotten setting is clear at once and not an error of Gradle.
+      - name: Check that the secrets are there
+        env:
+          VITE_MQTT_URL: ${{ secrets.VITE_MQTT_URL }}
+          AURA_KEYSTORE_BASE64: ${{ secrets.AURA_KEYSTORE_BASE64 }}
+          AURA_KEYSTORE_PASSWORD: ${{ secrets.AURA_KEYSTORE_PASSWORD }}
+        run: |
+          for name in VITE_MQTT_URL AURA_KEYSTORE_BASE64 AURA_KEYSTORE_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The secret $name is missing. See dashboard/README.md, section Android app."
+              exit 1
+            fi
+          done
+
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install the exact packages of the lockfile
+        working-directory: dashboard
+        run: npm ci
+
+      - name: Build the page for the app
+        working-directory: dashboard
+        env:
+          VITE_MQTT_URL: ${{ secrets.VITE_MQTT_URL }}
+          VITE_AURA_DEVICE_ID: aura-01
+        run: npm run build:android
+
+      # The number of the run only goes up, so Android always sees a newer version.
+      - name: Build and sign the app
+        working-directory: dashboard/android
+        env:
+          KEYSTORE: ${{ secrets.AURA_KEYSTORE_BASE64 }}
+          AURA_KEYSTORE_FILE: ${{ runner.temp }}/aura.p12
+          AURA_KEYSTORE_PASSWORD: ${{ secrets.AURA_KEYSTORE_PASSWORD }}
+          AURA_VERSION_CODE: ${{ github.run_number }}
+          TAG: ${{ github.event.release.tag_name || format('test-{0}', github.run_number) }}
+        run: |
+          trap 'rm -f "$AURA_KEYSTORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$AURA_KEYSTORE_FILE"
+          export AURA_VERSION_NAME="${TAG#v}"
+          sh ./gradlew --no-daemon assembleRelease
+          mv "$GITHUB_WORKSPACE/$APK" "$RUNNER_TEMP/aura-$AURA_VERSION_NAME.apk"
+
+      - name: Check the signature
+        run: |
+          set -o pipefail
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP"/aura-*.apk | tee signature.txt
+          if grep -q "CN=Android Debug" signature.txt; then
+            echo "::error::The debug key signed this APK."
+            exit 1
+          fi
+
+      - name: Add the APK to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/aura-*.apk --clobber
+
+      - name: Keep the APK of a test run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aura-apk
+          path: ${{ runner.temp }}/aura-*.apk
+          retention-days: 14
