@@ -232,7 +232,7 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 | Unit | Vitest | Message checks (good, broken, missing, too long), reducer, freshness, countdown, button rules, broker address rules, every `reason` has a text |
 | Integration | Vitest with the development broker | Login right and wrong, commands and answers, **no late command** in both cases, reconnect |
 | Browser | Playwright with Chromium, on the built page with its security headers | Login to AC command, refused, no answer, lost connection, live radar data and all its states, settings, theme without a flash, keyboard only, no sideways scrolling, no console error. On a phone and a laptop size, in both themes |
-| Android app | Gradle lint, and the real APK in an emulator (`tools/try-android-app.sh`) | The login page shows up in light and dark mode, and "back" leaves the app. Pictures of it are kept with the run |
+| Android app | Gradle lint, and the real APK in an emulator (`tools/try-android-app.sh`) | The login page shows up in light and dark mode, the clock on top of it is readable, and "back" leaves the app. Pictures of it are kept with the run |
 | CI | GitHub Actions, job `dashboard-ok` | Lint, types, unit and integration tests, build, `npm audit` for production packages, browser tests |
 
 ## 11. Build order

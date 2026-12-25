@@ -6,6 +6,7 @@ import { build as viteBuild, loadConfigFromFile, type Rolldown } from 'vite'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { makeSigningKey } from '../tools/make-signing-key.ts'
 import { pagePolicy } from '../tools/security-headers.ts'
+import { clockContrast } from '../tools/status-bar-readable.ts'
 
 const root = join(import.meta.dirname, '..')
 const read = (path: string) => readFileSync(join(root, path)).toString()
@@ -74,6 +75,29 @@ describe('the Android project', () => {
     expect(read('src/index.css')).toContain(
       `--background: light-dark(${color('values/colors.xml')}, ${color('values-night/colors.xml')});`,
     )
+  })
+})
+
+describe('the check of the status bar in the emulator', () => {
+  const screen = (background: number[], clock: number[]) => {
+    const [width, height] = [100, 200]
+    const picture = Buffer.alloc(16 + width * height * 4)
+    picture.writeUInt32LE(width, 0)
+    picture.writeUInt32LE(height, 4)
+    for (let at = 16; at < picture.length; at += 4) picture.set([...background, 255], at)
+    picture.set([...clock, 255], 16 + (5 * width + 10) * 4)
+    return picture
+  }
+  const lightPage = [0xe9, 0xef, 0xf0]
+
+  test('it sees a white clock on the light page, and accepts a dark one', () => {
+    expect(clockContrast(screen(lightPage, [255, 255, 255]))).toBeLessThan(3)
+    expect(clockContrast(screen(lightPage, [40, 40, 40]))).toBeGreaterThan(3)
+    expect(clockContrast(screen([0x0d, 0x19, 0x1d], [255, 255, 255]))).toBeGreaterThan(3)
+  })
+
+  test('half a picture is an error and not an answer', () => {
+    expect(() => clockContrast(screen(lightPage, lightPage).subarray(0, 5000))).toThrow('complete picture')
   })
 })
 

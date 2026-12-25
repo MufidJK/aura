@@ -17,7 +17,7 @@ afterEach(() => applyTheme('system'))
 
 test('the icons in the bars of Android follow the theme of the app', async () => {
   applyTheme('dark')
-  startAndroid()
+  startAndroid(() => true)
   expect(lastStyle()).toBe('DARK')
 
   applyTheme('light')
@@ -29,7 +29,7 @@ test('the icons in the bars of Android follow the theme of the app', async () =>
 
 test('"back" goes to the page before, and leaves the app on the first page', () => {
   const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
-  startAndroid()
+  startAndroid(() => true)
   const [event, press] = vi.mocked(App.addListener).mock.lastCall as unknown as [
     string,
     (state: { canGoBack: boolean }) => void,
@@ -42,5 +42,16 @@ test('"back" goes to the page before, and leaves the app on the first page', () 
 
   press({ canGoBack: false })
   expect(back).toHaveBeenCalledOnce()
+  expect(App.minimizeApp).toHaveBeenCalledOnce()
+})
+
+test('"back" on the login page leaves the app, also when there are pages before it', () => {
+  const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+  back.mockClear()
+  startAndroid(() => false)
+  const press = vi.mocked(App.addListener).mock.lastCall?.[1] as unknown as (state: { canGoBack: boolean }) => void
+
+  press({ canGoBack: true })
+  expect(back).not.toHaveBeenCalled()
   expect(App.minimizeApp).toHaveBeenCalledOnce()
 })

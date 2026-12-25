@@ -8,7 +8,7 @@ const BAR_STYLE = { light: SystemBarsStyle.Light, dark: SystemBarsStyle.Dark }
  * What a browser does for the page and an Android app has to do itself. Only the app loads this
  * file: see main.tsx.
  */
-export function startAndroid(): void {
+export function startAndroid(isSignedIn: () => boolean): void {
   // theme.ts and theme.js write the chosen theme in the page. "Sistem" is no value: Android decides.
   const root = document.documentElement
   const colorBars = () => {
@@ -20,8 +20,9 @@ export function startAndroid(): void {
   new MutationObserver(colorBars).observe(root, { attributeFilter: ['data-theme'] })
 
   // On the first page, "back" leaves the app and keeps it open in the background, like other apps.
+  // Also on the login page: after a logout, the pages before it still are in the history.
   void App.addListener('backButton', ({ canGoBack }) => {
-    if (canGoBack) window.history.back()
+    if (canGoBack && isSignedIn()) window.history.back()
     else void App.minimizeApp()
   })
 }
