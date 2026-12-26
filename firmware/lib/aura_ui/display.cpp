@@ -4,10 +4,8 @@
 #include "display.h"
 
 #include <Adafruit_SSD1306.h>
-// GNU FreeFont, shipped with Adafruit GFX (see firmware/README.md).
-#include <Fonts/FreeSansBold12pt7b.h>
-#include <Fonts/FreeSansBold18pt7b.h>
-#include <Fonts/FreeSansBold9pt7b.h>
+
+#include "bold_fonts.h"
 
 namespace {
 
@@ -20,9 +18,9 @@ constexpr uint8_t kControlData = 0x40;
 constexpr size_t kChunkBytes = I2C_BUFFER_LENGTH - 1;
 
 const GFXfont *boldFont(uint8_t size) {
-  if (size == kBold18) return &FreeSansBold18pt7b;
-  if (size == kBold12) return &FreeSansBold12pt7b;
-  return &FreeSansBold9pt7b;
+  if (size == kBold18) return &kAuraBold18;
+  if (size == kBold12) return &kAuraBold12;
+  return &kAuraBold9;
 }
 
 }  // namespace

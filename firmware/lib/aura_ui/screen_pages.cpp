@@ -267,7 +267,7 @@ void buildPresence(const StatusData &data, ScreenLayout &layout) {
   addShape(layout, DrawKind::FillRect, 6, 42, 21, 6, false);
   addBold(layout, 36, 30, kBold9, state);
 
-  char text[kStatusTextSize] = "--";
+  char text[kScreenColumns + 1] = "--";
   if (data.presenceState == kPresenceLeaving) {
     // Rounded up, without the "+ 59" that would overflow near UINT32_MAX. The largest
     // timeout is 120 minutes.
@@ -311,10 +311,10 @@ void buildRadar(const StatusData &data, ScreenLayout &layout) {
     if (still) addShape(layout, DrawKind::FillCircle, 14, 43, 0, 0, true, 2);
     char distance[kStatusTextSize];
     formatDistance(distance, sizeof(distance), moving, data.radarMovingCm, "m");
-    addText(layout, 48, 15, "Move");
+    addText(layout, 44, 15, "Move");
     addBold(layout, 84, 24, kBold9, distance);
     formatDistance(distance, sizeof(distance), still, data.radarStillCm, "m");
-    addText(layout, 48, 29, "Still");
+    addText(layout, 44, 29, "Still");
     addBold(layout, 84, 38, kBold9, distance);
     snprintf(text, sizeof(text), "Energy %u/%u", static_cast<unsigned>(data.radarMovingEnergy),
              static_cast<unsigned>(data.radarStillEnergy));

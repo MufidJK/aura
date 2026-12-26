@@ -18,7 +18,7 @@ constexpr size_t kScreenColumns = kScreenWidth / kCharWidth;
 // The busiest screens (Home asleep, a slide with its dots) use about 30.
 constexpr size_t kMaxScreenItems = 48;
 
-// The bold fonts: FreeSansBold at these point sizes.
+// The bold fonts of bold_fonts.h: these point sizes.
 constexpr uint8_t kBold9 = 9;
 constexpr uint8_t kBold12 = 12;
 constexpr uint8_t kBold18 = 18;

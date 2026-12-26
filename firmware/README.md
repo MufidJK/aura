@@ -920,7 +920,7 @@ Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (
 |---|---|---|---|
 | Adafruit SSD1306 | 2.5.18 | BSD (3-clause) | OLED display driver |
 | Adafruit GFX Library | 2.0.1 | BSD (2-clause) | Text and drawing on the OLED |
-| FreeSansBold 9, 12, and 18 pt (GNU FreeFont, as bitmap headers in Adafruit GFX Library) | 2.0.1 (of the library) | GNU FreeFont is published under GPL-3.0-or-later with a font embedding exception. The library's `license.txt` (BSD) does not mention the fonts; its `fontconvert/makefonts.sh` says that they are made from GNU FreeFont, which has a different license | Bold text on the OLED. The bitmaps are compiled into `aura`; only their widths and heights are copied into `lib/aura_ui/font_metrics.h` |
+| Liberation Sans Bold, as bitmaps at 9, 12, and 18 pt (`lib/aura_ui/bold_fonts.h` and `font_metrics.h`) | 2.1.5 | SIL OFL 1.1 ([license text](lib/aura_ui/bold_fonts_LICENSE.txt)). These two files are in this repo, but they are **not** under its MIT license | Bold text on the OLED |
 | Adafruit BusIO | 1.17.4 | MIT | I2C helper used by the Adafruit libraries |
 | RTClib (Adafruit) | 2.1.4 | MIT | DS3231 clock |
 | BH1750 (claws) | 1.3.0 | MIT | Light sensor |

@@ -782,12 +782,23 @@ void test_rig_a_short_press_asks_for_the_ac_once() {
 
 void test_rig_every_press_length_is_either_the_ac_or_the_tabs() {
   for (uint32_t ms = 1900; ms <= 2100; ms += 10) {
+    // Let go exactly at 2 s: the button waits for its debounce, so there is no long press,
+    // and it is no short press either. It does nothing (the next test).
+    if (ms == kMenuHoldMs) continue;
     Rig rig;
     rig.run(100);
     rig.press1(ms);
     TEST_ASSERT_EQUAL_INT(ms < kMenuHoldMs ? 1 : 0, rig.times(UiAction::ToggleAc));
     TEST_ASSERT_EQUAL_INT(ms < kMenuHoldMs ? 0 : 1, rig.times(UiAction::OpenTabs));
   }
+}
+
+void test_rig_a_press_of_exactly_2_seconds_does_nothing() {
+  Rig rig;
+  rig.run(100);
+  rig.press1(kMenuHoldMs);
+  TEST_ASSERT_EQUAL_INT(0, rig.times(UiAction::ToggleAc));
+  TEST_ASSERT_EQUAL_INT(0, rig.times(UiAction::OpenTabs));
 }
 
 void test_rig_a_stalled_loop_does_not_turn_a_hold_into_an_ac_press() {
@@ -897,6 +908,7 @@ int main() {
   RUN_TEST(test_names_and_values_as_text);
   RUN_TEST(test_rig_a_short_press_asks_for_the_ac_once);
   RUN_TEST(test_rig_every_press_length_is_either_the_ac_or_the_tabs);
+  RUN_TEST(test_rig_a_press_of_exactly_2_seconds_does_nothing);
   RUN_TEST(test_rig_a_stalled_loop_does_not_turn_a_hold_into_an_ac_press);
   RUN_TEST(test_rig_no_press_around_the_timeout_switches_the_ac);
   RUN_TEST(test_rig_a_press_on_the_dark_screen_then_one_that_switches);
