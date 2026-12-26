@@ -275,7 +275,7 @@ The message is **all or nothing**: if `v` is not 1, or any of the three applied 
 { "v": 1, "empty_off": true, "empty_timeout_s": 900, "quiet_mode": false, "ignored": ["schedules"] }
 ```
 
-`ignored` is an empty list when nothing was ignored; it keeps the answer for the last `config` message until the next one. The three values are always the ones in use, also after a change made on the device itself (the settings menu or the serial console), which is sent on `config/current` too.
+`ignored` is an empty list when nothing was ignored; it keeps the answer for the last `config` message until the next one. The three values are always the ones in use, also after a change made on the device itself (the Settings screen or the serial console), which is sent on `config/current` too.
 
 ## 5. Safety rules visible in the schema
 

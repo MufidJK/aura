@@ -70,9 +70,9 @@ Priority: **Must** = needed for the version 1 demo. **Should** = planned for ver
 | FR-09 | AC schedules (for example, on at a set time), kept on time without internet using the RTC module. | Should |
 | FR-10 | Monitor and control from a phone over the internet (MQTT broker). | Must |
 | FR-11 | Monitor and control from a phone over home WiFi when the internet is down. | Must |
-| FR-12 | A short press of physical button 1 turns the AC on/off locally, with no WiFi, internet, or app needed. Holding it for 2 seconds opens a settings menu on the screen instead. | Must |
+| FR-12 | A short press of physical button 1 on the home screen or on the slides turns the AC on/off locally, with no WiFi, internet, or app needed. Holding it for 2 seconds opens the tabs on the screen instead. | Must |
 | FR-13 | Physical button 2, held for 5 to 10 seconds with a confirmation beep, resets WiFi settings or changes mode. | Must |
-| FR-14 | Small OLED screen shows temperature, presence, and AC status, as large pages that change every 5 seconds. The screen turns off when the room is dark. | Must |
+| FR-14 | Small OLED screen has a home screen with the project name, an animated icon, the temperature, and the AC state; tabs for settings, features, and WiFi; and slides with temperature, presence, AC status, and the other data, each shown for a time that can be set. The screen turns off when the room is dark. | Must |
 | FR-15 | Buzzer gives short confirmation beeps, with a quiet mode for night use. | Should |
 | FR-16 | Optional DS18B20 probe at the AC air outlet confirms that the AC is really cooling. AURA works normally without it. | Should |
 | FR-17 | History: hours the AC was on and an estimate of electricity use. | Should |

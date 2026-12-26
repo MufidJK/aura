@@ -17,10 +17,10 @@
 #include "clock.h"
 #include "display.h"
 #include "light_sensor.h"
+#include "navigation.h"
 #include "outlet_probe.h"
 #include "presence.h"
 #include "radar_link.h"
-#include "settings_menu.h"
 
 // ---------------------------------------------------------------- Version
 
@@ -45,8 +45,8 @@ constexpr uint8_t kPinRadarOut = 16;    // radar OUT, HIGH = present (input, cro
 constexpr uint8_t kPinIrTransmit = 5;
 constexpr uint8_t kPinIrReceive = 6;    // IR receiver OUT, active LOW, read by lib/aura_ir
 constexpr uint8_t kPinOutletProbe = 7;  // DS18B20 data, 4.7 kOhm pull-up
-constexpr uint8_t kPinButton1 = 10;     // AC on/off (short) and settings menu (hold), to GND, internal pull-up, active LOW
-constexpr uint8_t kPinButton2 = 11;     // WiFi setup (long press) and next page, to GND, internal pull-up, active LOW
+constexpr uint8_t kPinButton1 = 10;     // AC on/off (short) and tabs (hold), to GND, internal pull-up, active LOW
+constexpr uint8_t kPinButton2 = 11;     // WiFi setup (long press) and tabs or next, to GND, internal pull-up, active LOW
 constexpr uint8_t kPinBuzzer = 12;      // passive module (decision 9, Raden)
 constexpr uint8_t kPinRtcInt = 13;      // RTC SQW/INT, optional, not used in this version
 
@@ -120,18 +120,28 @@ constexpr uint32_t kRoomReadIntervalMs = 2500;
 // shows hours and minutes needs.
 constexpr uint32_t kClockReadIntervalMs = 1000;
 
-// Proposed: the screen is redrawn at most this often, and only if its text
-// changed. A full redraw blocks for 100 to 107 ms (measured, see display.h).
+// Proposed: while nothing else asks for it (a button, a notice, a slide change), the screen
+// is made again this often, and sent only if it looks different. The slides are made more
+// often so that their progress bar moves. The Home screen follows the mascot's frames.
 constexpr uint32_t kDisplayRedrawIntervalMs = 1000;
-// After a button event, and when the page or the notice changes, the redraw does not wait
-// for that interval, but it still leaves this much time between two redraws for the rest
-// of loop(). kMenuCloseGraceMs (lib/aura_ui/settings_menu.h) counts on this value.
-constexpr uint32_t kDisplayMinRedrawGapMs = 150;
-// A press that began while the closed menu was still on the screen must not switch the AC.
-constexpr uint32_t kDisplayRedrawMeasuredMaxMs = 107;
-static_assert(kMenuCloseGraceMs >= kButtonDebounceMs + kDisplayMinRedrawGapMs +
-                                       kDisplayRedrawMeasuredMaxMs,
-              "kMenuCloseGraceMs must cover the debounce, the redraw gap, and one redraw");
+constexpr uint32_t kSlideRedrawIntervalMs = 200;
+// Proposed: the time between the end of one picture and the start of the next.
+constexpr uint32_t kDisplayMinRedrawGapMs = 20;
+// The longest I2C time of the display in one pass of loop(), calculated, not measured: one
+// page is 8 bytes of address commands and 128 picture bytes in two transmissions (the Wire
+// buffer holds 128 bytes), 140 bytes with the addresses, 9 bits each at 100 kHz: 12.6 ms.
+constexpr uint32_t kDisplayPageSendMaxMs = 14;
+// Assumed, not measured: the rest of a normal pass of loop() takes at most this long.
+constexpr uint32_t kLoopOtherWorkMaxMs = 10;
+// A full screen takes one pass per page.
+constexpr uint32_t kDisplayPictureMaxMs =
+    kPanelPages * (kDisplayPageSendMaxMs + kLoopOtherWorkMaxMs);
+// A press that began while the closed Tabs, Settings, or WiFi screen was still shown must
+// not switch the AC. The new screen reaches the panel after, at most: the picture that was
+// being sent, the gap, and the new picture.
+static_assert(kMenuCloseGraceMs >=
+                  kButtonDebounceMs + 2 * kDisplayPictureMaxMs + kDisplayMinRedrawGapMs,
+              "kMenuCloseGraceMs must cover the debounce, two pictures, and the gap");
 
 // Proposed: one status line on the serial log this often.
 constexpr uint32_t kStatusLineIntervalMs = 10000;
@@ -146,9 +156,9 @@ constexpr uint32_t kIrLearnWindowMs = 15000;
 // counted from the end of the send.
 constexpr uint32_t kIrPauseAfterSendMs = 500;
 
-// Proposed: a pass of loop() that takes longer than this prints a warning. Above
-// the OLED redraw (100 to 107 ms at 100 kHz I2C, measured on the board), so that a
-// normal redraw does not warn. The loop watchdog (5 s) is more than 30 times longer.
+// Proposed: a pass of loop() that takes longer than this prints a warning. A normal pass,
+// with one page of the display, is far below it. The loop watchdog (5 s) is more than 30
+// times longer.
 constexpr uint32_t kLoopWarnMs = 150;
 
 // Decided default: the room counts as empty after 15 minutes without a target
@@ -168,7 +178,8 @@ static_assert(kPresenceTimeoutMinMinutes * 60UL * 1000UL >= kPresenceMinTimeoutM
               "the shortest command value is below the minimum of lib/aura_presence");
 
 // Screen power (dark, wake) is in lib/aura_ui/screen_power.h, the page times in
-// lib/aura_ui/page_rotation.h, and the 2 s hold and the timeout of the settings menu in
-// lib/aura_ui/settings_menu.h. Button debounce and the 5 s long press are in
+// lib/aura_ui/page_rotation.h, the slide times in lib/aura_ui/slide_settings.h, and the
+// 2 s hold, the timeout, and the grace time of the screens in lib/aura_ui/navigation.h.
+// Button debounce and the 5 s long press are in
 // lib/aura_input/button.h. Beep lengths are in
 // lib/aura_buzzer/beep_player.h.

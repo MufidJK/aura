@@ -424,7 +424,7 @@ Part D of the wiring guide (all blocks running together for 30 minutes) is done 
 **What it does not do yet:**
 
 - **Nothing beyond on and off.** No temperature, mode, or fan control (it only replays the two learned codes), no schedules, and no other IR devices.
-- **No Bluetooth, no OTA, and no web page of its own** (local access when the internet is down is still an open decision). WiFi, NTP, and MQTT are in (see [WiFi and MQTT](#wifi-and-mqtt)). Only the WiFi login, the device ID, and the learned AC codes are written to flash. Settings (quiet mode, the presence timeout, auto on/off, whether the pages change) are kept in RAM and are lost at reset.
+- **No Bluetooth, no OTA, and no web page of its own** (local access when the internet is down is still an open decision). WiFi, NTP, and MQTT are in (see [WiFi and MQTT](#wifi-and-mqtt)). Written to flash: the WiFi login, the device ID, the learned AC codes, and the two slide settings (slide time, and whether the slides stay). The other settings (quiet mode, the presence timeout, auto on/off) are kept in RAM and are lost at reset.
 - **No AC command at boot** (SR-04). GPIO5 (the IR transmitter) is set LOW at the very first line of `setup()`, and the build stops with an error if the QC-only LED test flag `AURA_IR_QC_MODE` is ever set for it (SR-07).
 
 ### Build and upload
@@ -450,68 +450,86 @@ The monitor answers `Time set:` with the time in WIB and UTC. The clock keeps UT
 
 ### Buttons
 
-| Button | Press | Does |
-|---|---|---|
-| 1 (GPIO10) | Short press (acts when you let go, before 2 seconds) | Wakes the screen and toggles the AC **through the safety gate**: if the AC is known to be on, or its state is unknown, it asks for OFF (always allowed); if it is known to be off, it asks for ON (refused for 3 minutes after an OFF or after boot). Two beeps if the code was sent, three if it was refused, and a 3-second notice on the whole screen. Works with no WiFi. |
-| 1 (GPIO10) | Hold 2 seconds | Opens the [settings menu](#settings-menu) (one short beep). It never sends anything to the AC. |
-| 2 (GPIO11) | Short press | Next screen page, which then stays for 15 seconds, and wakes the screen. |
-| 2 (GPIO11) | Hold 5 seconds | Two beeps, and opens the WiFi setup hotspot (the screen shows the setup page), also from the menu. Holding it again while the hotspot is open closes it. See [WiFi and MQTT](#wifi-and-mqtt). |
+The device starts on the **home screen**. What a press does depends on the screen:
 
-A button that is already pressed at power-up is reported (`was pressed at start`) and ignored until it has been let go.
+| Screen | Button 1 short | Button 2 short | Button 1 held 2 s | Button 2 held 5 s |
+|---|---|---|---|---|
+| Home | **AC on/off** | Opens the tabs | Opens the tabs | WiFi setup hotspot |
+| Tabs | Opens the selected tab | Next tab (after `WiFi` comes `Settings`) | Home | Home, then the hotspot |
+| Settings | Changes the selected value at once; on `< Back`, goes to the tabs | Next row | Tabs | Home, then the hotspot |
+| Features (slides) | **AC on/off** | Next slide | Tabs | Home, then the hotspot |
+| WiFi | On `Change WiFi`, opens the hotspot; on `< Back`, goes to the tabs | Next row | Tabs | Home, then the hotspot |
+
+- **AC on/off** goes **through the safety gate**: if the AC is known to be on, or its state is unknown, it asks for OFF (always allowed); if it is known to be off, it asks for ON (refused for 3 minutes after an OFF or after boot). Two beeps if the code was sent, three if it was refused, and a 3-second notice on the whole screen. It works with no WiFi.
+- **In the tabs, Settings, and WiFi no press sends anything to the AC.**
+- A short press acts when you let go. A button held 2 seconds is never a short press.
+- A press means what the screen showed when it began. If the screen changed while the button was down, letting go does nothing.
+- The tabs, Settings, and WiFi go back to Home **20 seconds** after the last press. For half a second after that, a new press does nothing. The slides never go back by themselves.
+- **While the screen is off because the room is dark, a press only wakes it**: it sends nothing and changes nothing. The next press acts. (Button 2 held for 5 seconds still opens the hotspot.) If the OLED is missing or does not answer, button 1 switches the AC with the first press.
+- While the setup hotspot is open or an IR code is being learned, the tabs, Settings, and WiFi do not open. A short press of button 1 still switches the AC. Holding button 1 for 2 seconds closes an open hotspot.
+- A button that is already pressed at power-up is reported (`was pressed at start`) and ignored until it has been let go.
 
 ### Screen
 
-The OLED shows one page at a time in large text, and **the next page comes every 5 seconds**. Button 2 (or the `page` command) shows the next page at once; that page stays for 15 seconds, and the rotation goes on from it. To watch one page, set **Pages** to `STAY` in the [settings menu](#settings-menu). Every page has its title and the time (WIB) in small text at the top.
+**Home** shows `AURA`, `by BIPANG`, the room temperature in whole degrees (`--` when there is none), `AC ON`, `AC OFF`, or `AC ?`, and an animated round face:
 
-| Page | Shows |
+| State | The face |
 |---|---|
-| 1, `ROOM` | Room temperature (very large) and humidity |
-| 2, `PRESENCE` | `OCCUPIED`, `LEAVING`, `EMPTY`, or `UNKNOWN`. Below it the minutes left (`14m left`) while leaving, else the distance of the target, if there is one. `OUT pin only` when the radar's UART is lost |
-| 3, `RADAR` | Distance of the moving and the still target (`--` when there is none), both energies, and the OUT pin (`E 45/60 OUT HIGH`). `NO DATA` without recent reports |
-| 4, `AC` | `ON`, `OFF`, or `?` (not known yet), and `Auto on` or `Auto off`. `LEARN press the remote` while a code is being learned: then this page stays |
-| 5, `LIGHT / AIR` | Light (lux), and the probe at the AC outlet (`Out 12.3C`) |
-| 6, `NETWORK` | `WiFi ok`, `MQTT ok` (or `--`), and the [network line](#3-the-network-line-on-the-screen) |
-| 7, `SYSTEM` | In small text: firmware version, uptime, free heap, reset reason, room sensor name, and the sensors that are in error. For maintenance: it comes by itself **only while a sensor is in error**. Button 2 always reaches it |
+| Room not empty, or presence unknown | Awake: it blinks, looks left and right, and breathes |
+| Room `empty` (and the radar is reporting) | Asleep: closed eyes, a floating `z`, slower breathing |
+| AC known to be on | Snowflakes fall around it, awake or asleep |
+| AC not known to be on, and presence `occupied` or `leaving` | Dotted rings move outward |
 
-While the WiFi setup hotspot is open, the **whole screen** is the setup page instead (see [WiFi and MQTT](#wifi-and-mqtt)). A **notice** (for example `AC off: sent`, or a refusal with the time left) takes the whole screen for 3 seconds; a press of button 2 removes it. A value that is not available shows as `--`. The screen switches **off** when the room is dark (less than 5 lux for 10 seconds; it comes back above 15 lux), and any button press wakes it for 30 seconds. If the light sensor is in error, the screen stays on.
+**Tabs** shows three icons (Settings, Features, WiFi), the selected one filled, with its name below.
 
-### Settings menu
+**Settings** is a list; a bar at the right shows that there are more rows.
 
-Hold **button 1 for 2 seconds** to open it. Inside the menu **no button press sends anything to the AC**.
-
-| Where | Button 1 short | Button 1 held 2 s | Button 2 short | Button 2 held 5 s |
-|---|---|---|---|---|
-| Pages | AC on/off | Opens the menu | Next page | WiFi setup hotspot |
-| Menu, list | Next setting | Opens the setting | Closes the menu | Closes the menu, then the hotspot |
-| Menu, one setting | Next value, used at once | Nothing | Back to the list | Closes the menu, then the hotspot |
-
-| Setting | Values | The same as |
+| Row | Values | The same as |
 |---|---|---|
+| `Slides` | `AUTO`, `STAY` | (only here) |
+| `Slide time` | `3`, `5`, `10`, `15`, `30`, `60 s` (default 5 s) | (only here) |
 | `Auto off` | `ON`, `OFF` | `auto on`, `auto off` |
 | `Empty time` | `5`, `10`, `15`, `30`, `60`, `120 min` | `presence timeout <minutes>` |
 | `Quiet` | `ON`, `OFF` | `quiet on`, `quiet off` |
-| `Pages` | `5 s`, `STAY` | (only here) |
+| `< Back` | back to the tabs | |
 
-- The menu closes by itself **20 seconds** after the last press, so that button 1 is the AC button again. For a moment (0.3 seconds) after it closes, a new press does nothing.
-- The menu does not open while the setup hotspot is open or an IR code is being learned. A short press of button 1 still switches the AC then.
-- One short beep when the menu or a setting opens and when a value changes. Quiet mode mutes it.
-- **The settings are kept in RAM only: they are lost at reset.** A retained MQTT `config` is applied again at **every connection**, so it replaces `Auto off`, `Empty time`, and `Quiet` as they were set in the menu.
-- The log says `menu: opened`, `menu: closed (...)`, and one line for each change, for example `menu: empty time 30 min`. `status` shows all four settings.
+- `Slides` and `Slide time` are **kept in flash**. They are written when you leave Settings, and only if they changed; not while an IR code is being learned.
+- `Auto off`, `Empty time`, and `Quiet` are kept in RAM only: **they are lost at reset**. A retained MQTT `config` is applied again at **every connection**, so it replaces them.
+- One short beep when the tabs or a tab open and when a value changes. Quiet mode mutes it.
 
-#### Team test list: screen, buttons, and menu
+**WiFi** shows `Status` (`Online`, `No server`, `No WiFi`, or `Not set`) and `Name` (the stored network name; a long one ends in `..`; never the password), then the rows `Change WiFi` and `< Back`.
 
-Step 4 sends to a real AC: do it with Raden present, like the Wednesday test.
+**Features** shows the slides. The next one comes after the slide time, with a progress bar at the bottom right (or `STAY`); seven dots show the position. Button 2 (or the `page` command) shows the next slide at once; that slide stays for 15 seconds, or for the slide time if that is longer. Every slide has its title and the time (WIB) at the top.
 
-- [ ] Every page can be read from **2 metres** (the small lines only have to be readable from close up).
-- [ ] The page changes every **5 seconds**.
-- [ ] A short press of button 2 shows the next page, which stays for **15 seconds**.
-- [ ] **A short press of button 1 still turns the AC off**, also with **no WiFi**.
-- [ ] Holding button 1 for 2 seconds opens the menu and **sends nothing to the AC** (no `ac:` line in the log).
-- [ ] Each of the four settings changes, and `status` shows the new value.
-- [ ] The menu closes by itself after **20 seconds**.
-- [ ] Holding button 2 for 5 seconds still opens the hotspot, **also from the menu**.
-- [ ] The screen still goes off in the dark, and a button press wakes it.
-- [ ] No `slow loop` line above 150 ms, except after an IR send.
+| Slide | Shows |
+|---|---|
+| 1, `ROOM` | Room temperature (very large) and humidity |
+| 2, `PRESENCE` | `Occupied`, `Leaving`, `Empty`, or `Unknown`. Below it the minutes left (`14m left`) while leaving, else the kind and distance of the target, if there is one. `OUT pin only` when the radar's UART is lost |
+| 3, `RADAR` | Distance of the moving and the still target (`--` when there is none), both energies, and the OUT pin. `NO DATA` without recent reports |
+| 4, `AC` | `ON`, `OFF`, or `?` (not known yet), and `Auto on` or `Auto off` |
+| 5, `LIGHT / AIR` | Light (lux), and the probe at the AC outlet (`AC air`) |
+| 6, `NETWORK` | `WiFi` and `Server`, each `OK` or `--`, and the [network line](#3-the-network-line-on-the-screen) |
+| 7, `SYSTEM` | In small text: firmware version, room sensor name, uptime, free heap, reset reason, and the sensors that are in error. For maintenance: it comes by itself **only while a sensor is in error**. Button 2 always reaches it |
+
+While a code is being learned, the screen shows the AC page with `LEARN press the remote`, from every screen; afterwards the screen is as before (Home instead of the tabs, Settings, or WiFi). While the WiFi setup hotspot is open, the **whole screen** is the setup page instead (see [WiFi and MQTT](#wifi-and-mqtt)). A **notice** (for example `AC off: sent`, or a refusal with the time left) takes the whole screen for 3 seconds. A value that is not available shows as `--`. The screen switches **off** when the room is dark (less than 5 lux for 10 seconds; it comes back above 15 lux), and any button press wakes it for 30 seconds. If the light sensor is in error, the screen stays on.
+
+The log says `ui: home`, `ui: tabs`, `ui: settings`, `ui: features`, or `ui: wifi` at every change of screen (with the reason when the device went back by itself), and one line for each changed value, for example `menu: empty time 30 min`. `status` shows the settings.
+
+#### Team test list: screen and buttons
+
+Step 3 sends to a real AC: do it with Raden present, like the Wednesday test.
+
+- [ ] Every slide can be read from **2 metres** (the small lines only have to be readable from close up).
+- [ ] The home screen shows the face in each state: awake, asleep (room empty), snow (AC on), rings (someone there, AC off).
+- [ ] **A short press of button 1 on the home screen and on a slide turns the AC off**, also with **no WiFi**.
+- [ ] Holding button 1 for 2 seconds opens the tabs and **sends nothing to the AC** (no `ac:` line in the log). No press in the tabs, Settings, or WiFi does.
+- [ ] Each of the five settings changes, and `status` shows the new value.
+- [ ] `Slide time` and `STAY` **survive a restart**.
+- [ ] A press on the **dark screen only wakes it** (no `ac:` line in the log); the next press switches the AC.
+- [ ] The slides do **not** go back to Home by themselves. The tabs do after **20 seconds**.
+- [ ] Holding button 2 for 5 seconds opens the hotspot, **also from the tabs and the lists**.
+- [ ] The animation does not disturb **IR learning**.
+- [ ] No `slow loop` line while the home screen is shown for **10 minutes**.
 
 ### Serial log and commands
 
@@ -525,7 +543,7 @@ Type a command and press **Enter**:
 | `status` | Everything: versions, uptime, reset reason, heap, loop times, the settings, the I2C devices found at boot, and the counters and errors of every sensor. |
 | `time YYYY-MM-DD HH:MM:SS` | Sets the clock, in WIB. |
 | `quiet on`, `quiet off` | Mutes the short and error beeps (the long-press beep still sounds). Lost at reset. |
-| `page` | Next screen page. It stays for 15 seconds, like a short press of button 2. |
+| `page` | Shows the next slide, opening Features if needed. It stays for at least 15 seconds. |
 | `presence timeout` | Shows the empty-room timeout. |
 | `presence timeout <minutes>` | Sets the empty-room timeout, from 1 to 120 whole minutes. Kept in RAM only: **lost at reset**, back to 15 minutes. For tests. |
 | `ac on`, `ac off` | Sends the learned ON or OFF code, through the safety gate (source `serial`). |
@@ -557,7 +575,7 @@ What you see:
 
 | Where | Text |
 |---|---|
-| Screen, PRESENCE page | `OCCUPIED` (with the distance of the target), `LEAVING` with `14m left` (rounded up), `EMPTY`, or `UNKNOWN`. `OUT pin only` when the radar UART is lost. |
+| Screen, PRESENCE slide | `Occupied` (with the distance of the target), `Leaving` with `14m left` (rounded up), `Empty`, or `Unknown`. `OUT pin only` when the radar UART is lost. |
 | Status line (every 10 s) | `room occupied` after the `target` field |
 | Every change, in the log | `presence: occupied -> leaving (source: radar UART) \| 2026-12-22 14:32:05 WIB \| up 1234 s`. The source can be `OUT pin only, radar UART stale`. The WIB time is left out if the clock is not set. |
 | `status` | A `presence:` part: the state, the time left until empty, the timeout, the source, the time since the last target, whether a target was ever seen, and the number of changes since boot |
@@ -571,7 +589,7 @@ This is acceptance test 4 of the PRD (section 10) with a short timeout. Run `aur
 1. **Walk in.** The state becomes `occupied`. (It starts as `unknown` after a reset.)
 2. **Sit still at the desk for 2 minutes.** It stays `occupied`.
 3. **Lie still on the bed for 2 minutes.** It stays `occupied`.
-4. **Leave the room.** The state becomes `leaving`, and the PRESENCE page counts down from `2m left`. After 2 minutes it becomes `empty`.
+4. **Leave the room.** The state becomes `leaving`, and the PRESENCE slide counts down from `2m left`. After 2 minutes it becomes `empty`.
 5. **Come back.** It becomes `occupied` at once.
 6. **At the end,** type `presence timeout 15` or press the reset button, so that the default is back.
 
@@ -627,7 +645,7 @@ Loading a code never sends it. After a reset AURA still does not know if the AC 
 
 | Where | Text |
 |---|---|
-| Screen, AC page | `ON`, `OFF`, or `?` (AURA does not know the AC state yet), with `Auto on` or `Auto off`; `LEARN press the remote` while learning. The AC state is **what AURA last sent or heard**, not a measurement. |
+| Screen, AC slide | `ON`, `OFF`, or `?` (AURA does not know the AC state yet), with `Auto on` or `Auto off`; `LEARN press the remote` while learning. The AC state is **what AURA last sent or heard**, not a measurement. |
 | Log, every command | `ac: off requested by button -> sent` or `ac: on requested by serial -> refused: compressor rest, 2 min 40 s left` |
 | Log, the original remote | `ir: heard the original remote: AC power on.` (AURA keeps its idea of the AC state in step with the remote) |
 | Log, automation | The same `ac:` line, with the source `automation`: `ac: off requested by automation -> sent (...)` or `-> refused: boot grace`. Automation beeps once when it sends and is silent when refused. |
@@ -651,7 +669,7 @@ This test sends IR to a real AC, and the safety rules are Raden's. **Do not run 
 6. **The original remote.** Turn the AC on with the original remote. The log must say `heard the original remote: AC power on`, and `status` must show `AC: known power on (from heard)`. Write down any state that AURA heard wrongly.
 7. **Auto-off.** Type `presence timeout 1`. With the AC on, at least 2 minutes after the reset, leave the room. The OFF is sent when the state **becomes** `empty`, which is about 1 minute after the last target (not 1 minute after `empty`): the AC must turn **off** by itself then (only if `OFF code is a real off: yes`; otherwise `status` says why it did not).
 8. **One OFF per empty period.** Come back, turn the AC on with the original remote, and leave again: one OFF per empty period, and never a loop of OFF commands.
-9. **Degraded presence.** Unplug USB. Remove the wire from the radar TX to GPIO18. Plug USB in, check with `ac codes` that both codes are there, type `presence timeout 1`, and leave: presence is degraded (`OUT pin only` on the PRESENCE page) and the automation must refuse with `presence degraded`. **Put the wire back with USB unplugged.**
+9. **Degraded presence.** Unplug USB. Remove the wire from the radar TX to GPIO18. Plug USB in, check with `ac codes` that both codes are there, type `presence timeout 1`, and leave: presence is degraded (`OUT pin only` on the PRESENCE slide) and the automation must refuse with `presence degraded`. **Put the wire back with USB unplugged.**
 
 At the end, type `presence timeout 15` or press the reset button. **Tell the testers to write down:** the protocol name of the AC, any wrong `heard` state, and the longest loop after a send (the `slow loop` line).
 
@@ -760,7 +778,7 @@ The whole screen then shows the setup page: the hotspot name (`AURA-Setup-` and 
 1. On the phone, join the WiFi `AURA-Setup-XXXX` with the password from the screen. The phone may say "no internet": stay connected.
 2. Open the phone's browser and type `http://192.168.4.1`. (The page does not open by itself.)
 3. Tap **Configure WiFi**, pick your network (**2.4 GHz** only), type its password, check the **Device ID** (the default is `aura-01`; 3 to 24 characters: `a` to `z`, `0` to `9`, `-`, starting with a letter; give each device its own), and tap **Save**.
-4. The hotspot closes right away and the device connects. The NETWORK page tells the state (below).
+4. The hotspot closes right away and the device connects. The NETWORK slide tells the state (below).
 
 The hotspot also closes by itself **5 minutes** after it opened or after the last phone joined it. The WiFi password is kept by the WiFi stack in the flash, and is never shown again or logged. The **Device ID** is kept in the flash too. If you change it after MQTT has already started, it is used after the next restart.
 
@@ -768,7 +786,7 @@ The hotspot also closes by itself **5 minutes** after it opened or after the las
 
 ### 3. The network line on the screen
 
-The small line at the bottom of the NETWORK page. Above it, `WiFi ok` and `MQTT ok` are large:
+The small line at the bottom of the NETWORK slide. Above it, `WiFi` and `Server` show `OK` or `--`:
 
 | Line | Means |
 |---|---|
@@ -902,6 +920,7 @@ Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (
 |---|---|---|---|
 | Adafruit SSD1306 | 2.5.18 | BSD (3-clause) | OLED display driver |
 | Adafruit GFX Library | 2.0.1 | BSD (2-clause) | Text and drawing on the OLED |
+| FreeSansBold 9, 12, and 18 pt (GNU FreeFont, as bitmap headers in Adafruit GFX Library) | 2.0.1 (of the library) | GNU FreeFont is published under GPL-3.0-or-later with a font embedding exception. The library's `license.txt` (BSD) does not mention the fonts; its `fontconvert/makefonts.sh` says that they are made from GNU FreeFont, which has a different license | Bold text on the OLED. The bitmaps are compiled into `aura`; only their widths and heights are copied into `lib/aura_ui/font_metrics.h` |
 | Adafruit BusIO | 1.17.4 | MIT | I2C helper used by the Adafruit libraries |
 | RTClib (Adafruit) | 2.1.4 | MIT | DS3231 clock |
 | BH1750 (claws) | 1.3.0 | MIT | Light sensor |
@@ -932,7 +951,7 @@ firmware/
     aura_presence/                   presence logic: occupied, leaving, empty, and the timeout
     aura_radar/                      radar parser, commands, and UART link
     aura_temperature/                temperature and humidity sensor library
-    aura_ui/                         screen on/off rules, page rotation, settings menu, screen layout, and the OLED display
+    aura_ui/                         screen on/off rules, navigation, slide rotation and settings, screen layout, mascot, and the OLED display
   src/
     app/                             the application (environment `aura`)
     hwtest/

@@ -86,8 +86,8 @@ Only the ESP32, the radar, and the IR LEDs use the 5V rail. Every module whose s
 | 5 | IR transmitter (2N2222 base via 220 ohm) | 10k pull-down to GND; default LOW |
 | 6 | IR receiver OUT | Active LOW, idle HIGH |
 | 7 | DS18B20 data (optional) | 4.7k pull-up |
-| 10 | Button 1: AC on/off (short press), settings menu (held 2 s) | To GND, internal pull-up, active LOW |
-| 11 | Button 2: next page, or back in the menu (short press), WiFi setup (held 5 s) | To GND, internal pull-up, active LOW |
+| 10 | Button 1: AC on/off (short press on the home screen and the slides), open or change in the tabs and lists (short press), tabs or back (held 2 s) | To GND, internal pull-up, active LOW |
+| 11 | Button 2: tabs, next tab, next row, or next slide (short press), WiFi setup (held 5 s) | To GND, internal pull-up, active LOW |
 | 12 | Buzzer | Type decided by Raden later |
 | 13 | RTC SQW/INT (optional) | |
 
@@ -157,9 +157,9 @@ flowchart TB
 | `safety_gate` | The only path to the IR transmitter. Enforces SR-01 to SR-04 (section 7). Code: `firmware/lib/aura_ac/safety_gate.*`. |
 | `ir/tx` | Sends AC and other IR codes with a 38 kHz carrier (software timing: IRremoteESP8266 switches the pin and waits, no RMT or LEDC). Keeps GPIO5 LOW when idle. Code: `firmware/lib/aura_ir/` (`AcIr::send()`, called only by `requestAc()`). |
 | `ir/rx` | Captures codes for learning, recognizes the original remote, ignores its own transmissions. Code: `firmware/lib/aura_ir/` (`AcIr::poll()`, which pauses the receiver during a send and for 500 ms after it). |
-| `ui` | Large OLED pages that change every 5 s (room, presence, radar, AC, light and outlet air, network; system on request or while a sensor is in error), a settings menu, screen off when dark, buzzer beeps with quiet mode, buttons with debounce (30 to 50 ms) and long-press detection (button 1, 2 s: settings menu; button 2, 5 to 10 s: WiFi setup). What a press means is decided in one tested module (`settings_menu`): a press in the menu never switches the AC. Code: `firmware/lib/aura_ui/` (screen), `firmware/lib/aura_input/` (buttons), `firmware/lib/aura_buzzer/` (buzzer). |
+| `ui` | OLED home screen with an animated icon, three tabs (Settings, Features, WiFi), and slides that change after a settable time (room, presence, radar, AC, light and outlet air, network; system on request or while a sensor is in error), screen off when dark, buzzer beeps with quiet mode, buttons with debounce (30 to 50 ms) and long-press detection (button 1, 2 s: tabs or back; button 2, 5 to 10 s: WiFi setup). What a press means is decided in one tested module (`navigation`): a press in the tabs, Settings, or WiFi never switches the AC, and a press on a dark screen only wakes it. Only the changed bytes of the screen are sent, at most one 128-byte page per pass of the main loop. Code: `firmware/lib/aura_ui/` (screen), `firmware/lib/aura_input/` (buttons), `firmware/lib/aura_buzzer/` (buzzer). |
 | `net` | WiFi provisioning from a phone, MQTT client with TLS and reconnect backoff, local access when the internet is down, notifications. Code so far: `firmware/lib/aura_net/` (WiFi, setup portal, NTP, MQTT client, and the pure message code that is unit-tested) and the network step in `firmware/src/app/main.cpp`. Local access and notifications come later. |
-| `storage` | Settings and learned IR codes in non-volatile flash. Code so far: `firmware/lib/aura_ir_store/` keeps the learned ON and OFF codes, each as a record with a version and a checksum. A record that is damaged, was made with another IR library version, or contradicts its slot is refused at boot and must be learned again. The settings (empty-room timeout, auto on/off, quiet mode) are not stored yet: they are in RAM and are lost at reset. |
+| `storage` | Settings and learned IR codes in non-volatile flash. Code so far: `firmware/lib/aura_ir_store/` keeps the learned ON and OFF codes, each as a record with a version and a checksum. A record that is damaged, was made with another IR library version, or contradicts its slot is refused at boot and must be learned again. The slide time and whether the slides stay are kept too (`firmware/lib/aura_ui/slide_store.*`). The other settings (empty-room timeout, auto on/off, quiet mode) are not stored yet: they are in RAM and are lost at reset. |
 | `ota` | Password-protected firmware update over WiFi. |
 | `log` | Serial log over USB, optional remote log over WiFi. |
 
@@ -290,7 +290,8 @@ The team assembles one hardware block at a time. Each block gets a small test pr
 | 12 | "Too hot" threshold, energy estimate method | Needed for notifications and history. | Team |
 | 13 | Presence when the radar UART is lost (OUT pin only, `degraded`) | May automation turn the AC off on a degraded `Empty`, or wait until the UART is back? **Decided (24 Dec 2026, Raden): automation does not turn the AC off on a degraded state.** | Raden |
 | 14 | TLS for a LAN test broker | **Decided (21 Dec 2026, Raden, SR-10):** TLS may be off only for a LAN test broker (Mosquitto on a laptop on the same WiFi); it is required for any hosted broker. TLS is the default. The firmware enforces it: plain MQTT is refused unless the host is a private IPv4 address or a `.local` name. Order of work: test locally with Mosquitto first, then move to EMQX with TLS. | Raden |
-| 15 | Settings menu on button 1 | **Decided (24 Dec 2026, Raden; proposed by Faiz):** held 2 seconds; a short press stays AC on/off; inside the menu button 1 does not switch the AC, and the menu closes by itself after 20 seconds. | Raden |
+| 15 | Settings menu on button 1 | **Replaced by decision 16.** **Decided (24 Dec 2026, Raden; proposed by Faiz):** held 2 seconds; a short press stays AC on/off; inside the menu button 1 does not switch the AC, and the menu closes by itself after 20 seconds. | Raden |
+| 16 | OLED home screen and tabs | **Proposed (26 Dec 2026, team):** a home screen with the project name and an animated icon; three tabs (Settings, Features, WiFi); slides with a settable time; on the home screen and the slides a short press of button 1 switches the AC, and in the tabs, Settings, and WiFi it never does. It replaces the menu of decision 15. A press while the screen is dark only wakes it (asked for by Raden). | Raden |
 
 ## 13. Sources
 

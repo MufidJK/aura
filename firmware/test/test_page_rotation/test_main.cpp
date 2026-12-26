@@ -8,6 +8,7 @@
 #include <unity.h>
 
 #include "page_rotation.h"
+#include "slide_settings.h"
 
 // Unity looks for these two by their C names.
 extern "C" {
@@ -248,6 +249,99 @@ void test_a_very_late_update_moves_one_page_only() {
   TEST_ASSERT_FALSE(rotation.update(60001, kNormal));
 }
 
+// --- The slide time and the progress bar -----------------------------------------------
+
+void test_every_slide_time_of_the_list_is_used() {
+  for (const uint32_t seconds : kSlideTimesS) {
+    PageRotation rotation;
+    rotation.begin(0);
+    rotation.setIntervalMs(seconds * 1000, 0);
+    TEST_ASSERT_EQUAL_UINT32(seconds * 1000, rotation.intervalMs());
+    TEST_ASSERT_FALSE(rotation.update(seconds * 1000 - 1, kNormal));
+    TEST_ASSERT_TRUE(rotation.update(seconds * 1000, kNormal));
+    TEST_ASSERT_FALSE(rotation.update(seconds * 2000 - 1, kNormal));
+    TEST_ASSERT_TRUE(rotation.update(seconds * 2000, kNormal));
+  }
+}
+
+void test_a_new_slide_time_restarts_the_present_slide() {
+  PageRotation rotation;
+  rotation.begin(0);
+  run(rotation, 0, 4000, kNormal);
+  rotation.setIntervalMs(10000, 4000);
+  TEST_ASSERT_FALSE(rotation.update(13999, kNormal));
+  TEST_ASSERT_TRUE(rotation.update(14000, kNormal));
+}
+
+void test_the_same_slide_time_restarts_nothing() {
+  PageRotation rotation;
+  rotation.begin(0);
+  rotation.setIntervalMs(5000, 4000);
+  TEST_ASSERT_TRUE(rotation.update(5000, kNormal));
+}
+
+void test_button_2_holds_for_the_longer_of_15_seconds_and_the_slide_time() {
+  PageRotation rotation;
+  rotation.begin(0);
+  rotation.setIntervalMs(60000, 0);
+  rotation.next(0);
+  TEST_ASSERT_FALSE(rotation.update(59999, kNormal));
+  TEST_ASSERT_TRUE(rotation.update(60000, kNormal));
+  rotation.setIntervalMs(3000, 60000);
+  rotation.next(60000);
+  TEST_ASSERT_FALSE(rotation.update(74999, kNormal));
+  TEST_ASSERT_TRUE(rotation.update(75000, kNormal));
+}
+
+void test_the_progress_runs_from_0_to_1000() {
+  PageRotation rotation;
+  rotation.begin(0);
+  TEST_ASSERT_EQUAL_UINT16(0, rotation.progressPermille(0));
+  TEST_ASSERT_EQUAL_UINT16(500, rotation.progressPermille(2500));
+  TEST_ASSERT_EQUAL_UINT16(1000, rotation.progressPermille(5000));
+  TEST_ASSERT_EQUAL_UINT16(1000, rotation.progressPermille(999999));
+  rotation.next(0);  // held for 15 s
+  TEST_ASSERT_EQUAL_UINT16(500, rotation.progressPermille(7500));
+}
+
+void test_there_is_no_progress_with_stay_or_while_learning() {
+  PageRotation rotation;
+  rotation.begin(0);
+  rotation.setStay(true);
+  TEST_ASSERT_EQUAL_UINT16(0, rotation.progressPermille(2500));
+  rotation.setStay(false);
+  rotation.update(1000, kLearning);
+  TEST_ASSERT_EQUAL_UINT16(0, rotation.progressPermille(2500));
+}
+
+void test_the_progress_across_the_millis_wrap() {
+  PageRotation rotation;
+  rotation.begin(UINT32_MAX - 999);
+  TEST_ASSERT_EQUAL_UINT16(500, rotation.progressPermille(1500));
+}
+
+void test_the_stored_slide_settings_are_checked() {
+  TEST_ASSERT_FALSE(checkedSlideSettings(0, 5).stay);
+  TEST_ASSERT_TRUE(checkedSlideSettings(1, 5).stay);
+  TEST_ASSERT_FALSE(checkedSlideSettings(2, 5).stay);
+  TEST_ASSERT_FALSE(checkedSlideSettings(0xFF, 5).stay);
+  for (const uint32_t seconds : kSlideTimesS) {
+    TEST_ASSERT_EQUAL_UINT32(seconds * 1000, checkedSlideSettings(0, seconds).timeMs);
+  }
+  const uint32_t bad[] = {0, 1, 4, 7, 61, 5000, UINT32_MAX};
+  for (const uint32_t seconds : bad) {
+    TEST_ASSERT_EQUAL_UINT32(kDefaultSlideTimeMs, checkedSlideSettings(1, seconds).timeMs);
+    TEST_ASSERT_TRUE(checkedSlideSettings(1, seconds).stay);  // each value on its own
+  }
+}
+
+void test_the_next_slide_time_wraps() {
+  TEST_ASSERT_EQUAL_UINT32(5000, nextSlideTimeMs(3000));
+  TEST_ASSERT_EQUAL_UINT32(3000, nextSlideTimeMs(60000));
+  TEST_ASSERT_EQUAL_UINT32(3000, nextSlideTimeMs(UINT32_MAX));
+  TEST_ASSERT_EQUAL_UINT32(3000, nextSlideTimeMs(0));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_the_times_are_the_decided_ones);
@@ -271,5 +365,14 @@ int main() {
   RUN_TEST(test_the_rotation_across_the_millis_wrap);
   RUN_TEST(test_the_15_seconds_across_the_millis_wrap);
   RUN_TEST(test_a_very_late_update_moves_one_page_only);
+  RUN_TEST(test_every_slide_time_of_the_list_is_used);
+  RUN_TEST(test_a_new_slide_time_restarts_the_present_slide);
+  RUN_TEST(test_the_same_slide_time_restarts_nothing);
+  RUN_TEST(test_button_2_holds_for_the_longer_of_15_seconds_and_the_slide_time);
+  RUN_TEST(test_the_progress_runs_from_0_to_1000);
+  RUN_TEST(test_there_is_no_progress_with_stay_or_while_learning);
+  RUN_TEST(test_the_progress_across_the_millis_wrap);
+  RUN_TEST(test_the_stored_slide_settings_are_checked);
+  RUN_TEST(test_the_next_slide_time_wraps);
   return UNITY_END();
 }

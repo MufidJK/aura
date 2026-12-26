@@ -34,10 +34,10 @@
 //   and loop() only reads their flags and queues. See the "Network" section below.
 //
 // What it does NOT do, on purpose:
-// - No Bluetooth, no OTA, no web page of its own, no history. Settings (quiet mode, the
-//   presence timeout, auto on/off, whether the pages change by themselves) live in RAM and
-//   are lost at reset;
-//   only the WiFi login, the device ID, and the learned AC codes are kept in flash.
+// - No Bluetooth, no OTA, no web page of its own, no history. Quiet mode, the presence
+//   timeout, and auto on/off live in RAM and are lost at reset. Kept in flash: the WiFi
+//   login, the device ID, the learned AC codes, and the two settings of the slides (slide
+//   time, and whether they stay).
 // - No schedules, no other IR devices, no temperature, mode, or fan control beyond
 //   replaying the two learned codes.
 //
@@ -77,6 +77,8 @@
 #include "ir_store.h"
 #include "light_sensor.h"
 #include "line_reader.h"
+#include "mascot.h"
+#include "navigation.h"
 #include "net_mqtt.h"
 #include "net_ntp.h"
 #include "net_portal.h"
@@ -92,7 +94,8 @@
 #include "safety_gate.h"
 #include "screen_pages.h"
 #include "screen_power.h"
-#include "settings_menu.h"
+#include "slide_settings.h"
+#include "slide_store.h"
 #include "status_text.h"
 #include "system_info.h"
 #include "temp_humidity_tracker.h"
@@ -166,9 +169,9 @@ struct I2cScan {
 
 I2cScan i2cScan = {};
 
-Button button1(kMenuHoldMs);   // long press: the settings menu
+Button button1(kMenuHoldMs);   // long press: the tabs
 Button button2(kLongPressMs);  // long press: opens or closes the WiFi setup hotspot
-SettingsMenu menu;             // decides what every press means
+Navigation nav;                // the screen shown, and what every press means
 PageRotation rotation;
 BeepPlayer beeper;
 Buzzer buzzer;
@@ -212,6 +215,11 @@ uint32_t automationHoldMs = 0;
 
 bool buzzerReady = false;
 uint32_t displayDraws = 0;
+uint32_t mascotFrame = 0;  // the animation of the Home screen
+Screen loggedScreen = Screen::Home;
+// The slide settings as they are in flash, and whether a write is due (saveSlidesStep()).
+SlideSettings storedSlides = {false, kDefaultSlideTimeMs};
+bool slidesSavePending = false;
 uint32_t roomReadIntervalMs = kRoomReadIntervalMs;
 
 // Network (see the Network section below).
@@ -1338,16 +1346,20 @@ void printMqttStatus() {
 // ---------------------------------------------------------------- Status data
 
 // The settings as they are now. They live in their own modules: whoever changes them
-// (the menu, a serial command, the MQTT config), this is what is in use.
+// (the Settings screen, a serial command, the MQTT config), this is what is in use.
 SettingsValues currentSettings() {
-  return {automation.enabled(), presence.emptyTimeoutMs(), beeper.quiet(), rotation.stay()};
+  return {automation.enabled(), presence.emptyTimeoutMs(), beeper.quiet(), rotation.stay(),
+          rotation.intervalMs()};
 }
 
 StatusData collectStatus() {
   StatusData data = {};
+  data.screen = nav.screen();
+  data.tab = nav.tab();
+  data.row = nav.row();
   data.page = rotation.page();
-  data.menuScreen = menu.screen();
-  data.menuItem = menu.item();
+  data.slideProgressPermille = rotation.progressPermille(millis());
+  data.mascotFrame = mascotFrame;
   data.settings = currentSettings();
 
   data.timeValid = clockReading.valid;
@@ -1392,6 +1404,11 @@ StatusData collectStatus() {
   data.acPower = static_cast<uint8_t>(gate.knownPower());
   data.acAutoEnabled = automation.enabled();
 
+  // The stored network name, for the WiFi screen only. Never the password.
+  static char ssid[33];
+  ssid[0] = '\0';
+  if (nav.screen() == Screen::Wifi) wifi.storedSsid(ssid, sizeof(ssid));
+  data.wifiSsid = ssid;
   data.net.wifiStored = wifi.hasStoredLogin();
   data.net.wifiUp = wifi.up();
   data.net.mqttConfigured = kSecretsPresent;
@@ -1426,7 +1443,7 @@ void printHelp() {
   Serial.println("                              time 2026-12-22 14:30:00");
   Serial.println("  quiet on                    mute short and error beeps (lost at reset)");
   Serial.println("  quiet off                   all beeps again");
-  Serial.printf("  page                        next screen page (it stays for %lu s)\n",
+  Serial.printf("  page                        show the next slide (it stays for at least %lu s)\n",
                 static_cast<unsigned long>(kPageHoldMs / 1000));
   Serial.printf("  presence timeout            show the empty-room timeout (default %lu minutes)\n",
                 static_cast<unsigned long>(kPresenceEmptyTimeoutMs / 60000UL));
@@ -1445,7 +1462,8 @@ void printHelp() {
   Serial.println("  wifi forget yes             erase the stored WiFi login and the device ID (not the AC codes)");
   Serial.println("  mqtt                        MQTT: on or off, connected, broker, counters, last error");
   Serial.println("Learned AC codes are kept in flash: they are still there after a reset.");
-  Serial.println("Button 1: short press = AC on or off, hold 2 s = settings menu. Button 2: short press = next page.");
+  Serial.println("Home: button 1 short press = AC on or off; button 2 short press or button 1 held 2 s = tabs.");
+  Serial.println("Tabs: button 1 = open, button 2 = next, button 1 held 2 s = back.");
   Serial.println("Hold button 2 for 5 s to open or close the WiFi setup hotspot.");
 }
 
@@ -1542,7 +1560,7 @@ void printAcStatus(uint32_t now) {
 void printStatusReport() {
   const uint32_t now = millis();
   Serial.println("---- status ----");
-  Serial.printf("firmware %s, settings: RAM only. In flash: WiFi login, device ID, learned AC codes\n",
+  Serial.printf("firmware %s. In flash: WiFi login, device ID, learned AC codes, slide settings\n",
                 kFirmwareVersion);
   Serial.printf("uptime %lu s, reset reason: %s\n", static_cast<unsigned long>(uptimeSeconds()),
                 resetReasonText(esp_reset_reason()));
@@ -1662,16 +1680,27 @@ void printStatusReport() {
                 static_cast<unsigned>(rotation.page()) + 1u, static_cast<unsigned>(kPageCount),
                 static_cast<unsigned long>(displayDraws), display.ready() ? "present" : "not found");
   if (rotation.stay()) {
-    Serial.println("  pages: stay (RAM only)");
+    Serial.println("  slides: stay");
   } else {
-    Serial.printf("  pages: change every %lu s\n", static_cast<unsigned long>(kPageRotateMs / 1000));
+    Serial.printf("  slides: change every %lu s\n",
+                  static_cast<unsigned long>(rotation.intervalMs() / 1000));
   }
   Serial.println("----------------");
 }
 
 // ---------------------------------------------------------------- Commands
 
+// One line for every change of screen.
+void reportScreen(const char *why) {
+  if (nav.screen() == loggedScreen) return;
+  loggedScreen = nav.screen();
+  const char *const names[] = {"home", "tabs", "settings", "features", "wifi"};
+  Serial.printf("ui: %s%s\n", names[static_cast<uint8_t>(loggedScreen)], why);
+}
+
 void nextPage(uint32_t now) {
+  nav.showFeatures(now);
+  reportScreen("");  // the serial command "page" may come from another screen
   rotation.next(now);
   clearNotice();  // it would hide the page
   redrawSoon = true;
@@ -1900,35 +1929,40 @@ void readSerialCommands() {
 
 // Applies one changed setting, through the same setters as the serial commands and the
 // MQTT config: the `state` and `config/current` messages follow by themselves (stateStep()).
-void applySetting(MenuItem item, const SettingsValues &values) {
-  switch (item) {
-    case MenuItem::AutoOff:
+void applySetting(SettingRow row, const SettingsValues &values) {
+  switch (row) {
+    case SettingRow::Slides:
+      rotation.setStay(values.slidesStay);
+      break;
+    case SettingRow::SlideTime:
+      rotation.setIntervalMs(values.slideTimeMs, millis());
+      break;
+    case SettingRow::AutoOff:
       automation.setEnabled(values.autoOff);
       break;
-    case MenuItem::EmptyTime:
+    case SettingRow::EmptyTime:
       presence.setEmptyTimeoutMs(values.emptyTimeoutMs);
       break;
-    case MenuItem::Quiet:
+    case SettingRow::Quiet:
       beeper.setQuiet(values.quiet);
       break;
-    case MenuItem::Pages:
-      rotation.setStay(values.pagesStay);
-      break;
+    case SettingRow::Back:
+      return;
   }
   // The value that is in use now: "menu: empty time 30 min".
   char name[16];
   char value[kSettingValueSize];
-  lowercaseInto(name, sizeof(name), settingName(item));
-  formatSettingValue(value, sizeof(value), item, currentSettings());
+  lowercaseInto(name, sizeof(name), settingName(row));
+  formatSettingValue(value, sizeof(value), row, currentSettings());
   Serial.printf("menu: %s %s\n", name, value);
 }
 
-// Does what lib/aura_ui/settings_menu.h decided about a button event. The one place where
-// a button reaches the AC is ToggleAc, and the menu never returns it for a press in the menu.
+// Does what lib/aura_ui/navigation.h decided about a button event. The one place where a
+// button reaches the AC is ToggleAc, and no press in Tabs, Settings, or WiFi returns it.
 void handleUiResult(const UiResult &result, uint32_t now) {
   if (result.action == UiAction::None) return;
   redrawSoon = true;
-  if (result.menuClosed) Serial.println("menu: closed (button 2)");
+  reportScreen("");
 
   switch (result.action) {
     case UiAction::ToggleAc:
@@ -1939,7 +1973,7 @@ void handleUiResult(const UiResult &result, uint32_t now) {
       requestAc(gate.knownPower() == AcPowerState::Off ? AcCommand::On : AcCommand::Off,
                 AcSource::Button);
       break;
-    case UiAction::NextPage:
+    case UiAction::NextSlide:
       nextPage(now);
       Serial.printf("button 2: short press, page %u of %u\n",
                     static_cast<unsigned>(rotation.page()) + 1u, static_cast<unsigned>(kPageCount));
@@ -1955,23 +1989,29 @@ void handleUiResult(const UiResult &result, uint32_t now) {
         startPortal(now, "button 2");
       }
       break;
-    case UiAction::OpenMenu:
-      Serial.println("menu: opened");
+    case UiAction::OpenHotspot:
+      beep(BeepPattern::Confirm);
       clearNotice();
-      beep(BeepPattern::Short);
+      startPortal(now, "WiFi screen");
       break;
-    case UiAction::OpenSetting:
+    case UiAction::CloseHotspot:
+      beep(BeepPattern::Confirm);
+      portal.requestClose(PortalEnd::Cancelled);
+      Serial.println("button 1: held. wifi setup: closing the hotspot.");
+      break;
+    case UiAction::OpenTabs:
+    case UiAction::OpenTab:
       clearNotice();
       beep(BeepPattern::Short);
       break;
     case UiAction::ChangeValue:
       clearNotice();
-      applySetting(result.item, result.values);
+      applySetting(result.row, result.values);
       beep(BeepPattern::Short);  // after the change, so that quiet mode counts at once
       break;
-    case UiAction::NextSetting:
-    case UiAction::BackToList:
-    case UiAction::CloseMenu:
+    case UiAction::NextTab:
+    case UiAction::NextRow:
+    case UiAction::Home:
       clearNotice();
       break;
     case UiAction::None:
@@ -1980,15 +2020,22 @@ void handleUiResult(const UiResult &result, uint32_t now) {
 }
 
 void pollButtons(uint32_t now) {
-  // The menu does not open, and closes, while the screen is needed for something else.
-  const bool blocked = portal.active() || acIr.learning();
-  if (menu.update(now, blocked)) {
-    Serial.println(blocked ? "menu: closed (WiFi setup or IR learning)" : "menu: closed (no button press)");
+  // Tabs, Settings, and WiFi close while the screen is needed for something else.
+  const UiBlock block = {portal.active(), acIr.learning()};
+  const UiUpdate update = nav.update(now, block);
+  if (update != UiUpdate::None) {
+    reportScreen(update == UiUpdate::TimedOut ? " (no button press)" : " (WiFi setup or IR learning)");
     redrawSoon = true;
   }
 
   const ButtonEvent event1 = button1.update(digitalRead(kPinButton1) == LOW, now);
+  // Asked BEFORE the press wakes the screen: a press on a dark screen only wakes it.
+  const bool wakeOnly1 = event1 == ButtonEvent::Pressed && display.asleep();
   if (event1 == ButtonEvent::Pressed) button1Presses++;
+  const ButtonEvent event2 = button2.update(digitalRead(kPinButton2) == LOW, now);
+  const bool wakeOnly2 = event2 == ButtonEvent::Pressed && display.asleep();
+  if (event2 == ButtonEvent::Pressed) button2Presses++;
+
   if (event1 == ButtonEvent::Pressed || event1 == ButtonEvent::LongPress) {
     screenPower.wake(now);
     redrawSoon = true;
@@ -1996,10 +2043,8 @@ void pollButtons(uint32_t now) {
   if (event1 == ButtonEvent::StuckAtStart) {
     Serial.println("WARNING: button 1 was pressed at start: check the leg pair or a short. It is ignored until released.");
   }
-  handleUiResult(menu.button1(event1, button1.heldMs(), now, currentSettings(), blocked), now);
+  handleUiResult(nav.button1(event1, button1.heldMs(), now, currentSettings(), block, wakeOnly1), now);
 
-  const ButtonEvent event2 = button2.update(digitalRead(kPinButton2) == LOW, now);
-  if (event2 == ButtonEvent::Pressed) button2Presses++;
   if (event2 == ButtonEvent::Pressed || event2 == ButtonEvent::LongPress) {
     screenPower.wake(now);
     redrawSoon = true;
@@ -2007,7 +2052,26 @@ void pollButtons(uint32_t now) {
   if (event2 == ButtonEvent::StuckAtStart) {
     Serial.println("WARNING: button 2 was pressed at start: check the leg pair or a short. It is ignored until released.");
   }
-  handleUiResult(menu.button2(event2, button2.heldMs(), now), now);
+  handleUiResult(nav.button2(event2, button2.heldMs(), now, block, wakeOnly2), now);
+}
+
+// Writes the slide settings to flash after Settings was left, and only if they differ
+// from what is stored. Not while an IR code is being learned: a flash write blocks.
+void saveSlidesStep() {
+  static Screen before = Screen::Home;
+  if (before == Screen::Settings && nav.screen() != Screen::Settings) slidesSavePending = true;
+  before = nav.screen();
+  if (!slidesSavePending || acIr.learning()) return;
+  slidesSavePending = false;
+
+  const SlideSettings present = {rotation.stay(), rotation.intervalMs()};
+  if (sameSlideSettings(present, storedSlides)) return;
+  if (saveSlideSettings(present)) {
+    storedSlides = present;
+    Serial.println("settings: the slide settings are saved in flash");
+  } else {
+    Serial.println("ERROR: the slide settings could not be saved in flash");
+  }
 }
 
 // ---------------------------------------------------------------- Sensors
@@ -2025,38 +2089,49 @@ void readRoomSensor() {
 // Moves to the next page when it is time (lib/aura_ui/page_rotation.h).
 void updateRotation(uint32_t now) {
   RotationInput input = {};
-  input.covered =
-      noticeText != nullptr || menu.isOpen() || portal.active() || !screenPower.screenOn();
+  input.covered = noticeText != nullptr || nav.screen() != Screen::Features || portal.active() ||
+                  !screenPower.screenOn();
   input.learning = acIr.learning();
   input.sensorError = sensorErrorMask() != 0;
   if (rotation.update(now, input)) redrawSoon = true;
 }
 
-// Draws the screen when it is time, only while it is on, and switches the panel
-// to match. The panel is switched on after the redraw, so that it never shows an
-// old picture.
+// Makes a new picture when it is time, only while the screen is on, and sends one page of
+// it per pass. The panel is switched on only when it holds the whole picture, so that it
+// never shows an old one.
 void updateDisplay(uint32_t now) {
   static uint32_t lastRedrawMs = 0;
   static uint32_t lastDrawEndMs = 0;
+  static uint32_t lastFrameMs = 0;
 
-  const bool wantOn = screenPower.screenOn();
-  if (!wantOn) {
+  if (!screenPower.screenOn()) {
     display.setPower(false);
     return;
   }
-  if (!redrawSoon && now - lastRedrawMs < kDisplayRedrawIntervalMs) return;
-  // Counted from the end of the last redraw, so that loop() gets time for everything else.
-  if (now - lastDrawEndMs < kDisplayMinRedrawGapMs) return;
-  lastRedrawMs = now;
-  redrawSoon = false;
 
-  // Blocks for 100 to 107 ms (see display.h). Does nothing if the screen looks the
-  // same as the last one drawn.
-  if (display.draw(collectStatus())) {
-    displayDraws++;
-    lastDrawEndMs = millis();
+  // The mascot moves only while Home is shown and nothing covers it.
+  if (nav.screen() == Screen::Home && noticeText == nullptr && !portal.active() &&
+      !acIr.learning() && now - lastFrameMs >= kMascotFrameMs) {
+    lastFrameMs = now;
+    mascotFrame = (mascotFrame + 1) % kMascotCycleFrames;
+    redrawSoon = true;
   }
-  display.setPower(true);
+
+  const uint32_t interval =
+      nav.screen() == Screen::Features ? kSlideRedrawIntervalMs : kDisplayRedrawIntervalMs;
+  // The gap is counted from the end of the last picture, so that loop() gets time for
+  // everything else. draw() does nothing if the screen looks the same as on the panel.
+  if (!display.busy() && (redrawSoon || now - lastRedrawMs >= interval) &&
+      now - lastDrawEndMs >= kDisplayMinRedrawGapMs) {
+    lastRedrawMs = now;
+    redrawSoon = false;
+    if (display.draw(collectStatus())) displayDraws++;
+  }
+  if (display.busy()) {
+    display.sendStep();  // at most one page: see display.h
+    if (!display.busy()) lastDrawEndMs = millis();
+  }
+  if (display.upToDate()) display.setPower(true);
 }
 
 // ---------------------------------------------------------------- Boot
@@ -2116,7 +2191,7 @@ void printBootInfo() {
   Serial.printf("PSRAM size: %lu bytes (%.2f MiB)\n", static_cast<unsigned long>(psramBytes),
                 psramBytes / (1024.0 * 1024.0));
   Serial.printf("Reset reason: %s\n", resetReasonText(esp_reset_reason()));
-  Serial.println("settings: RAM only. In flash: WiFi login, device ID, learned AC codes");
+  Serial.println("In flash: WiFi login, device ID, learned AC codes, slide settings. Other settings: RAM only");
   Serial.println("AC control: every command goes through the safety gate. No AC command is sent at boot (SR-04).");
   Serial.println("The IR codes are learned with ac learn on / ac learn off and kept in flash.");
   Serial.printf("Presence: empty-room timeout %lu minutes. Empty-room auto-off only ever turns the AC off.\n",
@@ -2274,6 +2349,9 @@ void setup() {
   }
   Serial.println("Type help for the commands.");
   rotation.begin(millis());
+  storedSlides = loadSlideSettings();
+  rotation.setStay(storedSlides.stay);
+  rotation.setIntervalMs(storedSlides.timeMs, millis());
 
   // Last step of setup(), after the blocking radar query: the loop task joins the
   // task watchdog, so a loop() that hangs restarts the device instead of leaving
@@ -2290,9 +2368,9 @@ void setup() {
 // 0.6 s, and the longest raw replay that fits a slot (1024 timings) about 0.6 to
 // 1.0 s, against the 5 s loop watchdog. A "slow loop" warning right after a send,
 // naming the IR step (or buttons or serial command), is expected. Saving a code that was
-// just learned also blocks for a moment (the flash write; not measured yet). The other long
-// steps are the display redraw (100 to 107 ms at 100 kHz I2C, measured; only if the
-// text changed, and never two within 150 ms), then the DHT22 read and the serial output, a few milliseconds each.
+// just learned also blocks for a moment (the flash write; not measured yet). The display
+// sends one page of changed bytes per pass, about 13 ms at most at 100 kHz I2C (calculated,
+// see app_config.h); then the DHT22 read and the serial output, a few milliseconds each.
 //
 // The network step only reads flags and queues of other tasks (the WiFi stack, the MQTT
 // client, the setup portal) and hands them messages: it never waits for a connection.
@@ -2329,6 +2407,7 @@ void loop() {
   {
     ScopedStep step(Step::Buttons);
     pollButtons(now);
+    saveSlidesStep();
   }
   {
     ScopedStep step(Step::Commands);
