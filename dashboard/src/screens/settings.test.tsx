@@ -45,6 +45,8 @@ function show(first: Look = {}) {
       settings={settings}
       radar={{ limits: null, past: () => [], start: () => () => {} }}
       radarRefused={false}
+      updateRequest={null}
+      onUpdate={() => {}}
       theme={theme}
       now={now}
       onAc={() => {}}

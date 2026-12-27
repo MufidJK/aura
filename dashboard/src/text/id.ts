@@ -1,4 +1,4 @@
-import type { AcSource, EventDetail, Reason } from '../contract/messages.ts'
+import type { AcSource, EventDetail, Reason, UpdateStatus } from '../contract/messages.ts'
 import type { Power } from '../contract/outgoing.ts'
 import { SUCCESS_SHOWN_MS, type AcCommand } from '../device/control.ts'
 import type { DeviceEvent, DeviceState } from '../device/reduce.ts'
@@ -6,6 +6,7 @@ import { deviceOnline } from '../device/selectors.ts'
 import type { SettingsChange } from '../device/settings.ts'
 import { FIRST_MINUTE, SESSIONS_TO_LEARN } from '../forecast/view.ts'
 import { ZONE_CM, type RadarKind, type ZoneHit } from '../radar/types.ts'
+import { lockedSeconds, type UpdateRequest } from '../update/request.ts'
 import { formatCountdown, formatMetres, formatShortMetres, formatTemperature, formatWhole } from './format.ts'
 
 /** A limit of 0 means that the radar does not use this zone, and null that nobody knows it. */
@@ -216,6 +217,32 @@ export const text = {
       lastData: 'Data terakhir',
       unknown: 'Belum diketahui',
     },
+    update: {
+      title: 'Update firmware',
+      checking: 'Memeriksa versi baru',
+      failed: 'Versi baru tidak bisa dicek. Cek koneksi internet, lalu coba lagi.',
+      checkAgain: 'Cek lagi',
+      none: 'Belum ada versi baru.',
+      available: (version: string) => `Versi ${version} tersedia.`,
+      password: 'Kata sandi update',
+      missing: 'Isi kata sandi update dulu.',
+      start: (version: string) => `Pasang versi ${version}`,
+      sending: 'Mengirim',
+      restart: 'Alat akan restart sendiri. Setelah itu status AC belum diketahui sampai ada perintah baru.',
+      acOn: 'Matikan AC dulu. Alat tidak mau update selama AC menyala.',
+      offline: 'Update bisa dimulai kalau alat online.',
+      notSecure: 'Untuk update, buka AURA lewat alamat https atau aplikasi Android.',
+      downloading: (version: string, percent: number) =>
+        `Mengunduh versi ${version}, ${formatWhole(percent)}%. Alat tetap bekerja.`,
+      restarting: (version: string) => `Alat restart untuk memasang versi ${version}.`,
+      trial: (version: string) =>
+        `Versi ${version} dicoba selama 5 menit. Kalau bermasalah, alat kembali ke versi sebelumnya.`,
+      installed: (version: string) => `Versi ${version} terpasang.`,
+      notInstalled: (version: string, reason: string) =>
+        `Versi ${version} tidak jadi dipasang: ${reason}. Alat memakai versi sebelumnya.`,
+      notSent: 'Update tidak dimulai karena koneksi terputus.',
+      noAnswer: 'Alat belum menjawab. Tunggu sebentar sebelum mencoba lagi, karena update mungkin sudah dimulai.',
+    },
     account: {
       title: 'Akun',
       logout: 'Keluar',
@@ -246,6 +273,14 @@ const REASON_TEXT: Record<Reason, string> = {
   sensor_error: 'radar bermasalah',
   off_code_not_real: 'kode mati AC tidak bisa dipastikan',
   automation_on: 'mode otomatis tidak boleh menyalakan AC',
+  update_locked: 'kata sandi update salah 5 kali',
+  wrong_password: 'kata sandi update salah',
+  update_running: 'update lain sedang berjalan',
+  update_trial: 'versi sekarang masih dalam masa percobaan',
+  not_newer: 'versinya tidak lebih baru',
+  failed_before: 'versi ini atau yang lebih baru pernah gagal di alat, jadi tunggu versi berikutnya',
+  ac_on: 'AC masih menyala',
+  ir_busy: 'alat sedang mengirim atau merekam kode remote',
   unsupported: 'belum didukung alat ini',
   invalid: 'isi perintah tidak benar',
 }
@@ -314,7 +349,74 @@ export function settingsStatusText(
   return settingsOutcomeText(change, now) ?? words.idle
 }
 
+const UPDATE_REASONS: readonly string[] = [
+  'update_locked',
+  'wrong_password',
+  'update_running',
+  'update_trial',
+  'not_newer',
+  'failed_before',
+  'ac_on',
+  'ir_busy',
+] satisfies Reason[]
+
+/** Why a new version is not used (SCHEMA section 3.8). */
+const UPDATE_FAILURES: Record<string, string> = {
+  download: 'unduhan gagal',
+  signature: 'tanda tangan filenya tidak cocok',
+  no_connection: 'versi itu tidak bisa terhubung',
+  sensor_error: 'ada sensor yang bermasalah',
+  crash: 'alat restart sendiri',
+  power_cut: 'listrik alat terputus',
+}
+
+/** What the device says about an update, or null when it never had one. */
+export function updateProgressText(update: UpdateStatus | null): string | null {
+  const words = text.settings.update
+  switch (update?.state) {
+    case 'downloading':
+      return words.downloading(update.version, update.progress_pct)
+    case 'restarting':
+      return words.restarting(update.version)
+    case 'trial':
+      return words.trial(update.version)
+    case 'idle': {
+      const { last } = update
+      if (last === null) return null
+      if (last.ok) return words.installed(last.version)
+      return words.notInstalled(last.version, lookUp(UPDATE_FAILURES, last.reason, 'alasannya belum dikenal'))
+    }
+    default:
+      return null
+  }
+}
+
+/** The line under the button, or null. */
+export function updateAnswerText(request: UpdateRequest | null, now: number): string | null {
+  switch (request?.phase) {
+    case 'refused': {
+      const wait = lockedSeconds(request, now)
+      const time = wait > 0 ? ` Coba lagi dalam ${formatCountdown(wait)}.` : ''
+      return `Update ditolak: ${reasonText(request.reason)}.${time}`
+    }
+    case 'unknown':
+      return text.settings.update.noAnswer
+    case 'not_sent':
+      return text.settings.update.notSent
+    default:
+      return null
+  }
+}
+
+/** For the live region: without the countdown and the percentage, which would be read all the time. */
+export function updateAnnouncement(request: UpdateRequest | null, update: UpdateStatus | null): string | null {
+  const answer = updateAnswerText(request, Infinity)
+  if (answer !== null) return answer
+  return update === null || update.state === 'downloading' || update.state === 'idle' ? null : updateProgressText(update)
+}
+
 function refusedEventText({ reason, source, id }: EventDetail): string {
+  if (reason && UPDATE_REASONS.includes(reason)) return `Update ditolak: ${reasonText(reason)}`
   if (source === 'automation' && reason !== 'automation_on') {
     return `AC tidak dimatikan otomatis: ${reasonText(reason)}`
   }

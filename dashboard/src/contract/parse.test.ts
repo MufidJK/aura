@@ -24,6 +24,12 @@ describe('messages of the contract', () => {
     ['radar/setup', fx.radarSetupUnknown],
     ['cooling', fx.cooling],
     ['cooling', fx.coolingNew],
+    ['update', fx.updateIdle],
+    ['update', fx.updateInstalled],
+    ['update', fx.updateFailed],
+    ['update', fx.updateDownloading],
+    ['update', fx.updateRestarting],
+    ['update', fx.updateTrial],
   ])('accepts %s', (topic, value) => {
     expect(parse(topic, value)).toEqual({ ok: true, message: { kind: topic, body: value } })
   })
@@ -98,6 +104,10 @@ describe('radar', () => {
     ['four sessions', 'cooling', { ...fx.cooling, sessions: [[30], [30], [30], [30]] }],
     ['a temperature as text', 'cooling', { ...fx.cooling, sessions: [['30']] }],
     ['no time between two temperatures', 'cooling', { ...fx.cooling, step_min: 0 }],
+    ['a download without its progress', 'update', { ...fx.updateDownloading, progress_pct: undefined }],
+    ['more than all of a download', 'update', { ...fx.updateDownloading, progress_pct: 101 }],
+    ['a version that is a sentence', 'update', { ...fx.updateTrial, version: 'the new one' }],
+    ['a failed update without a reason', 'update', { ...fx.updateFailed, last: { version: '0.3.0', ok: false } }],
     ['a session without an end', 'cooling', { ...fx.cooling, sessions: [Array(200).fill(30)] }],
   ])('refuses %s', (_name, topic, value) => {
     expect(reason(parse(topic, value))).toBe('invalid_shape')

@@ -1,4 +1,4 @@
-/** Example messages from SCHEMA v0.4, for tests only. */
+/** Example messages from SCHEMA v0.5, for tests only. */
 export const online = { v: 1, online: true, fw: '0.1.0', ts: 1798790400 }
 export const offline = { v: 1, online: false }
 export const telemetry = {
@@ -99,3 +99,9 @@ export const cooling = {
 }
 /** A new device: no session yet, and none is running. */
 export const coolingNew = { v: 1, on_ts: null, step_min: 5, sessions: [] }
+export const updateIdle = { v: 1, state: 'idle', last: null }
+export const updateInstalled = { v: 1, state: 'idle', last: { version: '0.3.0', ok: true } }
+export const updateFailed = { v: 1, state: 'idle', last: { version: '0.3.0', ok: false, reason: 'crash' } }
+export const updateDownloading = { v: 1, state: 'downloading', version: '0.3.0', progress_pct: 40 }
+export const updateRestarting = { v: 1, state: 'restarting', version: '0.3.0' }
+export const updateTrial = { v: 1, state: 'trial', version: '0.3.0' }

@@ -6,6 +6,7 @@ import type {
   StateMessage,
   StatusMessage,
   TelemetryMessage,
+  UpdateStatus,
 } from '../contract/messages.ts'
 
 export interface DeviceEvent {
@@ -43,6 +44,8 @@ export interface DeviceState {
   radarSetup: RadarSetup | null
   /** The last AC sessions of the room. null: no message, so this firmware does not keep them. */
   cooling: Cooling | null
+  /** How an update of the firmware goes. null: no message, so this firmware cannot update itself. */
+  update: UpdateStatus | null
   events: DeviceEvent[]
   nextEventKey: number
   rejected: number
@@ -63,6 +66,7 @@ export const initialDeviceState: DeviceState = {
   config: null,
   radarSetup: null,
   cooling: null,
+  update: null,
   events: [],
   nextEventKey: 0,
   rejected: 0,
@@ -118,6 +122,8 @@ export function reduce(
       return { ...state, radarSetup: message.body }
     case 'cooling':
       return { ...state, cooling: message.body }
+    case 'update':
+      return { ...state, update: message.body }
     case 'radar/live':
       // One per second: it has its own way to the Radar page, see session.ts.
       return state

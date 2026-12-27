@@ -7,6 +7,8 @@ import { commandTopics, deviceTopics } from '../src/contract/topics.ts'
 // DEVELOPMENT ONLY. These are public example accounts, and the broker that knows them can
 // only be reached from this computer. Never use them anywhere else.
 export const DEV_DEVICE = { username: 'aura-01', password: 'dev-only-device' }
+/** For trying an update of the simulated device. */
+export const DEV_UPDATE_PASSWORD = 'dev-only-update-password'
 export const DEV_MEMBER = { username: 'dev@example.com', password: 'dev-only-member' }
 
 /** Not an option on purpose: this broker must never be on the network. */

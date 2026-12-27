@@ -13,8 +13,9 @@ import type { Page } from '@/navigation.ts'
 import type { RadarSource } from '@/radar/types.ts'
 import type { RoomConnection } from '@/session/session.ts'
 import { formatMoment } from '@/text/format.ts'
-import { acAnswerText, settingsOutcomeText, text } from '@/text/id.ts'
+import { acAnswerText, settingsOutcomeText, text, updateAnnouncement } from '@/text/id.ts'
 import type { Theme } from '@/theme.ts'
+import type { UpdateRequest } from '@/update/request.ts'
 import { RadarScreen } from './radar.tsx'
 import { RoomScreen } from './room.tsx'
 import { SettingsScreen } from './settings.tsx'
@@ -28,6 +29,7 @@ export interface SignedInScreenProps {
   device: DeviceState
   command: AcCommand | null
   settings: SettingsChange | null
+  updateRequest: UpdateRequest | null
   radar: RadarSource
   /** The device does not know live radar data. */
   radarRefused: boolean
@@ -35,6 +37,7 @@ export interface SignedInScreenProps {
   now: number
   onAc: (power: Power) => void
   onSetting: (choice: SettingChoice) => void
+  onUpdate: (version: string, password: string) => void
   onTheme: (theme: Theme) => void
   onLogout: () => void
 }
@@ -79,6 +82,7 @@ export function SignedInScreen(props: SignedInScreenProps) {
           <p>{status === 'checking' ? '' : text.announce[status]}</p>
           <p>{acAnswerText(command, now, 0)}</p>
           <p>{settingsOutcomeText(settings, now)}</p>
+          <p>{updateAnnouncement(props.updateRequest, device.update)}</p>
         </div>
 
         <main className="mt-2 border-t border-border pt-5">
@@ -122,9 +126,11 @@ export function SignedInScreen(props: SignedInScreenProps) {
                 device={device}
                 connected={connected}
                 change={settings}
+                updateRequest={props.updateRequest}
                 theme={theme}
                 now={now}
                 onSetting={props.onSetting}
+                onUpdate={props.onUpdate}
                 onTheme={props.onTheme}
                 onLogout={props.onLogout}
               />

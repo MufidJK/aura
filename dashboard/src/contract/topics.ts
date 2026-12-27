@@ -1,4 +1,4 @@
-/** Topic tree of SCHEMA v0.4, section 2. */
+/** Topic tree of SCHEMA v0.5, section 2. */
 
 export const DEVICE_TOPIC_KINDS = [
   'status',
@@ -10,6 +10,7 @@ export const DEVICE_TOPIC_KINDS = [
   'radar/live',
   'radar/setup',
   'cooling',
+  'update',
 ] as const
 
 export type DeviceTopicKind = (typeof DEVICE_TOPIC_KINDS)[number]

@@ -51,6 +51,8 @@ function show(steps: Step[], { now = T0, connection = 'connected', connectedAt =
       settings={null}
       radar={{ limits: null, past: () => [], start: () => () => {} }}
       radarRefused={false}
+      updateRequest={null}
+      onUpdate={() => {}}
       theme="system"
       now={next.now}
       onAc={onAc}

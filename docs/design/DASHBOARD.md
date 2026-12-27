@@ -85,13 +85,15 @@ The screens talk to a `Transport` interface, not to MQTT, so a move from A to B 
 
 ```text
 dashboard/
-  src/contract/     SCHEMA v0.4 as code: topics, message checks, reasons. Pure.
+  src/contract/     SCHEMA v0.5 as code: topics, message checks, reasons. Pure.
   src/device/       Device state: one pure reducer, plus the rules "is it fresh?" and
                     "what may the AC button do now?". Pure.
   src/radar/        The data of the Radar page: types, from a message to a frame, the history of
                     2 minutes, and which state the page shows. Pure.
   src/forecast/     The cooling forecast (PRD FR-21): the calculation tested in ai/cooling, and
                     when the Kamar page may show it. Pure.
+  src/update/       The firmware update: which release is the newest, the proof of the update
+                    password, and when an update may be asked for.
   src/connection/   Transport interface, the MQTT transport, broker address rules.
   src/session/      Login, logout, where the credentials are kept, and when to ask for
                     live radar data.
@@ -118,6 +120,7 @@ Everything that arrives is checked against the schema first. A message that does
 | `config/current` | yes | The settings that are really in use. |
 | `radar/setup` | yes | The limits and settings of the radar, read-only. Without this message the firmware does not know `radar_live`. |
 | `cooling` | yes | The last 3 AC sessions, for the cooling forecast on the Kamar page. Without this message the page does not mention the forecast. |
+| `update` | yes | How an update of the firmware goes. Without this message Pengaturan has no part for updates. |
 | `radar/live` | no, every 1 s on request | Only for the Radar page. It has its own way to that page, so the rest of the app is not drawn again. A retained one is ignored, because its age is not known. |
 
 Rules:
@@ -175,6 +178,16 @@ This guards against **our own code** sending late. A network that holds a messag
 
 Settings are sent on `config`, **retained**, always with all three fields, and only when a member changes one: nothing is sent when the page opens or reconnects. The same rules against late messages hold. The screen shows a change as done only when `config/current` has it. If two members change settings at once, the last one wins. The device can have a timeout outside the limits of the app (from its console). It would refuse every change with that value in it, so the page asks for a new timeout first.
 
+### Firmware update
+
+Pengaturan has a part "Update firmware" when the device sends `update` (SCHEMA section 3.8). The rules are in `src/update/`, and the reasons behind them in [OTA.md](OTA.md).
+
+- The newest version comes from the public list of releases on GitHub, asked once each time Pengaturan is opened. Only a release with the tag `firmware-v<version>` counts, and only when it has the file `aura-firmware-<version>.bin`. Releases of the app have other tags.
+- The page sends the version and a **proof** of the update password, never the password itself. The password is not kept, and the field is empty again after a press.
+- Browsers calculate the proof only on `https` or `localhost`. On another address the page says so.
+- The rules against late messages are the same as for an AC command: one press is at most one message, and it is withdrawn after 10 s or when the connection closes. An answer that is missing is "unknown", because the update may have started.
+- After the answer, only `update` decides what the page shows, so every member sees the same progress.
+
 ## 8. Login and accounts
 
 - Wrong email or password: the broker refuses with code 5 (tested), the client stops retrying, and the login page says that the email or password is wrong. "Broker cannot be reached" is a different message.
@@ -192,13 +205,15 @@ Reviewed with the client-side and messaging checklists of Cloudflare's `security
 | A member account, or a stolen one, pretends to be the device | Broker access rules (below). A dashboard account may write only to `cmd` and `config`. |
 | The device account is stolen from the ESP32 | It may use only its own `aura/<device_id>/` topics. |
 | **EMQX allows everything that no rule forbids** ([source](https://docs.emqx.com/en/cloud/latest/deployments/default_authz.html)) | Add a last rule "All Users, topic `#`, Publish & Subscribe, Deny" before the first real use. Stage 3 may not start without this check. |
-| Injected script reads the saved login | No third-party scripts, fonts and icons are in our own files, React escapes text, `dangerouslySetInnerHTML` is not used, and a strict Content-Security-Policy limits scripts to our own and connections to the broker. The app has the same policy, inside its page. |
+| Injected script reads the saved login | No third-party scripts, fonts and icons are in our own files, React escapes text, `dangerouslySetInnerHTML` is not used, and a strict Content-Security-Policy limits scripts to our own and connections to the broker and the list of firmware releases on GitHub. The app has the same policy, inside its page. |
 | A broken or hostile message | Every message is checked, with limits on length and numbers. |
 | Another website frames the page and tricks a member into pressing the button | `frame-ancestors 'none'`. |
 | Password read on the WiFi in stage 2 (`ws://` is not encrypted) | LAN only, on a home network with a password. Stage 2 uses **temporary passwords**; EMQX gets new ones. |
 | Secrets in the public repository or in the built files | Everything that starts with `VITE_` ends up in the public files, so it only holds addresses. Real passwords, member emails, and the Mosquitto password file stay out of the repository. |
 | A lost phone or a member who leaves | Delete the broker account **and** end its open connection: with Mosquitto, restart or reload it (tested: a reload drops the removed account); with EMQX, also disconnect the client in the console. |
 | Somebody spreads a changed copy of the app | Members install it only from the Releases page of this repository. Android refuses an update that another key signed. |
+| A member account is stolen and used to start an update | The device also asks for the update password, and installs only files that the team signed ([OTA.md](OTA.md) section 4). |
+| GitHub sees that somebody opened Pengaturan | It gets the internet address of the member, as with every website. The request has no login and no cookie. |
 | The signing key leaks from GitHub | Only the job for a release can read it, never a pull request from a fork. Everybody with write access could change that job, so write access stays inside the team. |
 | A bad npm package | Few dependencies, exact versions in the lockfile, `npm ci`, `npm audit` in CI, and GitHub Actions pinned to a commit. |
 
@@ -216,6 +231,7 @@ topic write aura/aura-01/config/current
 topic write aura/aura-01/radar/live
 topic write aura/aura-01/radar/setup
 topic write aura/aura-01/cooling
+topic write aura/aura-01/update
 topic read aura/aura-01/cmd
 topic read aura/aura-01/config
 

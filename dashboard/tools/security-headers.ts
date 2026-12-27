@@ -8,6 +8,9 @@ function brokerSource(brokerUrl: string | undefined): string {
   }
 }
 
+/** Only to see which firmware releases there are: src/update/releases.ts. */
+const RELEASES = 'https://api.github.com'
+
 /** What the built page may do. The reasons are in DASHBOARD.md section 9. */
 export function pagePolicy(brokerUrl: string | undefined): string {
   return [
@@ -17,7 +20,7 @@ export function pagePolicy(brokerUrl: string | undefined): string {
     "img-src 'self' data:",
     "font-src 'self'",
     "manifest-src 'self'",
-    `connect-src 'self'${brokerSource(brokerUrl)}`,
+    `connect-src 'self' ${RELEASES}${brokerSource(brokerUrl)}`,
     // MQTT.js runs its keepalive timer in a worker that it makes from a blob.
     "worker-src 'self' blob:",
     "base-uri 'none'",

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Schema version | 0.4 (draft) |
+| Schema version | 0.5 (draft) |
 | Status | **Proposed. Not agreed yet.** Review before firmware or dashboard code depends on it. |
 | Last updated | 27 December 2026 |
 | Owner | Mufid (software) |
@@ -35,13 +35,14 @@ aura/<device_id>/config/current settings in use           retained   QoS 1
 aura/<device_id>/radar/live    live radar data, on request not kept  QoS 0
 aura/<device_id>/radar/setup   the radar's own settings   retained   QoS 1
 aura/<device_id>/cooling       the last 3 AC sessions     retained   QoS 1
+aura/<device_id>/update        how a firmware update goes retained   QoS 1
 ```
 
 Who publishes what:
 
 | Topic | Device | Dashboard |
 |---|---|---|
-| `status`, `telemetry`, `state`, `event`, `cmd/result`, `config/current`, `radar/live`, `radar/setup`, `cooling` | publishes | subscribes |
+| `status`, `telemetry`, `state`, `event`, `cmd/result`, `config/current`, `radar/live`, `radar/setup`, `cooling`, `update` | publishes | subscribes |
 | `cmd`, `config` | subscribes | publishes |
 
 Delivery rules (since v0.2, implemented by the firmware):
@@ -151,6 +152,14 @@ The **reasons** (`detail.reason` here, and `reason` in `cmd/result`, section 4.2
 | `sensor_error` | The automation, while the radar is in error. |
 | `off_code_not_real` | The automation, with an OFF code that the device cannot read as a real "power off" (a toggle code). |
 | `automation_on` | The automation tried to turn the AC on (never allowed). |
+| `update_locked` | An `ota_start` after 5 wrong proofs in a row, for 15 minutes. `retry_after_s` says how long. |
+| `wrong_password` | An `ota_start` with a wrong `proof`. |
+| `update_running` | An `ota_start` while another update runs. |
+| `update_trial` | An `ota_start` while the firmware in use is still on trial. |
+| `not_newer` | An `ota_start` with a version that is not higher than the one in use. |
+| `failed_before` | An `ota_start` with a version that is not higher than the last one that crashed or broke a sensor. |
+| `ac_on` | An `ota_start` while the AC is known to be on. |
+| `ir_busy` | An `ota_start` while an IR code is being sent or learned. |
 | `unsupported` | A valid message that this version does not do (`ir_send`, `ir_learn`, `mode`, `setpoint_c`, `fan`). |
 | `invalid` | Not valid JSON, not an object, a wrong or missing field, a `v` that is not 1, or a value out of range. |
 
@@ -225,6 +234,42 @@ What counts as a session is the same as in the test of the forecast ([ai/cooling
 
 Firmware before v0.4 does not send this message, and the dashboard then does not mention the forecast. **Status:** the parts are in the firmware (`firmware/lib/aura_cooling/`, `aura_net`), but `main.cpp` does not use them yet.
 
+### 3.8 `update` (retained, sent at every connection and on every change)
+
+How an update of the firmware goes ([OTA.md](../design/OTA.md)). Only firmware that can update itself sends it, so without this message the dashboard offers no update. One of these forms:
+
+```json
+{ "v": 1, "state": "idle", "last": null }
+```
+
+```json
+{ "v": 1, "state": "downloading", "version": "0.3.0", "progress_pct": 40 }
+```
+
+```json
+{ "v": 1, "state": "idle", "last": { "version": "0.3.0", "ok": false, "reason": "crash" } }
+```
+
+| `state` | Fields | Meaning |
+|---|---|---|
+| `idle` | `last` | No update is running. `last` is the result of the last one, or `null`. |
+| `downloading` | `version`, `progress_pct` | The file is being downloaded. Sent again after every 10 percent or more. |
+| `restarting` | `version` | The file is complete and its signature is right. The device restarts now. |
+| `trial` | `version` | The new firmware runs and has 5 minutes to prove itself. |
+
+`last.reason` is only there when `ok` is `false`. The device then runs the firmware from before:
+
+| `reason` | Meaning |
+|---|---|
+| `download` | The download failed or was interrupted. |
+| `signature` | The file is not signed by the team. It was never started. |
+| `no_connection` | The new firmware did not reach the broker within 5 minutes. |
+| `sensor_error` | A sensor that worked before is in error with the new firmware. |
+| `crash` | The new firmware restarted by itself. |
+| `power_cut` | The device lost power, or was reset, during the trial. |
+
+**Status:** proposed, and no firmware sends it yet. The dashboard and the simulated device already know it.
+
 ## 4. Messages to the device
 
 ### 4.1 `cmd`
@@ -242,6 +287,7 @@ Every command has an `id` chosen by the sender, so the answer can be matched.
 | `ir_learn` | `code_name` | Next code heard by the receiver is stored under this name. **Not in this version**: refused as `unsupported`. |
 | `ping` | none | Device answers `ok: true` on `cmd/result`. |
 | `radar_live` | none | Starts live radar data on `radar/live` (section 3.5) for **60 seconds** from now. Device answers `ok: true` on `cmd/result`. |
+| `ota_start` | `version`, `proof` | Starts an update to this firmware release. `version` is three numbers, for example `"0.3.0"`. `proof` shows that the sender knows the update password, which is never sent: HMAC-SHA256 with the password as the key, as 64 lowercase hex digits, of the text `aura-ota`, the device ID, `version`, and `id`, with a line feed (`\n`) between them. The device answers on `cmd/result` before it starts, and then tells the rest on `update` (section 3.8). **Not in the firmware yet**: refused as `invalid`. |
 
 Rules of this version:
 
@@ -264,7 +310,7 @@ Raw IR timings are never accepted over the network. Only stored code names can b
 { "v": 1, "id": "c-7f3b", "ok": true }
 ```
 
-`reason` uses the reasons table of section 3.4. `retry_after_s` is only there for `compressor_wait` and `too_fast`, in whole seconds, rounded up. `reason` and `retry_after_s` are left out when `ok` is `true`. `ok: true` for `ac_set` means the safety gate allowed it and the IR code was sent, not that the AC changed.
+`reason` uses the reasons table of section 3.4. `retry_after_s` is only there for `compressor_wait`, `too_fast`, and `update_locked`, in whole seconds, rounded up. `reason` and `retry_after_s` are left out when `ok` is `true`. `ok: true` for `ac_set` means the safety gate allowed it and the IR code was sent, not that the AC changed.
 
 A message that was refused for being invalid or unsupported gets this answer too, if its `id` could be read. If it could not (not JSON, no `id`, an `id` that is not a string of 1 to 32 characters), the device only writes a line in its own log: there is nothing to answer to.
 
@@ -332,3 +378,4 @@ If history (PRD FR-17) is stored in Supabase, a server-side job (not the device)
 | 0.2 | 21 Dec 2026 | Editorial only, the message format is unchanged: the hosted broker is EMQX Cloud Serverless (TLS, username and password), and TLS may be off only for a LAN test broker. |
 | 0.3 | 24 Dec 2026 | New command `radar_live` and new topics `radar/live` (live radar data, stops by itself after 60 seconds) and `radar/setup` (the radar's own settings, retained, read-only). `telemetry` every 15 s instead of 30 s. Existing messages do not change, so `v` stays 1. |
 | 0.4 | 27 Dec 2026 | New topic `cooling` (the last 3 AC sessions of the room, retained), for the cooling forecast of PRD FR-21. Existing messages do not change, so `v` stays 1. |
+| 0.5 | 27 Dec 2026 | New command `ota_start` and new topic `update` (retained), for firmware updates over the internet (PRD FR-20), with the reasons `update_locked`, `wrong_password`, `update_running`, `update_trial`, `not_newer`, `failed_before`, `ac_on`, and `ir_busy`. Existing messages do not change, so `v` stays 1. |
