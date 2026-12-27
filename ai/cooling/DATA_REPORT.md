@@ -65,68 +65,10 @@ no short off gaps, so this choice changes no session there.
 
 ### Sessions per room
 
-| Home | Bedroom | Living room |
-| --- | --- | --- |
-| HN-AP01 | 1 | 0 |
-| HN-AP02 | 105 | 20 |
-| HN-AP03 | 1 | 0 |
-| HN-AP04 | 19 | 18 |
-| HN-AP05 | 0 | 2 |
-| HN-AP06 | 14 | 29 |
-| HN-AP07 | 153 | 2 |
-| HN-AP08 | 1 | 9 |
-| HN-AP09 | 1 | 21 |
-| HN-AP10 | 42 | 1 |
-| HN-AP11 | 143 | 0 |
-| HN-AP12 | 98 | 31 |
-| HN-AP13 | 84 | 3 |
-| HN-AP14 | 54 | 7 |
-| HN-AP15 | 63 | 34 |
-| HN-AP16 | 35 | 36 |
-| HN-AP17 | 158 | 53 |
-| HN-AP18 | 137 | 1 |
-| HN-AP19 | 222 | 0 |
-| HN-AP20 | 0 | 2 |
-| HN-AP21 | 40 | 55 |
-| HN-AP22 | 86 | 34 |
-| HN-AP23 | 140 | 1 |
-| HN-AP24 | 61 | 3 |
-| HN-AP25 | 140 | 62 |
-| HN-AP26 | 181 | 36 |
-| HN-AP27 | 72 | 6 |
-| HN-AP28 | 237 | 11 |
-| HN-AP29 | 29 | 8 |
-| HN-AP30 | 0 | 23 |
-| HN-AP31 | 32 | 57 |
-| HN-AP32 | 112 | 4 |
-| HN-AP33 | 100 | 115 |
-| HN-AP34 | 119 | 26 |
-| HN-AP35 | 219 | 82 |
-| HN-AP36 | 110 | 25 |
-| HN-AP37 | 82 | 8 |
-| HN-AP38 | 204 | 80 |
-| HN-AP39 | 0 | 0 |
-| HN-AP40 | 152 | 47 |
-| HN-AP41 | no sensor | 131 |
-| HN-AP42 | no sensor | 85 |
-| HN-AP43 | 38 | 53 |
-| HN-AP44 | 114 | 51 |
-| HN-AP45 | 119 | 13 |
-| HN-AP46 | 0 | 11 |
-| HN-AP47 | 122 | 85 |
-| HN-AP48 | 172 | 40 |
-| HN-AP49 | 0 | 1 |
-| HY-01 | 23 | no sensor |
-| HY-02 | 35 | no sensor |
-| HY-03 | 24 | no sensor |
-| HY-04 | 31 | no sensor |
-| HY-05 | 49 | no sensor |
-| HY-06 | 47 | no sensor |
-| HY-07 | 18 | no sensor |
-| HY-08 | 32 | no sensor |
-| HY-09 | 23 | no sensor |
-| HY-10 | 24 | no sensor |
-| HY-11 | 24 | no sensor |
+| Dataset | Fewest | Middle room | Most |
+| --- | --- | --- | --- |
+| Hanoi | 0 | 35.5 | 237 |
+| Hyderabad | 18 | 24 | 49 |
 
 ## 4. Start temperature and drop
 
@@ -137,8 +79,11 @@ no short off gaps, so this choice changes no session there.
 | Drop after 30 min (°C) | 1.40 (n=5434) | 1.80 (n=330) |
 | Drop after 60 min (°C) | 1.70 (n=5055) | 2.20 (n=272) |
 | Change in the last step before the start (°C) | mean -0.19, median -0.10 (n=5434) | mean -0.76, median -0.60 (n=330) |
+| Temperature before the AC turned on, `temp_before` (°C) | 31.30 (n=5434) | 33.80 (n=330) |
+| First "on" reading minus `temp_before` (°C) | -0.10 (n=5434) | -0.60 (n=330) |
+| First "on" reading after `on_time` (min) | 0 (n=5434) | 2 (n=330) |
 
-Medians. A positive drop means the room got cooler. The last row shows how much of the cooling is already over at the first "on" reading: a negative value means `temp_start` is lower than the temperature one step earlier.
+Medians. A positive drop means the room got cooler. "Change in the last step" shows how much of the cooling is already over at the first "on" reading: a negative value means `temp_start` is lower than the temperature one step earlier. The drops above are counted from `temp_start`; the last three rows describe the moment the AC turned on.
 
 ## 5. Sessions that do not cool
 
@@ -176,6 +121,16 @@ What this means for our results:
   the moment it sends the IR command, so results on Hanoi will look better than real use.
 - A model can partly learn the labelling rule instead of the room.
 
+**Limits that every report repeats.**
+
+- The numbers can look better than real use. Both AC labels were made with help from room
+  temperature, so the moment the AC turned on was chosen by people or programs that knew
+  what the temperature did next.
+- A model built on this data cannot tell whether an AC is broken: an "AC on" that does not
+  cool is rare or removed by construction.
+- In Hanoi the start is the first "on" reading, so the true start can be up to 15 minutes
+  earlier. In Hyderabad it is the exact minute in the 1-minute AC record.
+
 ## 7. Source files
 
 | Dataset | File | SHA-256 |
@@ -184,7 +139,13 @@ What this means for our results:
 | Hyderabad | `reside.zip` | `ae841ec127b84063078c1f6cf9e980583338c2eb3351cc8f0a1a13b4edbf56d6` |
 | Philippines (locked final exam) | `filipina-ac.zip` | `80f0984d5350bd6f5544ad5b881c710d49b197ef5c31eb762df7ee25af20a147` |
 
-The Philippine file matches the expected SHA-256. It was not extracted, listed or read; its bytes were only hashed.
+The Philippine file matches the expected SHA-256. This code does not extract, list or read it; it only hashes its bytes.
+
+Its rooms are classrooms and offices, not bedrooms. Before this work, the column names and
+value ranges of 3 rooms were read to check the zip, and an early trial, separate from this
+code, trained and tested other models on this dataset (random forest at +30 minutes:
+1.08 °C, average curve: 1.31 °C). It is still a useful final exam, because no choice in this
+code is made with it, but it is not a completely unseen one.
 
 ## 8. Temperature curves, looked at by hand
 

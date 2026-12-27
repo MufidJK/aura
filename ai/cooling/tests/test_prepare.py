@@ -60,7 +60,7 @@ def data_dir(tmp_path):
         f"{t:%d-%m-%Y %H:%M},{32 - max(0, i - 6) * 0.2:.1f},45" for i, t in enumerate(times)
     ]
     garud = ["datetime,R,Y,B,AC Status"]
-    on_from = times[6]
+    on_from = times[6] - pd.Timedelta(minutes=2)  # 00:31, two minutes before a reading
     for t in pd.date_range("2019-05-10 00:00", periods=100, freq="1min"):
         garud.append(f"{t:%d-%m-%Y %H:%M},0,0,0,{int(t >= on_from)}")
     (folder / "reside").mkdir()
@@ -123,6 +123,12 @@ def test_pipeline_writes_the_table_and_the_sessions(data_dir):
     assert sessions["room"].tolist() == ["HN-AP01-BR", "HN-AP02-LR", "HY-01-BR"]
     assert sessions["minutes_on"].tolist() == [75, 75, 65]
     assert sessions["session_id"].iloc[2] == "HY-01-BR-20190510T0033"
+    assert sessions["on_time"].tolist() == [
+        "2020-06-15 00:30",
+        "2020-06-15 00:30",
+        "2019-05-10 00:31",
+    ]
+    assert sessions["temp_before"].tolist() == [31.0, 31.0, 32.0]
 
 
 def test_two_runs_give_the_same_files(data_dir):
@@ -157,6 +163,31 @@ def test_report_holds_no_path_from_this_computer(data_dir):
 
     assert str(data_dir.parent) not in report
     assert Path.home().name not in report
+
+
+def test_report_says_what_was_already_known_about_the_philippine_file(data_dir):
+    _, report = run(data_dir, "out")
+    report = " ".join(report.split())  # lines are wrapped
+
+    assert "column names and value ranges of 3 rooms were read" in report
+    assert "not a completely unseen one" in report
+    assert "classrooms and offices, not bedrooms" in report
+
+
+def test_report_has_no_per_room_table(data_dir):
+    _, report = run(data_dir, "out")
+
+    assert "HN-AP" not in report
+    assert "HY-0" not in report
+
+
+def test_report_states_the_limits(data_dir):
+    _, report = run(data_dir, "out")
+    report = " ".join(report.split())
+
+    assert "can look better than real use" in report
+    assert "cannot tell whether an AC is broken" in report
+    assert "up to 15 minutes earlier" in report
 
 
 def test_a_missing_archive_is_named(tmp_path):

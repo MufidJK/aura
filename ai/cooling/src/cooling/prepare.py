@@ -31,16 +31,16 @@ TABLE_COLUMNS = [
     "temp_c", "humidity_pct", "ac_on", "temp_filled", "humidity_filled",
 ]  # fmt: skip
 SESSION_COLUMNS = [
-    "session_id", "dataset", "home", "room", "start", "minutes_on", "temp_start",
-    "drop_15", "drop_30", "drop_60", "does_not_cool",
+    "session_id", "dataset", "home", "room", "start", "on_time", "minutes_on", "temp_start",
+    "temp_before", "drop_15", "drop_30", "drop_60", "does_not_cool",
 ]  # fmt: skip
 
 
-def check_out_dir(out_dir):
+def check_out_dir(out_dir, names=(TABLE_FILE, SESSIONS_FILE)):
     """Data files may only go outside the repository or into a folder that git ignores."""
     out = Path(out_dir).resolve()
     if out == REPO_ROOT or REPO_ROOT in out.parents:
-        for name in (TABLE_FILE, SESSIONS_FILE):
+        for name in names:
             command = ["git", "-C", str(REPO_ROOT), "check-ignore", "-q", str(out / name)]
             if subprocess.run(command, check=False).returncode != 0:
                 raise ValueError(
@@ -88,7 +88,7 @@ def _prepare_dataset(name, path):
             room.raw, room.step_min, ac_log=room.ac_log, ac_from_climate=room.ac_from_climate
         )
         counts.update(room_counts)
-        found, left_out = find_sessions(table, room.step_min, BRIDGE_MIN[name])
+        found, left_out = find_sessions(table, room.step_min, BRIDGE_MIN[name], room.ac_log)
         excluded.update(left_out)
         off_gaps += _off_gaps_min(table["ac_on"].to_numpy(), room.step_min)
 

@@ -1,14 +1,16 @@
 import numpy as np
+import pandas as pd
 from conftest import frame
 
-from cooling.sessions import find_sessions
+from cooling.sessions import find_sessions, on_minute, reading_before
 
 OFF30 = [0] * 6  # 30 minutes of known "off" at a 5-minute step
 
 
-def run(ac, temps=None, step=5, bridge=15, **extra):
+def run(ac, temps=None, step=5, bridge=15, ac_log=None, **extra):
     temps = temps if temps is not None else list(np.round(np.linspace(32, 24, len(ac)), 1))
-    return find_sessions(frame(temps, ac=ac, step=step, **extra), step_min=step, bridge_min=bridge)
+    room = frame(temps, ac=ac, step=step, **extra)
+    return find_sessions(room, step_min=step, bridge_min=bridge, ac_log=ac_log)
 
 
 def cooling(on_readings, start=30.0, per_step=0.1):
@@ -167,3 +169,46 @@ def test_fifteen_minute_session_needs_three_readings():
 
     assert sessions == []
     assert excluded == {"too_short": 1}
+
+
+def test_temp_before_is_the_reading_before_the_first_on_reading():
+    sessions, _ = run(OFF30 + [1] * 8, [31.0] * 5 + [30.6] + [30.0] * 8)
+
+    assert sessions[0]["temp_before"] == 30.6
+    assert sessions[0]["temp_start"] == 30.0
+    assert sessions[0]["on_time"] == sessions[0]["start"]  # no finer AC record
+
+
+def test_on_time_is_the_first_minute_of_the_on_run_in_the_ac_record():
+    # Readings every 5 minutes from 12:00; the first "on" reading is 12:30.
+    minutes = pd.date_range("2020-01-01 12:00", "2020-01-01 13:10", freq="1min")
+    on = {27, 28, 29, 30}  # on since 12:27; 12:25 was on as well, but 12:26 was off again
+    log = pd.Series(
+        [float(m.minute in on | {25} or m >= minutes[30]) for m in minutes], index=minutes
+    )
+
+    sessions, _ = run(OFF30 + [1] * 8, [31.0] * 5 + [30.6] + [30.0] * 8, ac_log=log)
+
+    assert str(sessions[0]["on_time"]) == "2020-01-01 12:27:00"
+    assert sessions[0]["temp_before"] == 30.6  # the 12:25 reading is before the AC turned on
+
+
+def test_on_time_stops_at_a_minute_missing_from_the_ac_record():
+    minutes = pd.date_range("2020-01-01 12:00", "2020-01-01 13:10", freq="1min")
+    log = pd.Series((minutes >= minutes[21]).astype(float), index=minutes).drop(minutes[26])
+
+    assert str(on_minute(log, minutes[30])) == "2020-01-01 12:27:00"
+
+
+def test_temp_before_skips_a_filled_reading():
+    room = frame([31.0, 30.8, 30.4, 30.0], ac=[0, 0, 0, 1])
+    room["temp_filled"] = [False, False, True, False]
+
+    assert reading_before(room, room["time"].iloc[3]) == 30.8
+
+
+def test_temp_before_older_than_15_minutes_is_missing():
+    room = frame([31.0, None, None, None, 30.0], ac=[0] * 4 + [1])
+
+    assert np.isnan(reading_before(room, room["time"].iloc[4]))  # 20 minutes old
+    assert reading_before(room, room["time"].iloc[3]) == 31.0  # exactly 15 minutes old

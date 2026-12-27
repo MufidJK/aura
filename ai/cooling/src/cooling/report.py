@@ -59,6 +59,25 @@ What this means for our results:
 - A model can partly learn the labelling rule instead of the room.
 """
 
+# Repeated by every report.
+LIMITS = """\
+- The numbers can look better than real use. Both AC labels were made with help from room
+  temperature, so the moment the AC turned on was chosen by people or programs that knew
+  what the temperature did next.
+- A model built on this data cannot tell whether an AC is broken: an "AC on" that does not
+  cool is rare or removed by construction.
+- In Hanoi the start is the first "on" reading, so the true start can be up to 15 minutes
+  earlier. In Hyderabad it is the exact minute in the 1-minute AC record.
+"""
+
+# What was already known about the locked file before this code was written.
+LOCKED_HISTORY = """\
+Its rooms are classrooms and offices, not bedrooms. Before this work, the column names and
+value ranges of 3 rooms were read to check the zip, and an early trial, separate from this
+code, trained and tested other models on this dataset (random forest at +30 minutes:
+1.08 °C, average curve: 1.31 °C). It is still a useful final exam, because no choice in this
+code is made with it, but it is not a completely unseen one."""
+
 CURVE_CHECK = """\
 A note written by hand by the AI agent that wrote stage 1. The script repeats it and does
 not recompute it, so it describes the files in section 7 and the rules above. For each
@@ -95,6 +114,8 @@ def render(datasets, hashes):
         _not_cooling(datasets),
         "## 6. How the AC status was made",
         AC_STATUS.strip(),
+        "**Limits that every report repeats.**",
+        LIMITS.strip(),
         "## 7. Source files",
         _sources(hashes),
     ]
@@ -217,17 +238,15 @@ def _cross_check(sessions):
 
 
 def _per_room(datasets):
+    """How sessions spread over rooms. No per-room table: only the spread."""
     rows = []
-    for d in datasets.values():
+    for name, d in datasets.items():
         count = d["sessions"]["room"].value_counts()
-        rooms = {}
-        for home, room, room_type in d["rooms"]:
-            rooms.setdefault(home, {})[room_type] = int(count.get(room, 0))
-        rows += [
-            [home, kinds.get("bedroom", "no sensor"), kinds.get("living_room", "no sensor")]
-            for home, kinds in rooms.items()
-        ]
-    return _table(["Home", "Bedroom", "Living room"], rows)
+        per_room = [int(count.get(room, 0)) for _, room, _ in d["rooms"]]
+        rows.append(
+            [TITLES[name], min(per_room), f"{pd.Series(per_room).median():g}", max(per_room)]
+        )
+    return _table(["Dataset", "Fewest", "Middle room", "Most"], rows)
 
 
 def _median(series, digits=2):
@@ -257,10 +276,20 @@ def _drops(datasets):
         ["Change in the last step before the start (°C)",
          *(_last_step_change(d) for d in datasets.values())]
     )  # fmt: skip
+    sessions = [d["sessions"] for d in datasets.values()]
+    rows += [
+        ["Temperature before the AC turned on, `temp_before` (°C)",
+         *(_median(s["temp_before"].astype(float)) for s in sessions)],
+        ["First \"on\" reading minus `temp_before` (°C)",
+         *(_median((s["temp_start"] - s["temp_before"]).astype(float)) for s in sessions)],
+        ["First \"on\" reading after `on_time` (min)",
+         *(_median((s["start"] - s["on_time"]) / pd.Timedelta(minutes=1), 0) for s in sessions)],
+    ]  # fmt: skip
     text = (
-        "Medians. A positive drop means the room got cooler. The last row shows how much of "
-        "the cooling is already over at the first \"on\" reading: a negative value means "
-        "`temp_start` is lower than the temperature one step earlier."
+        "Medians. A positive drop means the room got cooler. \"Change in the last step\" shows "
+        "how much of the cooling is already over at the first \"on\" reading: a negative value "
+        "means `temp_start` is lower than the temperature one step earlier. The drops above are "
+        "counted from `temp_start`; the last three rows describe the moment the AC turned on."
     )
     return _table(["", *(TITLES[name] for name in datasets)], rows) + "\n\n" + text
 
@@ -296,7 +325,7 @@ def _sources(hashes):
     if locked:
         verdict = "matches" if locked[1] == readers.LOCKED_SHA256 else "differs from"
         text += (
-            f"\n\nThe Philippine file {verdict} the expected SHA-256. It was not extracted, "
-            "listed or read; its bytes were only hashed."
+            f"\n\nThe Philippine file {verdict} the expected SHA-256. This code does not "
+            "extract, list or read it; it only hashes its bytes."
         )
-    return text
+    return text + "\n\n" + LOCKED_HISTORY
