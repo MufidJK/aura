@@ -1,6 +1,16 @@
-import type { Cooling, RadarSetup, Reason, StateMessage, TelemetryMessage } from '../src/contract/messages.ts'
+import { createHmac } from 'node:crypto'
+import type {
+  Cooling,
+  RadarSetup,
+  Reason,
+  StateMessage,
+  TelemetryMessage,
+  UpdateStatus,
+} from '../src/contract/messages.ts'
 import { isTimeoutAllowed, MAX_OUTGOING_BYTES, type Power, type Settings } from '../src/contract/outgoing.ts'
 import type { CommandTopicKind } from '../src/contract/topics.ts'
+import { isNewer } from '../src/update/version.ts'
+import { DEV_UPDATE_PASSWORD } from './broker.ts'
 import { energiesOf, RADAR_LIMITS } from './radar-energies.ts'
 
 export interface Outgoing {
@@ -20,6 +30,17 @@ interface Refusal {
 }
 
 const DEFAULT_SETTINGS: Settings = { empty_off: true, empty_timeout_s: 900, quiet_mode: false }
+/** Why a simulated update does not work out: the reasons of SCHEMA section 3.8. */
+export const UPDATE_FAILURES = ['download', 'signature', 'no_connection', 'sensor_error', 'crash', 'power_cut'] as const
+export type UpdateFailure = (typeof UPDATE_FAILURES)[number]
+/** Only these make the device refuse the same version later. */
+const REMEMBERED: readonly UpdateFailure[] = ['crash', 'sensor_error']
+const MAX_WRONG_PROOFS = 5
+const UPDATE_LOCK_MS = 15 * 60_000
+const TRIAL_MS = 5 * 60_000
+/** Percent of the download in one second. The real one takes longer. */
+const DOWNLOAD_STEP = 20
+
 /** Known fields of `config` that this version does not apply. */
 const IGNORED_SETTINGS = ['screen_off_when_dark', 'schedules']
 const COMPRESSOR_REST_MS = 180_000
@@ -87,7 +108,7 @@ class Drift {
   }
 }
 
-/** The device side of SCHEMA v0.4, without a network and without its own clock. */
+/** The device side of SCHEMA v0.5, without a network and without its own clock. */
 export class DeviceSimulator {
   private readonly deviceId: string
   private random: () => number
@@ -105,7 +126,7 @@ export class DeviceSimulator {
   private radarOk = true
   /** The radar reports the energy of each zone. */
   private energiesOn = true
-  /** Firmware from before SCHEMA v0.3: it does not know `radar_live`, and has no `cooling`. */
+  /** Firmware from before SCHEMA v0.3: it does not know `radar_live`, and has no `cooling` or `update`. */
   private oldFirmware = false
   /** End of the live radar session. */
   private liveUntil = 0
@@ -127,6 +148,15 @@ export class DeviceSimulator {
   private irSentAt: number | null = null
   private settings = DEFAULT_SETTINGS
   private ignored: string[] = []
+  private firmware = '0.0.0-sim'
+  private update: UpdateStatus = { v: 1, state: 'idle', last: null }
+  /** What it goes back to when the new version fails. */
+  private firmwareBefore = this.firmware
+  private trialSince = 0
+  private nextFailure: UpdateFailure | null = null
+  private failedVersion: string | null = null
+  private wrongProofs = 0
+  private lockedUntil = 0
 
   constructor(deviceId: string, random: () => number = Math.random) {
     this.deviceId = deviceId
@@ -171,6 +201,86 @@ export class DeviceSimulator {
     return [this.state(now), this.cooling()]
   }
 
+  private updateMessage(update: UpdateStatus = this.update): Outgoing {
+    this.update = update
+    return this.message('update', update, true)
+  }
+
+  /** The next update that is accepted fails like this. null: it works. */
+  failNextUpdate(failure: UpdateFailure | null): void {
+    this.nextFailure = failure
+  }
+
+  /** The rules of firmware/lib/aura_ota/ota_gate.cpp, in the same order. */
+  private updateRefusal(id: string, version: string, proof: string, now: number): Refusal | null {
+    if (now < this.lockedUntil) {
+      return { reason: 'update_locked', retryAfterS: Math.ceil((this.lockedUntil - now) / 1000) }
+    }
+    const right = createHmac('sha256', DEV_UPDATE_PASSWORD)
+      .update(`aura-ota\n${this.deviceId}\n${version}\n${id}`)
+      .digest('hex')
+    if (proof !== right) {
+      this.wrongProofs += 1
+      if (this.wrongProofs >= MAX_WRONG_PROOFS) {
+        this.wrongProofs = 0
+        this.lockedUntil = now + UPDATE_LOCK_MS
+      }
+      return { reason: 'wrong_password' }
+    }
+    this.wrongProofs = 0
+    if (this.update.state === 'trial') return { reason: 'update_trial' }
+    if (this.update.state !== 'idle') return { reason: 'update_running' }
+    if (!isNewer(version, this.firmware)) return { reason: 'not_newer' }
+    if (this.failedVersion !== null && !isNewer(version, this.failedVersion)) return { reason: 'failed_before' }
+    return this.power === 'on' ? { reason: 'ac_on' } : null
+  }
+
+  /** One second of an update. A failure of the trial comes at once here, and not after 5 minutes. */
+  private continueUpdate(now: number): Outgoing[] {
+    const { update } = this
+    if (update.state === 'idle') return []
+    const { version } = update
+    const failure = this.nextFailure
+    if (update.state === 'downloading') {
+      const progress_pct = update.progress_pct + DOWNLOAD_STEP
+      if (failure === 'download' && progress_pct >= 50) return [this.endUpdate(version, failure)]
+      if (progress_pct <= 100) return [this.updateMessage({ ...update, progress_pct })]
+      if (failure === 'signature') return [this.endUpdate(version, failure)]
+      return [this.updateMessage({ v: 1, state: 'restarting', version })]
+    }
+    if (update.state === 'restarting') {
+      this.firmwareBefore = this.firmware
+      this.firmware = version
+      this.trialSince = now
+      this.update = { v: 1, state: 'trial', version }
+      return this.restart('software', now)
+    }
+    if (failure !== null) {
+      this.firmware = this.firmwareBefore
+      this.endUpdate(version, failure)
+      return this.restart(failure === 'crash' ? 'panic' : failure === 'power_cut' ? 'power_on' : 'software', now)
+    }
+    return now - this.trialSince >= TRIAL_MS ? [this.endUpdate(version, null)] : []
+  }
+
+  private endUpdate(version: string, reason: UpdateFailure | null): Outgoing {
+    this.nextFailure = null
+    if (reason !== null && REMEMBERED.includes(reason)) this.failedVersion = version
+    const last = reason === null ? { version, ok: true as const } : { version, ok: false as const, reason }
+    return this.updateMessage({ v: 1, state: 'idle', last })
+  }
+
+  /** The settings stay: the real device gets them again from the broker. */
+  private restart(reset_reason: string, now: number): Outgoing[] {
+    this.power = 'unknown'
+    this.source = null
+    this.offSince = null
+    this.sessionOn = null
+    this.liveUntil = 0
+    this.restSince = now
+    return [this.will(), ...this.connect(now), this.event('boot', { reset_reason }, now)]
+  }
+
   will(): Outgoing {
     return this.message('status', { online: false }, true)
   }
@@ -182,11 +292,11 @@ export class DeviceSimulator {
       this.restSince = now
     }
     const messages = [
-      this.message('status', { online: true, fw: '0.0.0-sim', ts: seconds(now) }, true),
+      this.message('status', { online: true, fw: this.firmware, ts: seconds(now) }, true),
       this.state(now),
       this.currentConfig(),
     ]
-    if (!this.oldFirmware) messages.push(this.radarSetup(), this.cooling())
+    if (!this.oldFirmware) messages.push(this.radarSetup(), this.cooling(), this.updateMessage())
     if (firstTime) messages.push(this.event('boot', { reset_reason: 'power_on' }, now))
     return messages
   }
@@ -287,11 +397,12 @@ export class DeviceSimulator {
     )
   }
 
-  /** Call it every second: `state` again during the compressor rest, and `radar/live` during a session. */
+  /** Call it every second: for the compressor rest, a `radar/live` session, and a running update. */
   tick(now: number): Outgoing[] {
     const messages: Outgoing[] = []
     if (this.isStateDue(now)) messages.push(this.state(now))
     if (now < this.liveUntil) messages.push(this.radarLive(now))
+    messages.push(...this.continueUpdate(now))
     return messages
   }
 
@@ -347,7 +458,7 @@ export class DeviceSimulator {
   private receiveCommand(fields: Fields | null, retained: boolean, now: number): Outgoing[] {
     // An old command is never acted on, and without a readable id there is nobody to answer.
     if (retained || !fields) return []
-    const { id, v, type, power } = fields
+    const { id, v, type, power, version, proof } = fields
     if (typeof id !== 'string' || id.length < 1 || id.length > 32) return []
 
     const refuse = ({ reason, retryAfterS }: Refusal) => {
@@ -364,6 +475,13 @@ export class DeviceSimulator {
     if (type === 'radar_live' && !this.oldFirmware) {
       this.liveUntil = now + RADAR_LIVE_MS
       return [accepted]
+    }
+    if (type === 'ota_start' && !this.oldFirmware) {
+      const readable = typeof version === 'string' && /^\d{1,3}(\.\d{1,3}){2}$/.test(version)
+      if (!readable || typeof proof !== 'string') return refuse({ reason: 'invalid' })
+      const refusal = this.updateRefusal(id, version, proof, now)
+      if (refusal) return refuse(refusal)
+      return [accepted, this.updateMessage({ v: 1, state: 'downloading', version, progress_pct: 0 })]
     }
     if (type === 'ir_send' || type === 'ir_learn') return refuse({ reason: 'unsupported' })
     if (type !== 'ac_set' || (power !== 'on' && power !== 'off')) return refuse({ reason: 'invalid' })
@@ -451,7 +569,7 @@ export class DeviceSimulator {
   toggleOldFirmware(now: number): Outgoing[] {
     this.oldFirmware = !this.oldFirmware
     this.liveUntil = now
-    const messages = [this.radarSetup(), this.cooling()]
+    const messages = [this.radarSetup(), this.cooling(), this.updateMessage()]
     return this.oldFirmware ? messages.map((message) => ({ ...message, body: null })) : messages
   }
 

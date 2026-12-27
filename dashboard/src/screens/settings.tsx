@@ -1,6 +1,7 @@
 import { MonitorSmartphone, Moon, Sun } from 'lucide-react'
 import { PageTitle } from '@/components/page-title.tsx'
 import { Fact, Section } from '@/components/section.tsx'
+import { UpdateSection } from '@/components/update-section.tsx'
 import { Button } from '@/components/ui/button.tsx'
 import { Choice, ChoiceGroup } from '@/components/ui/choice-group.tsx'
 import { Select } from '@/components/ui/select.tsx'
@@ -19,6 +20,7 @@ import {
 import { formatDuration, formatMoment } from '@/text/format.ts'
 import { settingsStatusText, text } from '@/text/id.ts'
 import { isTheme, THEMES, type Theme } from '@/theme.ts'
+import type { UpdateRequest } from '@/update/request.ts'
 
 const TIMEOUTS_S = [300, 600, 900, 1800, 3600, 7200]
 const THEME_ICONS = { system: MonitorSmartphone, light: Sun, dark: Moon }
@@ -124,9 +126,11 @@ export interface SettingsScreenProps {
   device: DeviceState
   connected: boolean
   change: SettingsChange | null
+  updateRequest: UpdateRequest | null
   theme: Theme
   now: number
   onSetting: (choice: SettingChoice) => void
+  onUpdate: (version: string, password: string) => void
   onTheme: (theme: Theme) => void
   onLogout: () => void
 }
@@ -177,8 +181,18 @@ export function SettingsScreen(props: SettingsScreenProps) {
             </dl>
           </Section>
 
+          {device.update !== null && (
+            <UpdateSection
+              device={device}
+              request={props.updateRequest}
+              connected={connected}
+              now={now}
+              onUpdate={props.onUpdate}
+            />
+          )}
+
           <Section id="settings-account" title={words.account.title}>
-            <p className="mt-1.5 break-words">{email}</p>
+            <p className="mt-1.5 wrap-break-word">{email}</p>
             <Button variant="quiet" size="small" className="mt-3" onClick={onLogout}>
               {words.account.logout}
             </Button>

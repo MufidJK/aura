@@ -48,9 +48,9 @@ const liveCount = (from: number, seconds: number) => {
 describe('radar/setup', () => {
   test('is sent at every connection, retained, after config/current', () => {
     device = new DeviceSimulator(DEVICE_ID)
-    expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current', 'radar/setup', 'cooling', 'event'])
+    expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current', 'radar/setup', 'cooling', 'update', 'event'])
     const again = device.connect(START)
-    expect(kinds(again)).toEqual(['status', 'state', 'config/current', 'radar/setup', 'cooling'])
+    expect(kinds(again)).toEqual(['status', 'state', 'config/current', 'radar/setup', 'cooling', 'update'])
     expect(again[3]).toMatchObject({ body: radarSetup, retain: true, qos: 1 })
     expect(again[3]!.body).toEqual(radarSetup)
     fits(again)
@@ -256,11 +256,12 @@ describe('errors', () => {
 })
 
 describe('old firmware', () => {
-  test('does not know radar_live, and has no radar/setup and no cooling', () => {
+  test('does not know radar_live, and has no radar/setup, cooling and update', () => {
     cmd(buildRadarLive('c-1'))
     expect(device.toggleOldFirmware(READY)).toEqual([
       { topic: 'aura/aura-01/radar/setup', body: null, retain: true, qos: 1 },
       { topic: 'aura/aura-01/cooling', body: null, retain: true, qos: 1 },
+      { topic: 'aura/aura-01/update', body: null, retain: true, qos: 1 },
     ])
     expect(live(device.tick(READY))).toEqual([])
     expect(kinds(device.connect(READY))).toEqual(['status', 'state', 'config/current'])
@@ -272,11 +273,11 @@ describe('old firmware', () => {
     ])
     expect(live(device.tick(READY))).toEqual([])
   })
-  test('back to new: radar/setup and cooling again, but not the session from before', () => {
+  test('back to new: radar/setup, cooling and update again, but not the session from before', () => {
     cmd(buildRadarLive('c-1'))
     device.toggleOldFirmware(READY)
     const [setup, ...others] = device.toggleOldFirmware(READY)
-    expect(kinds(others)).toEqual(['cooling'])
+    expect(kinds(others)).toEqual(['cooling', 'update'])
     expect(setup).toEqual({ topic: 'aura/aura-01/radar/setup', body: radarSetup, retain: true, qos: 1 })
     expect(live(device.tick(READY))).toEqual([])
     expect(frame()).toMatchObject({ ok: true })

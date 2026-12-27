@@ -3,6 +3,8 @@
 # On a published release (also a pre-release) it signs the app with the key of the team and
 # adds the APK to that release. "Run workflow" does the same without a release: the APK is then
 # at the bottom of the page of the run.
+# A release with a tag firmware-v... is of the firmware, not of the app: firmware-release.yml
+# builds it, and this workflow skips it.
 # The secrets that it needs are in dashboard/README.md, section "Android app".
 name: android
 
@@ -94,7 +96,8 @@ jobs:
 
   release:
     name: signed APK
-    if: github.event_name != 'pull_request'
+    # "Run workflow" has no release and so no tag: it passes.
+    if: github.event_name != 'pull_request' && !startsWith(github.event.release.tag_name, 'firmware-v')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

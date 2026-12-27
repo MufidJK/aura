@@ -4,6 +4,7 @@ import { deviceTopics } from '../src/contract/topics.ts'
 import { createDevBroker, DEV_DEVICE, DEV_MEMBER, type DevBroker } from '../tools/broker.ts'
 import { createDeviceClient } from '../tools/device-client.ts'
 import { DeviceSimulator, type Outgoing } from '../tools/device-simulator.ts'
+import { RELEASES_URL } from '../src/update/releases.ts'
 import { BROKER_PORT, PAGE_PORT } from './ports.ts'
 
 const DEVICE_ID = 'aura-01'
@@ -18,6 +19,8 @@ export interface Home {
   send: (messages: Outgoing[]) => void
   /** Moves the clock of the device to the end of the compressor rest. */
   finishRest: () => void
+  /** Moves the clock of the device. */
+  skip: (milliseconds: number) => void
   loseDevice: () => void
   /** Without it the device answers, but sends nothing by itself: no `radar/live`. On at the start. */
   setTicking: (on: boolean) => void
@@ -35,12 +38,33 @@ type Problems = string[]
 
 export const test = base.extend<{
   oldFirmware: boolean
+  firmwareReleases: string[]
+  github: void
   home: Home
   published: Published[]
   problems: Problems
 }>({
   /** The device has never sent `radar/setup`, and does not know `radar_live`. */
   oldFirmware: [false, { option: true }],
+
+  /** The versions of the firmware releases on GitHub. No test asks the real GitHub. */
+  firmwareReleases: [[], { option: true }],
+
+  github: [
+    async ({ page, firmwareReleases }, provide) => {
+      const releases = firmwareReleases.map((version) => ({
+        tag_name: `firmware-v${version}`,
+        draft: false,
+        prerelease: false,
+        assets: [{ name: `aura-firmware-${version}.bin` }],
+      }))
+      await page.route(RELEASES_URL, (route) =>
+        route.fulfill({ json: releases, headers: { 'access-control-allow-origin': '*' } }),
+      )
+      await provide()
+    },
+    { auto: true },
+  ],
 
   // oxlint-disable-next-line no-empty-pattern
   baseURL: async ({}, provide, { parallelIndex }) => {
@@ -68,15 +92,17 @@ export const test = base.extend<{
     const timer = setInterval(() => {
       if (ticking) device.send(simulator.tick(now()))
     }, TICK_MS)
+    const skip = (milliseconds: number) => {
+      ahead += milliseconds
+      device.send(simulator.tick(now()))
+    }
     await provide({
       broker,
       simulator,
       now,
       send: device.send,
-      finishRest: () => {
-        ahead += 180_000
-        device.send(simulator.tick(now()))
-      },
+      finishRest: () => skip(180_000),
+      skip,
       loseDevice: device.lose,
       setTicking: (on) => {
         ticking = on

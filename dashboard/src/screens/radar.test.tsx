@@ -393,6 +393,8 @@ describe('in the app', () => {
       settings={null}
       radar={source}
       radarRefused={false}
+      updateRequest={null}
+      onUpdate={() => {}}
       theme="system"
       now={T0}
       onAc={() => {}}

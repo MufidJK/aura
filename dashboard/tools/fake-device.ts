@@ -1,4 +1,4 @@
-// Simulated AURA device (SCHEMA v0.4): `npm run dev:device`. Only the keys and the timers
+// Simulated AURA device (SCHEMA v0.5): `npm run dev:device`. Only the keys and the timers
 // are here: device-simulator.ts knows how the device behaves, device-client.ts sends and receives.
 import { emitKeypressEvents } from 'node:readline'
 import { parseArgs } from 'node:util'
@@ -6,7 +6,7 @@ import type { Power, Settings } from '../src/contract/outgoing.ts'
 import { isDeviceId } from '../src/contract/topics.ts'
 import { DEV_DEVICE } from './broker.ts'
 import { createDeviceClient } from './device-client.ts'
-import { DeviceSimulator } from './device-simulator.ts'
+import { DeviceSimulator, UPDATE_FAILURES } from './device-simulator.ts'
 
 const HELP = `Options (or the environment variable):
   --host      AURA_MQTT_HOST      broker host, default 127.0.0.1
@@ -24,9 +24,10 @@ const KEYS = `Keys:
   m moving     s still     + farther   - nearer (50 cm)
   t temperature sensor error on/off
   r radar error on/off     z energies per zone on/off
-  v old firmware, without live radar data and without the forecast, on/off
+  v old firmware, without live radar data, forecast and updates, on/off
   a AC on      f AC off    (like the button on the device)
   p cooling forecast: the next situation (made up)
+  w the next firmware update fails: the next reason, or none
   i remote codes of the AC learned or not     n answer commands or stay silent
   settings menu on the device:
   1 automatic off on/off   2 next timeout     3 quiet mode on/off
@@ -110,6 +111,15 @@ function nextCoolingSituation(): void {
   say(`forecast: ${sessions} earlier AC sessions, AC on for ${minutesOn} minutes`)
 }
 
+const UPDATE_OUTCOMES = [...UPDATE_FAILURES, null]
+let updateOutcome = 0
+
+function nextUpdateOutcome(): void {
+  const failure = UPDATE_OUTCOMES[updateOutcome++ % UPDATE_OUTCOMES.length] ?? null
+  simulator.failNextUpdate(failure)
+  say(`the next update ${failure === null ? 'works' : `fails: ${failure}`}`)
+}
+
 /** The settings menu on the device, or its serial console. */
 function changeSettings(change: Partial<Settings>): void {
   device.send(simulator.changeSettings(change, Date.now()))
@@ -147,6 +157,7 @@ const actions: Record<string, () => void> = {
   z: () => say(`radar: energies per zone ${simulator.toggleEnergies() ? 'on' : 'off'}`),
   v: switchFirmware,
   p: nextCoolingSituation,
+  w: nextUpdateOutcome,
   a: () => pressAcButton('on'),
   f: () => pressAcButton('off'),
   i: () => say(`remote codes of the AC: ${simulator.toggleCodes() ? 'learned' : 'not learned'}`),

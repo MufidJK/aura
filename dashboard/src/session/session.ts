@@ -1,6 +1,13 @@
 import type { BrokerUrl } from '../connection/broker-url.ts'
 import type { ConnectionState, OpenTransport, SentMessage, Transport } from '../connection/transport.ts'
-import { buildAcSet, buildConfig, isTimeoutAllowed, newCommandId, type Power } from '../contract/outgoing.ts'
+import {
+  buildAcSet,
+  buildConfig,
+  buildOtaStart,
+  isTimeoutAllowed,
+  newCommandId,
+  type Power,
+} from '../contract/outgoing.ts'
 import type { DeviceMessage } from '../contract/messages.ts'
 import { createMessageParser } from '../contract/parse.ts'
 import { acBlock, ANSWER_MS, followCommand, giveUp, isWaiting, type AcCommand } from '../device/control.ts'
@@ -23,6 +30,8 @@ import {
 import { withFrame } from '../radar/history.ts'
 import { framesUntil, limitsOf, toFrame } from '../radar/live.ts'
 import type { RadarFrame, RadarSource } from '../radar/types.ts'
+import { proofOf } from '../update/proof.ts'
+import { followUpdate, giveUpUpdate, updateBlock, type UpdateRequest } from '../update/request.ts'
 import { createRadarRequests } from './radar-requests.ts'
 import { clearLogin, loadLogin, saveLogin, type Login, type LoginStores } from './storage.ts'
 import type { Tabs } from './tabs.ts'
@@ -44,6 +53,7 @@ export type SessionSnapshot =
       email: string
       command: AcCommand | null
       settings: SettingsChange | null
+      updateRequest: UpdateRequest | null
       /** The device does not know live radar data. It is not asked until the page is opened again. */
       radarRefused: boolean
     }
@@ -76,6 +86,7 @@ const room = (email: string): RoomSnapshot => ({
   email,
   command: null,
   settings: null,
+  updateRequest: null,
   radarRefused: false,
 })
 
@@ -125,6 +136,9 @@ export function createSession(options: SessionOptions) {
   const settingsTimer = createAnswerTimer(() =>
     updateRoom(({ settings }) => ({ settings: giveUpSettings(settings) })),
   )
+  const updateTimer = createAnswerTimer(() =>
+    updateRoom(({ updateRequest }) => ({ updateRequest: giveUpUpdate(updateRequest) })),
+  )
 
   const radarRequests = createRadarRequests({
     now,
@@ -166,6 +180,7 @@ export function createSession(options: SessionOptions) {
     generation += 1
     commandTimer.stop()
     settingsTimer.stop()
+    updateTimer.stop()
     radarRequests.follow(false)
     frames = []
     transport?.disconnect()
@@ -192,9 +207,12 @@ export function createSession(options: SessionOptions) {
             const device = reduce(current.device, message, now(), retained)
             const command = followCommand(current.command, message, device, retained, now())
             const settings = followSettings(current.settings, message, retained, now())
+            const updateRequest = followUpdate(current.updateRequest, message, retained, now())
             if (!isWaiting(command)) commandTimer.stop()
             if (settings?.phase !== 'saving') settingsTimer.stop()
-            return { device, command, settings }
+            // After a yes it still waits: for the first message about the update.
+            if (updateRequest?.phase !== 'sending' && updateRequest?.phase !== 'accepted') updateTimer.stop()
+            return { device, command, settings, updateRequest }
           })
         },
       },
@@ -214,12 +232,14 @@ export function createSession(options: SessionOptions) {
     // The transport has already withdrawn what was on its way.
     commandTimer.stop()
     settingsTimer.stop()
+    updateTimer.stop()
     show({
       ...snapshot,
       connection: state,
       device: connectionLost(snapshot.device),
       command: giveUp(snapshot.command, now()),
       settings: giveUpSettings(snapshot.settings),
+      updateRequest: giveUpUpdate(snapshot.updateRequest),
     })
   }
 
@@ -328,6 +348,22 @@ export function createSession(options: SessionOptions) {
       if (sent === null) return
       settingsTimer.start(sent)
       show({ ...snapshot, settings: change })
+    },
+
+    /** The password stays in here: only a proof of it is sent. */
+    async startUpdate(version: string, password: string) {
+      if (snapshot.screen !== 'room') return
+      const { device, connection, updateRequest } = snapshot
+      if (updateBlock(updateRequest, device, connection === 'connected', now()) !== null) return
+      const id = newCommandId()
+      updateRoom(() => ({ updateRequest: { phase: 'sending', id, version } }))
+      const proof = await proofOf(password, deviceId, version, id).catch(() => null)
+      // Meanwhile the connection can be gone, or the member.
+      const current = snapshot.screen === 'room' ? snapshot.updateRequest : null
+      if (current?.phase !== 'sending' || current.id !== id) return
+      const sent = proof === null ? null : (transport?.publish('cmd', buildOtaStart(id, version, proof)) ?? null)
+      if (sent === null) return updateRoom(() => ({ updateRequest: { phase: 'not_sent', version } }))
+      updateTimer.start(sent)
     },
   }
 }

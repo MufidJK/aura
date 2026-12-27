@@ -4,6 +4,7 @@ import type { TransportListeners, TransportOptions } from '../connection/transpo
 import * as fx from '../contract/fixtures.ts'
 import { ANSWER_MS } from '../device/control.ts'
 import { WINDOW_MS, type RadarFrame } from '../radar/types.ts'
+import { proofOf } from '../update/proof.ts'
 import { createSession } from './session.ts'
 import { loadLogin, saveLogin, type LoginStores } from './storage.ts'
 
@@ -906,5 +907,92 @@ describe('live radar data', () => {
     expect(radar.limits?.move).toEqual([50, 0, 0, 0, 0, 0, 0, 0, 0])
     send('radar/setup', fx.radarSetupUnknown)
     expect(radar.limits).toBeNull()
+  })
+})
+
+describe('an update of the firmware', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => {
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
+  })
+  const PASSWORD = 'example-only-update'
+  const ready = () => {
+    const room = control()
+    send('update', fx.updateIdle, true)
+    return room
+  }
+
+  test('sends the version and a proof, and never the password', async () => {
+    const { session, room, published, answer } = ready()
+    await session.startUpdate('0.3.0', PASSWORD)
+    expect(room().updateRequest).toMatchObject({ phase: 'sending', version: '0.3.0' })
+    const [message] = published()
+    expect(message).toMatchObject({ kind: 'cmd', body: { v: 1, type: 'ota_start', version: '0.3.0' } })
+    expect(message!.body.proof).toBe(await proofOf(PASSWORD, 'aura-01', '0.3.0', message!.body.id as string))
+    expect(JSON.stringify([message, room()])).not.toContain(PASSWORD)
+
+    answer({ ok: true })
+    expect(room().updateRequest).toMatchObject({ phase: 'accepted' })
+    send('update', fx.updateDownloading)
+    expect(room()).toMatchObject({ updateRequest: null, command: null, settings: null })
+  })
+  test('one press is one message, also while the proof is calculated', async () => {
+    const { session, published, answer } = ready()
+    await Promise.all([session.startUpdate('0.3.0', PASSWORD), session.startUpdate('0.3.0', PASSWORD)])
+    expect(published()).toHaveLength(1)
+    answer({ ok: false, reason: 'wrong_password' })
+  })
+  test('refused, and the next try is possible', async () => {
+    const { session, room, published, answer } = ready()
+    await session.startUpdate('0.3.0', 'wrong')
+    answer({ ok: false, reason: 'wrong_password' })
+    expect(room().updateRequest).toMatchObject({ phase: 'refused', reason: 'wrong_password' })
+    await session.startUpdate('0.3.0', PASSWORD)
+    expect(published()).toHaveLength(2)
+    answer({ ok: false, reason: 'update_locked', retry_after_s: 900 })
+    await session.startUpdate('0.3.0', PASSWORD)
+    expect(published()).toHaveLength(2)
+  })
+  test('no answer in 10 s: unknown, and withdrawn', async () => {
+    const { session, room, published, pass } = ready()
+    await session.startUpdate('0.3.0', PASSWORD)
+    pass(ANSWER_MS)
+    expect(room().updateRequest).toMatchObject({ phase: 'unknown' })
+    expect(published()).toMatchObject([{ withdrawn: true }])
+  })
+  test('a yes, and then nothing: unknown too', async () => {
+    const { session, room, answer, pass } = ready()
+    await session.startUpdate('0.3.0', PASSWORD)
+    answer({ ok: true })
+    pass(ANSWER_MS)
+    expect(room().updateRequest).toMatchObject({ phase: 'unknown' })
+  })
+  test('the connection closes: unknown', async () => {
+    const { session, room } = ready()
+    await session.startUpdate('0.3.0', PASSWORD)
+    links[0]!.on.onState('reconnecting')
+    expect(room().updateRequest).toMatchObject({ phase: 'unknown' })
+  })
+  test('nothing could be sent', async () => {
+    const { session, room } = ready()
+    links[0]!.writable = false
+    await session.startUpdate('0.3.0', PASSWORD)
+    expect(room().updateRequest).toEqual({ phase: 'not_sent', version: '0.3.0' })
+  })
+  test('gone while the proof is calculated: nothing is sent', async () => {
+    const { session, published } = ready()
+    const start = session.startUpdate('0.3.0', PASSWORD)
+    session.logout()
+    await start
+    expect(published()).toEqual([])
+  })
+  test('firmware that cannot update itself, or an AC that is on: nothing is sent', async () => {
+    const { session, published, acIs } = control()
+    await session.startUpdate('0.3.0', PASSWORD)
+    send('update', fx.updateIdle, true)
+    acIs('on')
+    await session.startUpdate('0.3.0', PASSWORD)
+    expect(published()).toEqual([])
   })
 })

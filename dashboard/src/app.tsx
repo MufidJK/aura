@@ -39,12 +39,14 @@ export function App({ session, deviceId }: { session: Session; deviceId: string 
           device={snapshot.device}
           command={snapshot.command}
           settings={snapshot.settings}
+          updateRequest={snapshot.updateRequest}
           radar={session.radar}
           radarRefused={snapshot.radarRefused}
           theme={theme}
           now={now}
           onAc={session.sendAc}
           onSetting={session.changeSetting}
+          onUpdate={(version, password) => void session.startUpdate(version, password)}
           onTheme={changeTheme}
           onLogout={session.logout}
         />

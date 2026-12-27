@@ -1,9 +1,6 @@
-import { z } from 'zod'
+import { z } from '../zod.ts'
 
-// zod's compiled mode uses `new Function`, which our Content-Security-Policy forbids.
-z.config({ jitless: true })
-
-/** The reasons of SCHEMA v0.4, section 3.4. */
+/** The reasons of SCHEMA v0.5, section 3.4. */
 export const REASONS = [
   'compressor_wait',
   'too_fast',
@@ -14,6 +11,14 @@ export const REASONS = [
   'sensor_error',
   'off_code_not_real',
   'automation_on',
+  'update_locked',
+  'wrong_password',
+  'update_running',
+  'update_trial',
+  'not_newer',
+  'failed_before',
+  'ac_on',
+  'ir_busy',
   'unsupported',
   'invalid',
 ] as const
@@ -176,6 +181,18 @@ const coolingSchema = z.object({
   sessions: z.array(z.array(reading).max(100)).max(3),
 })
 
+const version = z.string().regex(/^\d{1,3}\.\d{1,3}\.\d{1,3}$/)
+
+const updateLast = z.discriminatedUnion('ok', [
+  z.object({ version, ok: z.literal(true) }),
+  z.object({ version, ok: z.literal(false), reason: word }),
+])
+const updateSchema = z.discriminatedUnion('state', [
+  z.object({ v, state: z.literal('idle'), last: updateLast.nullable() }),
+  z.object({ v, state: z.literal('downloading'), version, progress_pct: z.number().min(0).max(100) }),
+  z.object({ v, state: z.enum(['restarting', 'trial']), version }),
+])
+
 /** One schema for each topic the device writes to. */
 export const schemas = {
   status: statusSchema,
@@ -187,6 +204,7 @@ export const schemas = {
   'radar/live': radarLiveSchema,
   'radar/setup': radarSetupSchema,
   cooling: coolingSchema,
+  update: updateSchema,
 }
 
 export type StatusMessage = z.infer<typeof statusSchema>
@@ -197,6 +215,7 @@ export type CurrentConfig = z.infer<typeof currentConfigSchema>
 export type RadarLiveMessage = z.infer<typeof radarLiveSchema>
 export type RadarSetup = z.infer<typeof radarSetupSchema>
 export type Cooling = z.infer<typeof coolingSchema>
+export type UpdateStatus = z.infer<typeof updateSchema>
 export type EventDetail = z.infer<typeof eventDetailSchema>
 export type AcSource = NonNullable<StateMessage['ac']['source']>
 export type Reason = (typeof REASONS)[number]

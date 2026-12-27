@@ -4,7 +4,7 @@ import { openMqttTransport } from '../src/connection/mqtt-transport.ts'
 import { deviceOnline } from '../src/device/selectors.ts'
 import type { RadarFrame } from '../src/radar/types.ts'
 import { createSession, type Session } from '../src/session/session.ts'
-import type { DevBroker } from '../tools/broker.ts'
+import { DEV_UPDATE_PASSWORD, type DevBroker } from '../tools/broker.ts'
 import { createDeviceClient } from '../tools/device-client.ts'
 import { DeviceSimulator } from '../tools/device-simulator.ts'
 import { DEV_DEVICE, DEV_MEMBER, DEVICE_ID, freeBroker, pause, until } from './helpers.ts'
@@ -129,4 +129,23 @@ test('an open Radar page gets live data, and the AC command stays out of it', as
   leave()
   expect(frames[0]).toMatchObject({ ok: true, moveEnergy: { length: 9 }, stillEnergy: { length: 9 } })
   expect(room()).toMatchObject({ command: null, radarRefused: false })
+})
+
+test('an update, from the password to the new version', async () => {
+  await until(() => room().device.update !== null, 'firmware that can update itself')
+  await session.startUpdate('0.3.0', 'wrong')
+  await until(() => room().updateRequest?.phase === 'refused', 'a refusal')
+  expect(room().updateRequest).toMatchObject({ reason: 'wrong_password' })
+
+  await session.startUpdate('0.3.0', DEV_UPDATE_PASSWORD)
+  await until(() => {
+    device.send(simulator.tick(now()))
+    return room().device.update?.state === 'trial'
+  }, 'the trial')
+  expect(room()).toMatchObject({ updateRequest: null, command: null, settings: null, device: { firmware: '0.3.0' } })
+
+  ahead += 5 * 60_000
+  device.send(simulator.tick(now()))
+  await until(() => room().device.update?.state === 'idle', 'the end of the trial')
+  expect(room().device.update).toMatchObject({ last: { version: '0.3.0', ok: true } })
 })

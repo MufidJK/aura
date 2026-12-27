@@ -229,10 +229,11 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`). A
 
 | Folder | Content |
 |---|---|
-| `src/contract/` | SCHEMA v0.4 as code: topics and message checks. No React, no MQTT. |
+| `src/contract/` | SCHEMA v0.5 as code: topics and message checks. No React, no MQTT. |
 | `src/device/` | The state of the device, and the rules for what the screen may show. No React, no MQTT, no clock of its own. |
 | `src/radar/` | The data of the Radar page: from a message to a frame, the history of the last 2 minutes, and which state the page shows. No React, no MQTT. |
 | `src/forecast/` | The calculation of the cooling forecast (PRD FR-21), a copy of `ai/cooling/forecast.json`, and when the Kamar page may show it. A test compares the first two with [ai/cooling](../ai/cooling/README.md). |
+| `src/update/` | The firmware update: the newest release on GitHub, the proof of the update password, and when an update may be asked for |
 | `src/connection/` | Broker address rules, and the only code of the page that knows MQTT |
 | `src/session/` | Login, logout, where the login is kept, and when to ask for live radar data |
 | `src/screens/`, `src/components/` | Login, Kamar, Radar, and Pengaturan. The charts are in `src/components/radar/`. |
@@ -248,4 +249,5 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`). A
 
 - Test with the real device (part 3)
 - The cooling forecast (FR-21) with the real device: the firmware does not send the last 3 AC sessions yet
+- Firmware updates (FR-20) with the real device: the firmware does not know `ota_start` yet, and there is no firmware release. Until then only the tests show the screen with a new version
 - Control without internet (part 6)

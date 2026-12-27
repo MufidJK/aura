@@ -1,6 +1,6 @@
 import type { CurrentConfig } from './messages.ts'
 
-/** The messages that the dashboard sends (SCHEMA v0.4, section 4). Only this file makes them. */
+/** The messages that the dashboard sends (SCHEMA v0.5, section 4). Only this file makes them. */
 
 export type Power = 'on' | 'off'
 /** The three settings that this version of the device applies. */
@@ -29,6 +29,11 @@ export function buildAcSet(id: string, power: Power): string {
 /** Live radar data for 60 s from now. It never touches the AC. */
 export function buildRadarLive(id: string): string {
   return JSON.stringify({ v: 1, id, type: 'radar_live' })
+}
+
+/** `proof` shows that the sender knows the update password: see src/update/proof.ts. */
+export function buildOtaStart(id: string, version: string, proof: string): string {
+  return JSON.stringify({ v: 1, id, type: 'ota_start', version, proof })
 }
 
 /** Always all three settings: the device keeps nothing, and the broker keeps only the last message. */
