@@ -231,6 +231,7 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`). A
 | `src/contract/` | SCHEMA v0.3 as code: topics and message checks. No React, no MQTT. |
 | `src/device/` | The state of the device, and the rules for what the screen may show. No React, no MQTT, no clock of its own. |
 | `src/radar/` | The data of the Radar page: from a message to a frame, the history of the last 2 minutes, and which state the page shows. No React, no MQTT. |
+| `src/forecast/` | The calculation of the cooling forecast (PRD FR-21), and a copy of `ai/cooling/forecast.json`. A test compares both with [ai/cooling](../ai/cooling/README.md). No page uses it yet. |
 | `src/connection/` | Broker address rules, and the only code of the page that knows MQTT |
 | `src/session/` | Login, logout, where the login is kept, and when to ask for live radar data |
 | `src/screens/`, `src/components/` | Login, Kamar, Radar, and Pengaturan. The charts are in `src/components/radar/`. |
@@ -245,4 +246,5 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`). A
 ## Not built yet
 
 - Test with the real device (part 3)
+- The cooling forecast on the Kamar page (FR-21): first decide where the last 3 AC sessions are stored
 - Control without internet (part 6)

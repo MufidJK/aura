@@ -277,7 +277,8 @@ Error in °C at moments 10 to 24 minutes after the AC turned on:
 
 ### What the dashboard will show
 
-Decided after the exam, for the dashboard work that comes later. None of it is built.
+Decided after the exam (PRD FR-21). The calculation is in `dashboard/src/forecast/`; no page
+shows it yet.
 
 - **A new room:** no number during its first 3 AC sessions, only that AURA is still learning
   this room. The average curve was too weak in the exam.

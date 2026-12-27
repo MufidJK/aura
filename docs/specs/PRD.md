@@ -5,7 +5,7 @@
 | Product | AURA (Ambient Usage & Room Assistant) |
 | Version covered | Version 1 (prototype) |
 | Status | Draft for team review |
-| Last updated | 20 December 2026 |
+| Last updated | 27 December 2026 |
 | Owner | Mufid (software) |
 | Reviewers | Raden (QC and safety), Faiz (hardware) |
 | Deadline | Prototype finished before 5 January 2027 |
@@ -47,7 +47,7 @@ Selling point: **smart without a camera**. AURA is not a voice assistant. It act
 
 - No camera. A camera may come later as a separate second device (ESP32-S3 CAM with OV3660), never built into AURA.
 - No direct connection to 220V mains, no relay, no smart plug.
-- No on-device AI or habit learning.
+- No on-device AI or habit learning. The cooling forecast (FR-21) is not part of this: the dashboard calculates it, and it never controls the AC.
 - No Telegram chat bot with an AI model.
 - No STM32 sensor co-processor.
 - No support for several rooms in one dashboard.
@@ -79,6 +79,7 @@ Priority: **Must** = needed for the version 1 demo. **Should** = planned for ver
 | FR-18 | Phone notifications (for example Telegram): AC on while the room is empty, room too hot. | Should |
 | FR-19 | Set up WiFi from a phone. WiFi credentials are never written in the code. | Must |
 | FR-20 | Update the firmware over WiFi (OTA), protected by a password. | Must |
+| FR-21 | Cooling forecast: while the AC runs, the dashboard shows an estimate of the room temperature 30 minutes from now, with a range. It shows no number during the first 3 AC sessions of a room or in the first 10 minutes after the AC turned on. It is information only and never controls the AC. See [ai/cooling](../../ai/cooling/README.md). Added on 27 December 2026 (Mufid); waiting for review by Raden. | Should |
 
 ## 6. Safety requirements
 
@@ -155,6 +156,7 @@ Firmware is accepted block by block, following the team's assembly order (one bl
 | 6 | Notification channel and sender for FR-18 (device directly, or a server). | Mufid |
 | 7 | Threshold for "room too hot" and how the electricity estimate is calculated (AC power rating input). | Team |
 | 8 | Which AC brands the team's test rooms have. | Team |
+| 9 | Where the temperatures of the last 3 AC sessions of the room, which FR-21 needs, are stored. | Mufid |
 
 ## 12. Later versions (not version 1)
 
