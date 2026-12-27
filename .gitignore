@@ -60,6 +60,9 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.pytest_cache/
+ai/**/data/
+ai/**/out/
 
 # =========================================================
 #  Hardware (KiCad)

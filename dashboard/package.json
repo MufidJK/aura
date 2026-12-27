@@ -11,6 +11,8 @@
     "lint": "oxlint --deny-warnings",
     "dev:broker": "node tools/dev-broker.ts",
     "dev:device": "node tools/fake-device.ts",
+    "record:room": "node tools/record-room.ts",
+    "record:ac": "node tools/record-ac.ts",
     "serve:lan": "vite preview --host --port 4173 --strictPort",
     "typecheck": "tsc -b",
     "test": "vitest run",

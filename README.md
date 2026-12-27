@@ -62,6 +62,7 @@ Member profiles are in [docs/team/](docs/team/).
 .
 ├── firmware/    Code that runs on the microcontroller (ESP32)
 ├── dashboard/   App/web to monitor and control from a phone
+├── ai/          Research on the room temperature forecast (Python)
 ├── hardware/    Schematic, PCB, BOM, enclosure design
 ├── docs/        Specs, design notes, user guides, QC results
 ├── media/       Photos, logos, thumbnails, video assets (small files only)
@@ -69,6 +70,8 @@ Member profiles are in [docs/team/](docs/team/).
 ```
 
 Each folder has its own README that explains what is inside.
+
+The [cooling forecast](ai/cooling/README.md) estimates how warm the room will be 30 minutes ahead while the AC is on; it is not in the dashboard yet and not yet tested in a team member's room. The public datasets behind it are not in this repository.
 
 ## Want to help?
 
@@ -84,7 +87,7 @@ The AURA repo uses different licenses for different types of content:
 
 | Content | License | File |
 |---|---|---|
-| Code (`firmware/`, `dashboard/`, etc.) | MIT | [LICENSE](LICENSE) |
+| Code (`firmware/`, `dashboard/`, `ai/`, etc.) | MIT | [LICENSE](LICENSE) |
 | Hardware design (`hardware/`) | CERN-OHL-P-2.0 | [hardware/LICENSE](hardware/LICENSE) |
 | Documents and media (`docs/`, `media/`) | CC BY 4.0 | [docs/LICENSE](docs/LICENSE), [media/LICENSE](media/LICENSE) |
 

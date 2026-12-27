@@ -28,6 +28,15 @@ const STATE_INTERVAL_MS = 5_000
 const MAX_DISTANCE_CM = 600
 const RADAR_LIVE_MS = 60_000
 
+// FOR TESTS ONLY. The room of the simulated device is a made-up curve, so that the recorder
+// and the scoring of the cooling forecast can be tried without a device. No number here was
+// measured, and a result on it proves nothing about the accuracy of the forecast.
+const OUTSIDE_C = 29.5
+/** With the AC on the room falls towards this, quickly first and then slowly. */
+const FLOOR_C = 25
+const COOLING_MS = 15 * 60_000
+const WARMING_MS = 45 * 60_000
+
 const RADAR_SETUP: RadarSetup = {
   v: 1,
   ok: true,
@@ -71,7 +80,11 @@ class Drift {
 export class DeviceSimulator {
   private readonly deviceId: string
   private random: () => number
-  private readonly temperature = new Drift(29.5, 0.1, 22, 34)
+  /** The small random movement around the temperature of the room. */
+  private readonly noise = new Drift(0, 0.1, -0.3, 0.3)
+  private roomC = OUTSIDE_C
+  /** The moment `roomC` belongs to. */
+  private roomAt: number | null = null
   private readonly humidity = new Drift(78, 0.5, 45, 90)
   private readonly light = new Drift(120, 4, 0, 400)
   private presence: Presence = 'occupied'
@@ -208,8 +221,19 @@ export class DeviceSimulator {
     )
   }
 
+  /** Moves the made-up room to `now`, with the AC as it has been since the last time. */
+  private settleRoom(now: number): void {
+    if (this.roomAt !== null && now > this.roomAt) {
+      const cooling = this.power === 'on'
+      const share = 1 - Math.exp(-(now - this.roomAt) / (cooling ? COOLING_MS : WARMING_MS))
+      this.roomC += ((cooling ? FLOOR_C : OUTSIDE_C) - this.roomC) * share
+    }
+    this.roomAt = Math.max(now, this.roomAt ?? now)
+  }
+
   telemetry(now: number): Outgoing {
-    const temperature = this.temperature.next(this.random())
+    this.settleRoom(now)
+    const temperature = Math.round((this.roomC + this.noise.next(this.random())) * 10) / 10
     const humidity = Math.round(this.humidity.next(this.random()))
     return this.message(
       'telemetry',
@@ -254,6 +278,7 @@ export class DeviceSimulator {
   }
 
   private switchAc(power: Power, source: 'button' | 'app', now: number): void {
+    this.settleRoom(now)
     this.power = power
     this.source = source
     this.irSentAt = now

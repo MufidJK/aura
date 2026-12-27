@@ -54,6 +54,8 @@ These keys are for the Radar page:
 | `z` | The radar does not say the energy per zone. Again: it does. |
 | `v` | Old firmware, which does not know live radar data. A page that is already open asks once and is refused, a page that is opened later does not ask. Again: new firmware. |
 
+The temperature of the simulated device follows the AC: it falls while the AC is on and rises while it is off. **This room is made up, for tests only.** It proves nothing about how a real room cools or how good the forecast is.
+
 The development broker and its accounts can only be reached from your own laptop. If it says that a port is busy, Mosquitto is probably running.
 
 To change the device ID or the broker address, copy `.env.example` to `.env`.
@@ -185,6 +187,21 @@ The APK is in `android/app/build/outputs/apk/release/`. A debug key signs it, so
 
 `capacitor.build.gradle` and `capacitor.settings.gradle` are generated: do not edit them. To update Capacitor, update all `@capacitor/` packages together and follow its [upgrade guide](https://capacitorjs.com/docs/updating).
 
+## Record a room (for the forecast test)
+
+`record:room` saves the room temperature that AURA already sends, to test the cooling forecast in one real bedroom ([the test](../ai/cooling/ROOM_TEST_PLAN.md), [the page for the helpers](../ai/cooling/ROOM_TEST_GUIDE.md)). It only listens: it never publishes. It takes the broker and the device from the same settings as the page (`.env`), asks for the email and password of a dashboard account, and writes them nowhere.
+
+```powershell
+npm run record:room -- --out C:\aura-room-data             # stop with Ctrl+C
+npm run record:ac -- --out C:\aura-room-data on 21:05      # a time that the device did not notice
+npm run record:ac -- --out C:\aura-room-data off 23:30 --day 2026-12-26
+```
+
+- `--out` is a folder **outside** the repository: it is data from somebody's bedroom. One file per day, one line per record.
+- Saved: time received, the time of the device, temperature, humidity, whether the sensor works, AC power and who changed it, online or offline. **Never** presence, radar, light, WiFi names, or the login.
+- The password prompt needs a terminal that can hide it. Use PowerShell: in the separate Git Bash window it may refuse to start.
+- To try it on this laptop with the development broker while `.env` names another one: `$env:VITE_MQTT_URL = "ws://127.0.0.1:9001"`, and `Remove-Item Env:VITE_MQTT_URL` afterwards.
+
 ## Checks
 
 | Command | What it does |
@@ -194,6 +211,8 @@ The APK is in `android/app/build/outputs/apk/release/`. A debug key signs it, so
 | `npm test` | Unit, screen, and integration tests. The integration tests start their own broker on free ports. |
 | `npm run build` | Types and the files for the browser, in `dist/` |
 | `npm run test:e2e` | The built page in Chromium, with its own broker and simulated device. It can run next to the three terminals above. |
+
+The tests of the whole room test (`tests/room-run.test.ts`) also run the scoring of `ai/cooling`. They are skipped without its Python: see [ai/cooling](../ai/cooling/README.md), or set `AURA_PYTHON`.
 
 `npm run test:e2e` needs the browser that belongs to this Playwright version. Install it once, and again when Playwright is updated:
 
@@ -212,6 +231,7 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`). A
 | `src/contract/` | SCHEMA v0.3 as code: topics and message checks. No React, no MQTT. |
 | `src/device/` | The state of the device, and the rules for what the screen may show. No React, no MQTT, no clock of its own. |
 | `src/radar/` | The data of the Radar page: from a message to a frame, the history of the last 2 minutes, and which state the page shows. No React, no MQTT. |
+| `src/forecast/` | The calculation of the cooling forecast (PRD FR-21), and a copy of `ai/cooling/forecast.json`. A test compares both with [ai/cooling](../ai/cooling/README.md). No page uses it yet. |
 | `src/connection/` | Broker address rules, and the only code of the page that knows MQTT |
 | `src/session/` | Login, logout, where the login is kept, and when to ask for live radar data |
 | `src/screens/`, `src/components/` | Login, Kamar, Radar, and Pengaturan. The charts are in `src/components/radar/`. |
@@ -221,9 +241,10 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`). A
 | `tests/` | Integration tests with a real broker |
 | `e2e/` | Browser tests |
 | `android/` | The Android project around the page (Capacitor) |
-| `tools/` | Development broker, simulated device, Mosquitto example files, security headers, signing key and emulator check of the Android app |
+| `tools/` | Development broker, simulated device, room recorder, Mosquitto example files, security headers, signing key and emulator check of the Android app |
 
 ## Not built yet
 
 - Test with the real device (part 3)
+- The cooling forecast on the Kamar page (FR-21): first decide where the last 3 AC sessions are stored
 - Control without internet (part 6)

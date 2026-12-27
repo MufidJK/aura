@@ -14,7 +14,10 @@ const HELP = `Options (or the environment variable):
   --user      AURA_MQTT_USER      default: the example account of the development broker
   --password  AURA_MQTT_PASSWORD  better as a variable: other programs can read arguments
   --device    AURA_DEVICE_ID      default aura-01
-  --fast                          telemetry every 3 s and not every 15 s`
+  --fast                          telemetry every 3 s and not every 15 s
+
+The temperature follows the AC: it falls when the AC is on and rises when it is off. This
+room is made up, for tests only, and proves nothing about the accuracy of the forecast.`
 
 const KEYS = `Keys:
   o occupied   l leaving   e empty   u unknown

@@ -5,7 +5,7 @@
 | Product | AURA (Ambient Usage & Room Assistant) |
 | Version covered | Version 1 (prototype) |
 | Status | Draft for team review |
-| Last updated | 20 December 2026 |
+| Last updated | 27 December 2026 |
 | Owner | Mufid (software) |
 | Reviewers | Raden (QC and safety), Faiz (hardware) |
 | Deadline | Prototype finished before 5 January 2027 |
@@ -47,7 +47,7 @@ Selling point: **smart without a camera**. AURA is not a voice assistant. It act
 
 - No camera. A camera may come later as a separate second device (ESP32-S3 CAM with OV3660), never built into AURA.
 - No direct connection to 220V mains, no relay, no smart plug.
-- No on-device AI or habit learning.
+- AURA never decides about the AC with AI, and it does not learn when people are in the room, sleep, or come home. The temperature forecast of FR-21 is allowed.
 - No Telegram chat bot with an AI model.
 - No STM32 sensor co-processor.
 - No support for several rooms in one dashboard.
@@ -79,6 +79,7 @@ Priority: **Must** = needed for the version 1 demo. **Should** = planned for ver
 | FR-18 | Phone notifications (for example Telegram): AC on while the room is empty, room too hot. | Should |
 | FR-19 | Set up WiFi from a phone. WiFi credentials are never written in the code. | Must |
 | FR-20 | Update the firmware over WiFi (OTA), protected by a password. | Must |
+| FR-21 | Cooling forecast: while the AC is on, the dashboard shows the expected room temperature 30 minutes from now, as an estimate with a range. It starts from public data and then uses the last 3 AC sessions of the same room. It shows no number during the first 3 AC sessions of a new room or in the first 10 minutes after the AC turned on, and no "minutes left" for now. It is information only and never controls the AC. It is not in the dashboard yet, and not yet tested in a team member's room. See [ai/cooling](../../ai/cooling/README.md). Agreed 27 Dec 2026, to be confirmed by Raden in the pull request. | Should |
 
 ## 6. Safety requirements
 
@@ -98,6 +99,7 @@ These come from the team safety notes (section G "device logic" and H "data secu
 | SR-10 | The MQTT broker connection must use a username and password and an encrypted connection (TLS). Exception (decided 21 Dec 2026, Raden): TLS may be off only for a LAN test broker (a private IPv4 address or a `.local` name); it is always required for a hosted broker. |
 | SR-11 | OTA updates must require a password. |
 | SR-12 | After radar setup with the phone app, the radar's Bluetooth is turned off or protected with a password, so nearby people cannot change its settings. |
+| SR-13 | No AI or forecast result may turn the AC on or off, change a setting, or skip or shorten a safety rule. A forecast that is missing or wrong must not change anything the device does. Agreed 27 Dec 2026, to be confirmed by Raden in the pull request. |
 
 ## 7. Non-functional requirements
 
@@ -155,11 +157,12 @@ Firmware is accepted block by block, following the team's assembly order (one bl
 | 6 | Notification channel and sender for FR-18 (device directly, or a server). | Mufid |
 | 7 | Threshold for "room too hot" and how the electricity estimate is calculated (AC power rating input). | Team |
 | 8 | Which AC brands the team's test rooms have. | Team |
+| 9 | Where the temperatures of the last 3 AC sessions of the room, which FR-21 needs, are stored. **Decided (27 Dec 2026):** on the device, in its flash memory, agreed by the team. The firmware and [SCHEMA.md](SCHEMA.md) work for it is not done yet. | Mufid |
 
 ## 12. Later versions (not version 1)
 
 - Small on-device AI: learn habits (start cooling before the owner comes in), guess "sleeping" vs "active" from radar pattern, light, and time.
-- Telegram bot with AI chat.
+- AI chat assistant. The team agreed in principle on 27 December 2026; it is not designed or started. An AC command from a chat would need a confirmation by the person and pass the same safety gate.
 - Certified smart plug for 220V devices without a remote.
 - Separate camera device (ESP32-S3 CAM with OV3660).
 - STM32 as a sensor co-processor.

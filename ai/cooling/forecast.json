@@ -1,0 +1,182 @@
+{
+ "format_version": 1,
+ "name": "This room before, with the average curve for a new room: the forecast learns an average curve from other homes and then learns from the room itself.",
+ "credit": {
+  "data": "Wang, Y., Schwede, D., Pham, T. H. H., Hoa, N. T., Binh, P. T., Thang, N. C. and Stergiaropoulos, K. (2024). 15-minute measurement datasets from 49 residential apartments in hot and humid climates for hygrothermal building simulation and occupant behavior studies. Mendeley Data, v2.",
+  "source": "https://doi.org/10.17632/s9wkdww94w.2",
+  "licence": "CC BY 4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "changes": "Cleaned and cut into AC sessions. Only summaries over homes are kept: the average curve, the range widths and the results of the minutes rule. The authors do not endorse this project."
+ },
+ "learned_from_homes": 48,
+ "horizons_min": [
+  15,
+  30,
+  60
+ ],
+ "sessions_remembered": 3,
+ "max_minutes_since_on": 60,
+ "max_reading_gap_min": 15,
+ "average_curve": {
+  "15": {
+   "minutes": [
+    0.0,
+    15.0,
+    30.0,
+    45.0,
+    60.0
+   ],
+   "change_c": [
+    -0.9564454130461907,
+    -0.4418188059584311,
+    -0.24359096741121314,
+    -0.14188488963395643,
+    -0.125546410878803
+   ]
+  },
+  "30": {
+   "minutes": [
+    0.0,
+    15.0,
+    30.0,
+    45.0,
+    60.0
+   ],
+   "change_c": [
+    -1.398264219004622,
+    -0.6886697306056818,
+    -0.3924105536357887,
+    -0.2731534609886957,
+    -0.1970070798745939
+   ]
+  },
+  "60": {
+   "minutes": [
+    0.0,
+    15.0,
+    30.0,
+    45.0,
+    60.0
+   ],
+   "change_c": [
+    -1.7901000850992501,
+    -0.9666241853028366,
+    -0.5875484631224693,
+    -0.39792501967673616,
+    -0.31532518242634194
+   ]
+  }
+ },
+ "range": {
+  "out_of_10": 8,
+  "widths": {
+   "15": {
+    "0": 0.360338,
+    "1-2": 0.4,
+    "3+": 0.4
+   },
+   "30": {
+    "0": 0.580314,
+    "1-2": 0.6,
+    "3+": 0.5667
+   },
+   "60": {
+    "0": 0.752713,
+    "1-2": 0.8,
+    "3+": 0.8
+   }
+  }
+ },
+ "minutes_left": {
+  "not_before_min": 10,
+  "within_min": 60,
+  "targets": [
+   {
+    "drop_up_to_c": 1.0,
+    "limits_out_of_10": null
+   },
+   {
+    "drop_up_to_c": 2.0,
+    "limits_out_of_10": null
+   }
+  ]
+ },
+ "minutes_rule": {
+  "decided_on": "Hanoi homes, each predicted by what the other groups showed (test A)",
+  "widths_tried_out_of_10": [
+   5,
+   8,
+   9
+  ],
+  "needed_share_right": 0.75,
+  "right_within_min": 10,
+  "not_before_min": 10,
+  "within_min": 60,
+  "tried_on_test_a": {
+   "1": {
+    "5": {
+     "moments": 26637,
+     "shown": 2201,
+     "shown_share": 0.0701,
+     "shown_share_from_10": 0.0881,
+     "right_share": 0.3706,
+     "left_out": 201,
+     "never_reached": 330,
+     "homes": 40
+    },
+    "8": {
+     "moments": 26637,
+     "shown": 892,
+     "shown_share": 0.0256,
+     "shown_share_from_10": 0.0322,
+     "right_share": 0.3548,
+     "left_out": 69,
+     "never_reached": 76,
+     "homes": 30
+    },
+    "9": {
+     "moments": 26637,
+     "shown": 471,
+     "shown_share": 0.0118,
+     "shown_share_from_10": 0.0148,
+     "right_share": 0.4026,
+     "left_out": 32,
+     "never_reached": 30,
+     "homes": 19
+    }
+   },
+   "2": {
+    "5": {
+     "moments": 26637,
+     "shown": 293,
+     "shown_share": 0.0065,
+     "shown_share_from_10": 0.0082,
+     "right_share": 0.2479,
+     "left_out": 40,
+     "never_reached": 56,
+     "homes": 11
+    },
+    "8": {
+     "moments": 26637,
+     "shown": 107,
+     "shown_share": 0.0026,
+     "shown_share_from_10": 0.0033,
+     "right_share": 0.4551,
+     "left_out": 14,
+     "never_reached": 13,
+     "homes": 6
+    },
+    "9": {
+     "moments": 26637,
+     "shown": 33,
+     "shown_share": 0.0006,
+     "shown_share_from_10": 0.0008,
+     "right_share": 0.6154,
+     "left_out": 4,
+     "never_reached": 3,
+     "homes": 3
+    }
+   }
+  }
+ }
+}
