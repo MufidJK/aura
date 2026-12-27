@@ -894,6 +894,65 @@ pio test -e native
 
 What is tested and how to add a test: [test/README.md](test/README.md).
 
+## Firmware releases
+
+A firmware release is a GitHub release that a device can install over the internet (design: [OTA.md](../docs/design/OTA.md)). The workflow `firmware-release` ([.github/workflows/firmware-release.yml](../.github/workflows/firmware-release.yml)) builds it without `secrets.h`, signs it, and adds `aura-firmware-<version>.bin` to the release.
+
+> **Do not publish a firmware release before step 4 of the design is done** ([OTA.md](../docs/design/OTA.md) section 8). A released firmware is built without `secrets.h`, and the firmware cannot read the MQTT login from anywhere else yet, so it **cannot reach the broker**.
+
+### Make the signing key (once, by the maintainer)
+
+The private key is what makes a device accept a file. It must be made **outside** the repository and never come into it, into a chat, or into a screenshot. In Git Bash:
+
+```bash
+mkdir /c/aura-ota-key
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /c/aura-ota-key/ota-private.pem
+openssl pkey -in /c/aura-ota-key/ota-private.pem -pubout -out /c/aura-ota-key/ota-public.pem
+```
+
+If `mkdir` says that the folder exists, **stop**: the next command would replace a key that may already be in use.
+
+- `ota-private.pem` is the secret. It has no password, so keep it only where this section says.
+- `ota-public.pem` is not secret. It goes into the firmware in step 4.
+
+### Store it on GitHub
+
+1. Copy the private key to the clipboard:
+
+   ```bash
+   clip < /c/aura-ota-key/ota-private.pem
+   ```
+
+2. On GitHub, open Settings > Secrets and variables > Actions > New repository secret. The name is `AURA_OTA_SIGNING_KEY`. Paste the whole text, with its `BEGIN` and `END` lines, and save.
+3. Empty the clipboard. If the clipboard history of Windows is on (**Win + V**), delete the entry there too.
+
+   ```bash
+   clip < /dev/null
+   ```
+
+4. Keep **one backup** of `ota-private.pem` outside GitHub and not on this laptop, for example as a file in your password manager or on a USB stick that you keep in a safe place.
+
+**If the key is lost** (the secret and the backup), no device accepts a new file: the next update needs USB, with a new public key. **If somebody else learns it**, make a new one and update the devices over USB.
+
+### Publish a release
+
+Only after step 4. Any member may approve a release, and Mufid must know about it ([OTA.md](../docs/design/OTA.md) section 9).
+
+1. In a pull request, set `kFirmwareVersion` in [src/app/app_config.h](src/app/app_config.h) to the new version, for example `0.3.0` without `-dev`. It must be higher than the version on the devices, and higher than a version that failed. Merge it.
+2. Check the version on `main`:
+
+   ```bash
+   git checkout main
+   git pull
+   grep "kFirmwareVersion\[\]" firmware/src/app/app_config.h
+   ```
+
+3. On GitHub, open Releases > Draft a new release. Make the new tag `firmware-v0.3.0` with the target `main`. The tag has exactly this form: three numbers, nothing after them.
+4. **Untick "Set as the latest release"**, so that the app download stays on top of the Releases page. Do not tick "Set as a pre-release": the app does not offer pre-releases.
+5. Publish. In the Actions tab, watch the run `firmware-release`. After some minutes the release has the file `aura-firmware-0.3.0.bin`, and the app offers the version.
+
+If the run fails, the release has no file and the app ignores it. After a mistake in a setting (for example a missing secret), use **Re-run failed jobs**. After a mistake in the code or the tag, delete the release and its tag, fix it, and publish again.
+
 ## Libraries
 
 Used by `test-block3`, `test-block4`, `test-block6`, `test-block7`, and `aura` (every library below except IRremoteESP8266, which only `test-block6` and `aura` use, and WiFiManager and ArduinoJson, which only `aura` uses; ArduinoJson is also used by the host unit tests). Versions are pinned in `platformio.ini` and upgraded only in their own PR.

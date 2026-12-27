@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Agreed, 27 December 2026** (section 9). Nothing runs on a device yet |
+| Status | **Agreed, 27 December 2026**; questions 7 and 8 of section 9 are open. Nothing runs on a device yet |
 | Covers | PRD FR-20 and SR-11, and open decision 6 of [ARCHITECTURE.md](ARCHITECTURE.md) section 12 |
 | Written for | Mufid, Raden, Faiz |
 
@@ -41,7 +41,7 @@ One last upload with USB is needed first, because the firmware on the device tod
 | Somebody else offers a firmware file | Every file is signed. The device holds only the public key and refuses any other file |
 | Somebody starts an update | Broker login **and** the update password (SR-11) |
 | The password is read on the way | It is never sent. All members can read the messages of the device, so the app sends a proof instead: HMAC-SHA256 of the device ID, the version, and the command ID, with the password as the key |
-| An old command is sent again | Only a version higher than the running one is accepted, and also higher than the last version that failed its trial. One case is left: after a trial that ended only because there was no connection, an old command can start the same version again. That version is signed and approved, so the harm is one more restart |
+| An old command is sent again | Only a version higher than the running one is accepted, and also higher than the last version that failed its trial. The device does not remember command IDs, so a command with a right proof that did not change the firmware can be sent again later by another member with a broker login: it was refused (for example AC on, IR busy, or an update running), the download failed, or the trial ended only because there was no connection or no power. The harm is small: it can only install a signed release that is newer than the running one |
 | The command points to another server | The command has only a version number. The address is fixed in the firmware |
 | The download is changed on the way | HTTPS with certificate check, and the signature |
 | A secret is inside the public file | The release build has no `secrets.h` (next paragraph) |
@@ -74,9 +74,9 @@ The new firmware must do all of this within **5 minutes**, or the device restart
 
 - `loop()` runs without a restart;
 - no sensor is in error that worked before the update;
-- WiFi and MQTT are connected.
+- WiFi and MQTT connect at least once.
 
-The connection is part of the test on purpose: firmware that cannot connect could never be repaired from far away. If the internet goes down in those 5 minutes, the device also goes back. That does no harm, and the same version can be tried again, because only a version that crashed or broke a sensor is remembered as failed. A power cut during the trial also brings back the old firmware.
+The connection is part of the test on purpose: firmware that cannot connect could never be repaired from far away. If the internet is down for all of those 5 minutes, the device also goes back. That does no harm, and the same version can be tried again, because only a version that crashed or broke a sensor is remembered as failed. A power cut during the trial also brings back the old firmware.
 
 After going back, the device takes a repaired firmware over the internet as usual, without USB. The repaired one gets a higher number: when 0.3.0 failed, 0.3.1 can be installed.
 
@@ -88,7 +88,7 @@ Checked in the pinned toolchain and in a build of 27 December 2026:
 
 - The flash has two firmware slots of 6.25 MB. The firmware is 1.5 MB, so the flash layout does not change.
 - The bootloader can go back to the old slot. By default the Arduino core accepts new firmware at once, so the trial needs `verifyRollbackLater()`.
-- The `Update` library checks signatures, and the core has a tool to sign files (`bin_signing.py`).
+- The `Update` library checks signatures, and the core has a tool to sign files (`bin_signing.py`). The check is only there when the firmware is built with the flag `UPDATE_SIGN`, which step 4 must add.
 - GitHub sends the download on to a second server with another certificate authority, so the device needs the certificate bundle of ESP-IDF, not one fixed certificate.
 
 Not checked yet: memory use with two encrypted connections at the same time, the time of a download, and how flash writes affect the radar and the IR signal.
@@ -98,9 +98,9 @@ Not checked yet: memory use with two encrypted connections at the same time, the
 | Step | What | Needs the device |
 |---|---|---|
 | 1 | Rules, proof, version check, and trial as plain C++ with unit tests. **Written** in `firmware/lib/aura_ota/`, not connected in `main.cpp` | No |
-| 2 | MQTT messages in SCHEMA.md, the update screen in the app, and the simulated device | No |
-| 3 | GitHub workflow that builds and signs a firmware release. The Android workflow must skip these releases, because today it runs on every release | No |
-| 4 | Connect it in `main.cpp`, together with the AC sessions, after the OLED branch is merged | Yes: the last USB upload |
+| 2 | MQTT messages in SCHEMA.md, the update screen in the app, and the simulated device. **Written** | No |
+| 3 | GitHub workflow that builds and signs a firmware release, and the Android workflow skips these releases. **Written** in `.github/workflows/firmware-release.yml`, not run on a real release yet. The signing key is not made yet ([firmware/README.md](../../firmware/README.md), section "Firmware releases") | No |
+| 4 | Connect it in `main.cpp`, together with the AC sessions, after the OLED branch is merged. No firmware release is published before this step is done, because a released firmware cannot reach the broker yet | Yes: the last USB upload |
 | 5 | Tests on the real device, with a USB cable ready | Yes |
 
 Tests of step 5, all with somebody next to the device: a normal update; a file with a wrong signature; a wrong password; power off during the download; power off during the trial; firmware that cannot connect; a repaired version after a failed one; the AC-off button during a download.
@@ -115,3 +115,5 @@ Tests of step 5, all with somebody next to the device: a normal update; a file w
 | 4 | Does a password that is proven, not sent, meet SR-11? | **Decided (27 Dec 2026):** yes | Raden |
 | 5 | Who may know the update password? | **Decided (27 Dec 2026):** Mufid and Raden | Mufid |
 | 6 | Must Raden approve each firmware release before it is published? | **Decided (27 Dec 2026):** no, so that nobody has to wait. Any member may approve a release, and Mufid must know about it | Raden |
+| 7 | What happens when somebody turns the AC on during the download? | **Open.** Proposal: the download continues, and the restart waits until the AC is off | Raden |
+| 8 | When the trial fails while the AC is on, the device restarts into the old firmware anyway, and AURA no longer knows the state of the AC. Is that acceptable? | **Open** | Raden |

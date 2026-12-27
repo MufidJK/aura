@@ -1,0 +1,172 @@
+# Builds and signs a firmware release, for the update over the internet (docs/design/OTA.md).
+# It runs when a release with a tag firmware-v<major>.<minor>.<patch> is published, and adds
+# aura-firmware-<version>.bin to that release. Releases with other tags are of the app, and
+# android.yml builds them.
+# How to make the signing key and publish a release: firmware/README.md, section "Firmware
+# releases".
+name: firmware-release
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+
+# A release is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build and sign
+    if: startsWith(github.event.release.tag_name, 'firmware-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      # The first two steps need no files, so a wrong tag or a forgotten secret is clear at once.
+      # The tag is text from outside: it reaches the script only through env.
+      - name: Check the tag
+        id: tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          number='(0|[1-9][0-9]{0,2})'
+          if ! [[ "$TAG" =~ ^firmware-v$number\.$number\.$number$ ]]; then
+            echo "::error::A firmware tag is firmware-v<major>.<minor>.<patch>, for example firmware-v0.3.0: numbers of at most 3 digits, no leading zero, nothing after them."
+            exit 1
+          fi
+          echo "version=${TAG#firmware-v}" >> "$GITHUB_OUTPUT"
+
+      # Only "true" or "false" reaches this step. The signing step alone reads the key.
+      - name: Check that the signing key is there
+        env:
+          HAS_KEY: ${{ secrets.AURA_OTA_SIGNING_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::error::The secret AURA_OTA_SIGNING_KEY is missing. See firmware/README.md, section Firmware releases."
+            exit 1
+          fi
+
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check that the version of the firmware is the one of the tag
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          in_code=$(sed -n 's/^constexpr char kFirmwareVersion\[\] = "\([^"]*\)";.*/\1/p' firmware/src/app/app_config.h)
+          if [ "$in_code" != "$VERSION" ]; then
+            echo "::error::The tag is for version $VERSION, but kFirmwareVersion in firmware/src/app/app_config.h is \"$in_code\"."
+            exit 1
+          fi
+
+      # A release file is public. Built with secrets.h it would give away the broker login.
+      - name: Check that there is no secrets.h
+        run: |
+          if [ -e firmware/src/app/secrets.h ]; then
+            echo "::error::firmware/src/app/secrets.h exists. A released firmware is built without it."
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # No cache in this workflow, on purpose: a release is built from fresh downloads.
+      - name: Install PlatformIO
+        run: pip install "https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.2.1.zip"
+
+      - name: Run native unit tests
+        working-directory: firmware
+        run: pio test -e native
+
+      - name: Build the firmware
+        working-directory: firmware
+        run: pio run -e aura
+
+      - name: Install the package that the signing tool needs
+        run: pip install "cryptography==51.0.1"
+
+      # The only step that reads the key. It writes the signed file and the public key.
+      - name: Sign the firmware
+        env:
+          SIGNING_KEY: ${{ secrets.AURA_OTA_SIGNING_KEY }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          key="$RUNNER_TEMP/ota-signing-key.pem"
+          public="$RUNNER_TEMP/ota-public.pem"
+          trap 'rm -f "$key"' EXIT
+          umask 077
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          if ! openssl pkey -in "$key" -passin pass: -pubout -out "$public"; then
+            echo "::error::AURA_OTA_SIGNING_KEY is not a private key in PEM form without a passphrase."
+            exit 1
+          fi
+          if ! openssl pkey -pubin -in "$public" -noout -text | grep -q "prime256v1"; then
+            echo "::error::AURA_OTA_SIGNING_KEY is not an ECDSA P-256 key."
+            exit 1
+          fi
+          python "$HOME/.platformio/packages/framework-arduinoespressif32/tools/bin_signing.py" \
+            --bin firmware/.pio/build/aura/firmware.bin \
+            --key "$key" \
+            --out "$RUNNER_TEMP/aura-firmware-$VERSION.bin" \
+            --hash sha256
+
+      # Not with "bin_signing.py --verify": it ends without an error also when the signature is
+      # wrong. This reads the file as the device does (Updater_Signing.cpp of the Arduino core):
+      # the firmware, then 512 bytes that start with the signature, whose second byte gives its
+      # length, filled up with zeros.
+      - name: Check the signature
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          built=firmware/.pio/build/aura/firmware.bin
+          signed="$RUNNER_TEMP/aura-firmware-$VERSION.bin"
+          size=$(stat -c %s "$built")
+          if [ "$(stat -c %s "$signed")" -ne $((size + 512)) ] || ! cmp -s -n "$size" "$built" "$signed"; then
+            echo "::error::The signed file is not the built firmware followed by 512 bytes of signature."
+            exit 1
+          fi
+          tail -c 512 "$signed" > "$RUNNER_TEMP/signature.block"
+          length=$(od -An -tu1 -j1 -N1 "$RUNNER_TEMP/signature.block")
+          head -c $((length + 2)) "$RUNNER_TEMP/signature.block" > "$RUNNER_TEMP/signature.der"
+          if ! head -c "$size" "$signed" | openssl dgst -sha256 -verify "$RUNNER_TEMP/ota-public.pem" -signature "$RUNNER_TEMP/signature.der"; then
+            echo "::error::The signature of the signed file is wrong."
+            exit 1
+          fi
+
+      - name: Keep the signed file for the next job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware
+          path: ${{ runner.temp }}/aura-firmware-${{ steps.tag.outputs.version }}.bin
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: add the file to the release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Adds the signed file to the release.
+    steps:
+      - name: Get the signed file
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firmware
+
+      - name: Add the file to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: gh release upload "$TAG" "aura-firmware-$VERSION.bin" --clobber
