@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | Status | **Proposed.** Decisions marked Decided were made by the team; the rest is for review. |
-| Last updated | 24 December 2026 |
+| Last updated | 27 December 2026 |
 | Owner | Mufid (software) |
-| Message contract | [SCHEMA.md](../specs/SCHEMA.md), **version 0.3** |
+| Message contract | [SCHEMA.md](../specs/SCHEMA.md), **version 0.4** |
 | Visual design | [dashboard/DESIGN.md](../../dashboard/DESIGN.md) |
 
 How the dashboard works, how it stays safe, and in which order it is built. Labels are the same as in [ARCHITECTURE.md](ARCHITECTURE.md): **Decided**, **Proposed**, **Open**.
@@ -85,11 +85,13 @@ The screens talk to a `Transport` interface, not to MQTT, so a move from A to B 
 
 ```text
 dashboard/
-  src/contract/     SCHEMA v0.3 as code: topics, message checks, reasons. Pure.
+  src/contract/     SCHEMA v0.4 as code: topics, message checks, reasons. Pure.
   src/device/       Device state: one pure reducer, plus the rules "is it fresh?" and
                     "what may the AC button do now?". Pure.
   src/radar/        The data of the Radar page: types, from a message to a frame, the history of
                     2 minutes, and which state the page shows. Pure.
+  src/forecast/     The cooling forecast (PRD FR-21): the calculation tested in ai/cooling, and
+                    when the Kamar page may show it. Pure.
   src/connection/   Transport interface, the MQTT transport, broker address rules.
   src/session/      Login, logout, where the credentials are kept, and when to ask for
                     live radar data.
@@ -115,6 +117,7 @@ Everything that arrives is checked against the schema first. A message that does
 | `cmd/result` | no | Matched to the command by `id`. |
 | `config/current` | yes | The settings that are really in use. |
 | `radar/setup` | yes | The limits and settings of the radar, read-only. Without this message the firmware does not know `radar_live`. |
+| `cooling` | yes | The last 3 AC sessions, for the cooling forecast on the Kamar page. Without this message the page does not mention the forecast. |
 | `radar/live` | no, every 1 s on request | Only for the Radar page. It has its own way to that page, so the rest of the app is not drawn again. A retained one is ignored, because its age is not known. |
 
 Rules:
@@ -122,6 +125,7 @@ Rules:
 - **Freshness.** A reading is live for 90 s (six telemetry messages). After that, or when the device is offline, the value stays on screen but is marked as the last known value, with its time.
 - **Time.** The arrival time decides freshness. `ts` is used for display, and may be `null` when the device clock is not set.
 - **Missing sensor.** `null` or `ok: false` shows "sensor error", never `0`. The outlet probe is optional: when it was never seen working, it is left out.
+- **Cooling forecast.** Only while the AC is on and the data is live. The minutes since the AC turned on are counted with the clock of the device, never of the phone. It is information only: no button and no setting depends on it.
 - **AC truth.** `ac.confirmed: false` means AURA knows what it sent, not what the AC did. The screen says so.
 - **Compressor countdown.** Start from `compressor_wait_s` and count down on the screen. For a retained `state`, subtract the time since `ts` if `ts` is known. The countdown is only a display; the device decides.
 - **Presence.** `leaving` is shown as "nobody detected, waiting", not as "empty". When the radar does not work (`radar.ok: false`), `leaving` and `empty` are shown as "not known".
@@ -211,6 +215,7 @@ topic write aura/aura-01/cmd/result
 topic write aura/aura-01/config/current
 topic write aura/aura-01/radar/live
 topic write aura/aura-01/radar/setup
+topic write aura/aura-01/cooling
 topic read aura/aura-01/cmd
 topic read aura/aura-01/config
 
@@ -259,7 +264,7 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 
 ## 13. Sources
 
-- [SCHEMA.md](../specs/SCHEMA.md) v0.3, [PRD.md](../specs/PRD.md), [ARCHITECTURE.md](ARCHITECTURE.md)
+- [SCHEMA.md](../specs/SCHEMA.md) v0.4, [PRD.md](../specs/PRD.md), [ARCHITECTURE.md](ARCHITECTURE.md)
 - [MQTT.js README](https://github.com/mqttjs/MQTT.js/blob/main/README.md), [Vite server options](https://vite.dev/config/server-options), [Vite env variables](https://vite.dev/guide/env-and-mode)
 - [EMQX Cloud default authorization](https://docs.emqx.com/en/cloud/latest/deployments/default_authz.html)
 - Tests on 22 December 2026 with MQTT.js 5.18.0, Mosquitto 2.0.18, and Chromium

@@ -146,6 +146,42 @@ test('the outlet probe is shown only when it has worked', () => {
   expect(screen.getByText('14,5 °C')).toBeTruthy()
 })
 
+describe('cooling forecast', () => {
+  const minutesOn = (minutes: number, sessions = 3): Step[] => [
+    online,
+    telemetry(),
+    acState(),
+    ['cooling', { ...fx.cooling, on_ts: TS - minutes * 60, sessions: Array(sessions).fill(fx.cooling.sessions[0]) }, true],
+  ]
+  const readings = () => region('Suhu kamar')
+  test('the temperature in 30 minutes, called an estimate, with its range', () => {
+    show(minutesOn(20))
+    expect(readings().getByText('Perkiraan 30 menit lagi')).toBeTruthy()
+    expect(readings().getByText('Sekitar 27,7 °C')).toBeTruthy()
+    expect(readings().getByText('Kisaran 27,1 sampai 28,3 °C')).toBeTruthy()
+  })
+  test('a new room: how many sessions it has seen, and no number', () => {
+    show(minutesOn(20, 1))
+    expect(readings().getByText('AURA masih belajar kamar ini, baru 1 dari 3 sesi AC.')).toBeTruthy()
+    expect(page()).not.toMatch(/Sekitar|Kisaran/)
+  })
+  test('the first 10 minutes: when it comes, and no number', () => {
+    show(minutesOn(4))
+    expect(readings().getByText('Muncul 10 menit setelah AC menyala.')).toBeTruthy()
+    expect(page()).not.toMatch(/Sekitar|Kisaran/)
+  })
+  test('older firmware, an AC that is off, or no connection: not mentioned', () => {
+    show([online, telemetry(), acState()])
+    expect(page()).not.toContain('Perkiraan')
+    cleanup()
+    show([...minutesOn(20), acState({ power: 'off' })])
+    expect(page()).not.toContain('Perkiraan')
+    cleanup()
+    show(minutesOn(20), { connection: 'reconnecting' })
+    expect(page()).not.toContain('Perkiraan')
+  })
+})
+
 describe('presence', () => {
   const radar = (r: object) => ({ radar: { target: 'none', moving_cm: null, still_cm: null, ok: true, ...r } })
   test('a still person: sentence and dot', () => {

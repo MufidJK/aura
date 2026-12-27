@@ -1,4 +1,4 @@
-/** Example messages from SCHEMA v0.3, for tests only. */
+/** Example messages from SCHEMA v0.4, for tests only. */
 export const online = { v: 1, online: true, fw: '0.1.0', ts: 1798790400 }
 export const offline = { v: 1, online: false }
 export const telemetry = {
@@ -86,3 +86,16 @@ export const radarSetupUnknown = {
   still_limits: null,
   unoccupied_s: null,
 }
+/** The same message as in the firmware test `test_cooling_is_the_schema_example`. */
+export const cooling = {
+  v: 1,
+  on_ts: 1798790400,
+  step_min: 5,
+  sessions: [
+    [31.6, 31.3, 31, 30.7, 30.4, 30.1, 29.8, 29.5, 29.2, 28.9, 28.6, 28.3, 28, 27.7, 27.4, 27.1, 26.8, 26.5, 26.2],
+    [31.6, 31.3, 31, 30.7, 30.4, 30.1, 29.8],
+    [31.6, 31.3, null, 30.7, 30.4, 30.1, 29.8],
+  ],
+}
+/** A new device: no session yet, and none is running. */
+export const coolingNew = { v: 1, on_ts: null, step_min: 5, sessions: [] }

@@ -40,6 +40,7 @@ describe('publish', () => {
     ['aura/aura-01/cmd/result', false],
     ['aura/aura-01/radar/live', false],
     ['aura/aura-01/radar/setup', false],
+    ['aura/aura-01/cooling', false],
     ['aura/aura-01/cmd', true],
     ['aura/aura-01/config', true],
   ])('member on %s: %s', async (topic, allowed) => {
@@ -49,6 +50,7 @@ describe('publish', () => {
     ['aura/aura-01/telemetry', true],
     ['aura/aura-01/radar/live', true],
     ['aura/aura-01/radar/setup', true],
+    ['aura/aura-01/cooling', true],
     ['aura/aura-01/cmd', false],
     ['aura/aura-02/telemetry', false],
     ['aura/aura-02/radar/live', false],

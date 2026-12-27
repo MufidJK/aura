@@ -117,6 +117,9 @@ Kejadian terakhir
 | Setting waiting | The changed control shows the new choice, "Menyimpan" is under the title "Alat", and all three are locked until `config/current` answers. |
 | Setting refused, or no answer | The controls go back to the settings in use, and the line under "Alat" says so. |
 | Settings not here yet | "Menunggu setelan dari alat", no controls. |
+| Cooling forecast, AC on | One row under the temperature, over the full width: "Perkiraan 30 menit lagi", the number like the other readings, and its range in `muted-foreground`. No card, no icon, no color, and never the words "AI" or "yakin". |
+| Cooling forecast, no number yet | The same row with a sentence in place of the number: AURA is still learning this room, or the first 10 minutes. |
+| Cooling forecast, nothing to say | No row: AC off, old data, older firmware, or more than 60 minutes after the AC turned on. |
 | Radar: numbers are missing | A box with a 1 px `control` outline, radius 12 px, no fill, and the `Info` icon, above all numbers: a title and what to do. Not amber and not red, because the text says how serious it is. It cannot be closed. Only the first of the next four rows that fits is shown. Not connected or offline: no box, the banner says it. |
 | Radar: old firmware | 5 s online without the settings of the radar, or the device refused: "Alat perlu diperbarui". |
 | Radar: waiting | No data yet, or none for 5 s: "Menunggu data radar". |
@@ -165,6 +168,8 @@ UI text is **Indonesian** (the only part of the repository that is not English),
 | Tersimpan di alat. Berlaku untuk semua anggota. | Sukses |
 | Alat perlu diperbarui. Firmware di alat belum bisa mengirim data radar. Perbarui firmware lewat kabel USB. | Unsupported command |
 | Radar bermasalah. Alat tidak menerima data dari radar. Cek kabel dan daya 5V radar. | ok: false, Tidak terdeteksi |
+| Sekitar 25,2 °C. Kisaran 24,6 sampai 25,8 °C | Akan 25,2 °C, 80% yakin |
+| AURA masih belajar kamar ini, baru 1 dari 3 sesi AC. | Data belum cukup |
 | Tidak terdeteksi | 0,00 m |
 | Orang diam per zona | Static energy per gate |
 

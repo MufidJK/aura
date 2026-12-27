@@ -7,6 +7,7 @@ import type { AcCommand } from '@/device/control.ts'
 import type { DeviceState } from '@/device/reduce.ts'
 import { FRESH_MS, lastDataAt, presenceView, readings, telemetryFreshness } from '@/device/selectors.ts'
 import type { Status } from '@/device/status.ts'
+import { coolingView } from '@/forecast/view.ts'
 import { formatMoment } from '@/text/format.ts'
 import { text } from '@/text/id.ts'
 
@@ -36,7 +37,12 @@ export function RoomScreen({ status, connected, connectedAt, device, command, no
 
   return (
     <div className="grid gap-6 wide:grid-cols-[3fr_2fr] wide:grid-rows-[auto_1fr] wide:gap-x-14">
-      <ReadingsPanel readings={readings(device)} live={freshness !== 'stale'} note={note} />
+      <ReadingsPanel
+        readings={readings(device)}
+        cooling={coolingView(device, now, connected)}
+        live={freshness !== 'stale'}
+        note={note}
+      />
       <AcPanel
         device={device}
         command={command}

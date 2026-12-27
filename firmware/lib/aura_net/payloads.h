@@ -1,6 +1,6 @@
-// The JSON messages the device publishes (SCHEMA.md v0.3): status, telemetry, state,
-// event, cmd/result, config/current, radar/live, and radar/setup. Plain C++ with no
-// Arduino headers (it uses ArduinoJson, which is header-only), so it can be unit-tested
+// The JSON messages the device publishes (SCHEMA.md v0.4): status, telemetry, state,
+// event, cmd/result, config/current, radar/live, radar/setup, and cooling. Plain C++ with
+// no Arduino headers (it uses ArduinoJson, which is header-only), so it can be unit-tested
 // on a computer.
 //
 // Every builder takes plain values and writes the JSON into a buffer of the caller.
@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 #include "ac_types.h"
+#include "cooling_history.h"
 #include "presence.h"
 
 // Large enough for the largest message (a telemetry message is about 260 bytes).
@@ -175,3 +176,15 @@ struct RadarSetupData {
   uint16_t unoccupiedS;
 };
 bool buildRadarSetup(const RadarSetupData &data, char *out, size_t size);
+
+// --- cooling (retained) ---
+
+struct CoolingData {
+  // When the AC of the session that is running now turned on. Not valid: no session is
+  // running, or the clock is not set.
+  Timestamp onTs;
+  CoolingHistory history;
+};
+// {"v":1,"on_ts":1798790400,"step_min":5,"sessions":[[31.6,31.0,null, ...], ...]}
+// A session that ended early is sent without the missing temperatures at its end.
+bool buildCooling(const CoolingData &data, char *out, size_t size);

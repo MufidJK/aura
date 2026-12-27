@@ -62,6 +62,13 @@ describe('radar', () => {
     expect(connectionLost(known).radarSetup).toEqual(fx.radarSetup)
     expect(play([[msg('radar/setup', fx.radarSetupUnknown)]], known).radarSetup).toEqual(fx.radarSetupUnknown)
   })
+  test('the last AC sessions: null for older firmware, and kept when the connection is lost', () => {
+    expect(initialDeviceState.cooling).toBeNull()
+    const known = play([[msg('cooling', fx.cooling), T0, true]])
+    expect(known.cooling).toEqual(fx.cooling)
+    expect(connectionLost(known).cooling).toEqual(fx.cooling)
+    expect(play([[msg('cooling', fx.coolingNew)]], known).cooling).toEqual(fx.coolingNew)
+  })
   test('a live message is not part of the device state', () => {
     expect(play([[msg('radar/live', fx.radarLive)]])).toBe(initialDeviceState)
   })

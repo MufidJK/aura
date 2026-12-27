@@ -255,6 +255,7 @@ MQTT reconnects use an increasing delay so a dead broker does not keep the devic
 | WiFi credentials | Flash (provisioned) | Never in code or in the repository |
 | MQTT and OTA credentials | `secrets.h` at build time, or provisioned | `secrets.h` is git-ignored |
 | Settings (empty-room timeout, schedules, quiet mode) | Flash | Changeable from the app. Not stored yet: in RAM, lost at reset |
+| Last 3 AC sessions of the room (temperatures) | Flash (NVS, namespace `aura_cool`, key `sessions`, at most 116 bytes) | For the cooling forecast (PRD FR-21). A new session replaces the oldest. **Not connected in `main.cpp` yet.** The format is at the top of `firmware/lib/aura_cooling/cooling_history.h` |
 | Learned IR codes | Flash (NVS, namespace `aura_ir`, keys `on` and `off`) | Codes are not secret and may be exported to the repository. Not erased by `wifi forget yes`. The format is at the top of `firmware/lib/aura_ir_store/ir_record.h` |
 | Last AC off time | Flash | Needed so the 3-minute rule survives a quick reboot (Proposed) |
 

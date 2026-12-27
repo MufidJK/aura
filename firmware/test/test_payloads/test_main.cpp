@@ -1,8 +1,8 @@
 // Unit tests of the MQTT payloads of the device (lib/aura_net/payloads). Run on the
 // computer: pio test -e native
 //
-// SCHEMA.md v0.3: status, telemetry, state, event, cmd/result, config/current,
-// radar/live, radar/setup. Most messages are compared with the SCHEMA example AFTER
+// SCHEMA.md v0.4: status, telemetry, state, event, cmd/result, config/current,
+// radar/live, radar/setup, cooling. Most messages are compared with the SCHEMA example AFTER
 // PARSING (ArduinoJson compares objects without regard to key order), so the exact
 // order of keys does not matter. The two radar messages, and one telemetry message, are
 // compared as text.
@@ -895,6 +895,53 @@ void test_the_radar_messages_need_a_buffer_for_the_whole_message() {
   TEST_ASSERT_FALSE(buildRadarSetup(schemaRadarSetup(), nullptr, 100));
 }
 
+// --- cooling ---
+
+namespace {
+
+// Three sessions: a whole one, one that ended after 30 minutes, one with a missing value.
+CoolingData schemaCooling() {
+  CoolingData data = {};
+  data.onTs = kClockSet;
+  CoolingSession session = {};
+  for (size_t i = 0; i < kCoolingPoints; i++) session.tenthsC[i] = static_cast<int16_t>(316 - 3 * static_cast<int>(i));
+  addCoolingSession(data.history, session);
+  for (size_t i = 7; i < kCoolingPoints; i++) session.tenthsC[i] = kNoTemperature;
+  addCoolingSession(data.history, session);
+  session.tenthsC[2] = kNoTemperature;
+  addCoolingSession(data.history, session);
+  return data;
+}
+
+}  // namespace
+
+void test_cooling_is_the_schema_example() {
+  char out[kPayloadBufferSize];
+  TEST_ASSERT_TRUE(buildCooling(schemaCooling(), out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"v\":1,\"on_ts\":1798790400,\"step_min\":5,\"sessions\":["
+      "[31.6,31.3,31,30.7,30.4,30.1,29.8,29.5,29.2,28.9,28.6,28.3,28,27.7,27.4,27.1,26.8,26.5,26.2],"
+      "[31.6,31.3,31,30.7,30.4,30.1,29.8],"
+      "[31.6,31.3,null,30.7,30.4,30.1,29.8]]}",
+      out);
+}
+
+void test_cooling_without_a_running_session_or_any_session() {
+  char out[kPayloadBufferSize];
+  TEST_ASSERT_TRUE(buildCooling(CoolingData{}, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("{\"v\":1,\"on_ts\":null,\"step_min\":5,\"sessions\":[]}", out);
+}
+
+void test_the_largest_cooling_message_fits_the_buffer() {
+  CoolingData data = {};
+  data.onTs = {true, UINT32_MAX};
+  CoolingSession session = {};
+  for (int16_t &tenths : session.tenthsC) tenths = -101;
+  for (size_t i = 0; i < kCoolingSessionsKept; i++) addCoolingSession(data.history, session);
+  char out[kPayloadBufferSize];
+  TEST_ASSERT_TRUE(buildCooling(data, out, sizeof(out)));
+}
+
 void test_a_null_or_empty_buffer_fails() {
   char out[kPayloadBufferSize];
   DeviceStatusData status = {"0.1.0", kClockSet};
@@ -962,6 +1009,9 @@ int main(int, char **) {
   RUN_TEST(test_a_buffer_of_exactly_the_needed_size_works_and_one_byte_less_fails);
   RUN_TEST(test_every_builder_fails_on_a_buffer_that_is_too_small);
   RUN_TEST(test_the_radar_messages_need_a_buffer_for_the_whole_message);
+  RUN_TEST(test_cooling_is_the_schema_example);
+  RUN_TEST(test_cooling_without_a_running_session_or_any_session);
+  RUN_TEST(test_the_largest_cooling_message_fits_the_buffer);
   RUN_TEST(test_a_null_or_empty_buffer_fails);
   return UNITY_END();
 }

@@ -1,4 +1,4 @@
-// Simulated AURA device (SCHEMA v0.3): `npm run dev:device`. Only the keys and the timers
+// Simulated AURA device (SCHEMA v0.4): `npm run dev:device`. Only the keys and the timers
 // are here: device-simulator.ts knows how the device behaves, device-client.ts sends and receives.
 import { emitKeypressEvents } from 'node:readline'
 import { parseArgs } from 'node:util'
@@ -24,8 +24,9 @@ const KEYS = `Keys:
   m moving     s still     + farther   - nearer (50 cm)
   t temperature sensor error on/off
   r radar error on/off     z energies per zone on/off
-  v old firmware, without live radar data, on/off
+  v old firmware, without live radar data and without the forecast, on/off
   a AC on      f AC off    (like the button on the device)
+  p cooling forecast: the next situation (made up)
   i remote codes of the AC learned or not     n answer commands or stay silent
   settings menu on the device:
   1 automatic off on/off   2 next timeout     3 quiet mode on/off
@@ -93,6 +94,22 @@ function switchFirmware(): void {
   say(old ? 'old firmware: does not know radar_live' : 'new firmware: knows radar_live')
 }
 
+/** Earlier AC sessions, and the minutes since the AC turned on. */
+const COOLING_SITUATIONS = [
+  { sessions: 1, minutesOn: 20 },
+  { sessions: 3, minutesOn: 8 },
+  { sessions: 3, minutesOn: 20 },
+  { sessions: 3, minutesOn: 59 },
+]
+let coolingSituation = 0
+
+function nextCoolingSituation(): void {
+  const { sessions, minutesOn } = COOLING_SITUATIONS[coolingSituation++ % COOLING_SITUATIONS.length]!
+  device.send(simulator.setCooling(sessions, minutesOn, Date.now()))
+  sendTelemetry()
+  say(`forecast: ${sessions} earlier AC sessions, AC on for ${minutesOn} minutes`)
+}
+
 /** The settings menu on the device, or its serial console. */
 function changeSettings(change: Partial<Settings>): void {
   device.send(simulator.changeSettings(change, Date.now()))
@@ -129,6 +146,7 @@ const actions: Record<string, () => void> = {
   r: change('radar: switched between error and ok', () => device.send(simulator.toggleRadarError(Date.now()))),
   z: () => say(`radar: energies per zone ${simulator.toggleEnergies() ? 'on' : 'off'}`),
   v: switchFirmware,
+  p: nextCoolingSituation,
   a: () => pressAcButton('on'),
   f: () => pressAcButton('off'),
   i: () => say(`remote codes of the AC: ${simulator.toggleCodes() ? 'learned' : 'not learned'}`),

@@ -925,6 +925,7 @@ firmware/
     aura_clock/                      DS3231 clock (UTC) and the time command (WIB)
     aura_input/                      button debounce and long press
     aura_ir/                         IR code capture, learning, and send (IRremoteESP8266; device only)
+    aura_cooling/                    the last 3 AC sessions for the cooling forecast: recorder and format (plain C++, unit-tested) and the storage (device only). Not used by the program yet
     aura_ir_store/                   the learned codes in flash: the record format (plain C++, unit-tested) and the storage (device only)
     aura_light/                      BH1750 light sensor
     aura_net/                        WiFi, setup hotspot, NTP, and MQTT (device only), and the message code: topics, JSON, parsers (plain C++, unit-tested)
