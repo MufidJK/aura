@@ -20,23 +20,25 @@ def weighted_quantile(values, weights, share):
     return float(np.asarray(values)[order][np.searchsorted(reached, share - 1e-9)])
 
 
-def _width(errors):
+def _width(errors, coverage):
     return round(
-        weighted_quantile(errors["error"].to_numpy(), home_weights(errors["home"]), COVERAGE), 6
+        weighted_quantile(errors["error"].to_numpy(), home_weights(errors["home"]), coverage), 6
     )
 
 
-def learn_widths(errors):
+def learn_widths(errors, coverage=COVERAGE):
     """``{distance: {earlier sessions: width}}`` from ``home``, ``horizon``, ``earlier``, ``error``.
 
-    Every home counts the same. A group with no error takes the width of all groups.
+    ``coverage`` is the share of the errors the width should hold. Every home counts the
+    same. A group with no error takes the width of all groups.
     """
     widths = {}
     for horizon, at in errors.dropna(subset=["error"]).groupby("horizon"):
         groups = {name: part for name, part in at.groupby("earlier")}
-        everyone = _width(at)
+        everyone = _width(at, coverage)
         widths[str(horizon)] = {
-            name: _width(groups[name]) if name in groups else everyone for name in EARLIER_GROUPS
+            name: _width(groups[name], coverage) if name in groups else everyone
+            for name in EARLIER_GROUPS
         }
     return widths
 

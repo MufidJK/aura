@@ -325,7 +325,8 @@ def _sources(hashes):
     if locked:
         verdict = "matches" if locked[1] == readers.LOCKED_SHA256 else "differs from"
         text += (
-            f"\n\nThe Philippine file {verdict} the expected SHA-256. This code does not "
-            "extract, list or read it; it only hashes its bytes."
+            f"\n\nThe Philippine file {verdict} the expected SHA-256. The data stages do not "
+            "extract, list or read it; they only hash its bytes. Only the final exam reads it "
+            "([EXAM_REPORT.md](EXAM_REPORT.md))."
         )
     return text + "\n\n" + LOCKED_HISTORY

@@ -156,6 +156,7 @@ def test_the_locked_file_is_only_hashed_never_opened_as_data(data_dir, monkeypat
     assert not [name for name in opened if readers.LOCKED_NAME in name]
     assert hashlib.sha256(LOCKED_BYTES).hexdigest() in report
     assert "differs from the expected" in report
+    assert "Only the final exam reads it" in " ".join(report.split())
 
 
 def test_report_holds_no_path_from_this_computer(data_dir):

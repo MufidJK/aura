@@ -1,18 +1,23 @@
-# Cooling forecast: data, simple guesses and models (stages 1 to 4)
+# Cooling forecast: data, models, and the version we ship
 
 The goal of the whole feature: while the AC is on, the dashboard says how warm the room
 will be in 30 minutes and, when it is sure enough, how many minutes are left until the
-target temperature. The model will be trained only on public datasets. Nobody records
-any data.
+target temperature. Everything is learned from public datasets. Nobody records any data.
+The research is finished: see [What we ship](#what-we-ship). It gives the temperature, and
+it is never sure enough to give the minutes.
 
-So far this folder:
+This folder:
 
 1. turns two public datasets into one clean table and one list of "AC turned on" sessions
    ([DATA_REPORT.md](DATA_REPORT.md));
 2. builds the inputs a model may see at any moment of a session;
 3. measures how good simple guesses are ([BASELINE_REPORT.md](BASELINE_REPORT.md));
 4. trains three small models, chooses one by a fixed rule and tests whether it beats the
-   best simple guess ([MODEL_REPORT.md](MODEL_REPORT.md)).
+   best simple guess ([MODEL_REPORT.md](MODEL_REPORT.md));
+5. freezes the version that ships in [forecast.json](forecast.json) and decides by a fixed
+   rule when it may say "minutes left";
+6. runs the final exam once, on data that was kept aside
+   ([EXAM_PLAN.md](EXAM_PLAN.md), [EXAM_REPORT.md](EXAM_REPORT.md)).
 
 Nothing here is in the dashboard yet.
 
@@ -22,17 +27,18 @@ Nothing here is in the dashboard yet.
 |---|---|---|
 | [Hanoi, 49 apartments, every 15 min](https://data.mendeley.com/datasets/s9wkdww94w/2) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | training, and test A by apartment |
 | [RESIDE-AC, Hyderabad, 11 bedrooms, every 5 min](https://figshare.com/articles/dataset/16869439) | public download, no licence stated | **testing only** (test B) |
-| [Philippines, split air conditioners in classrooms and offices](https://data.mendeley.com/datasets/whc6r8w86g/1) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | **locked** final exam |
+| [Philippines, split air conditioners in classrooms and offices](https://data.mendeley.com/datasets/whc6r8w86g/1) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | final exam, after everything was frozen |
 
 **Hyderabad** has an empty licence field on figshare. It is used only for testing: nothing
 that ships in the dashboard is learned from it, and none of its data is republished.
 
-**Philippines.** This code does not extract, list or read the file. It only checks that it
-exists and records its SHA-256. Its rooms are classrooms and offices, not bedrooms. It is
-not a completely unseen exam: before this work, the column names and value ranges of 3 rooms
-were read to check the zip, and an early trial, separate from this code, trained and tested
-other models on this dataset (random forest at +30 minutes: 1.08 °C, average curve:
-1.31 °C). It is still a useful final exam, because no choice in this code is made with it.
+**Philippines.** Stages 1 to 5 do not read the file; they only check that it exists and
+record its SHA-256. Only the final exam reads it. Its rooms are classrooms and offices, not
+bedrooms. It was not a completely unseen exam: before this work, the column names and value
+ranges of 3 rooms were read to check the zip, and an early trial, separate from this code,
+trained and tested other models on this dataset (random forest at +30 minutes: 1.08 °C,
+average curve: 1.31 °C). It is still a useful final exam, because no choice in this code is
+made with it.
 
 No data file belongs in this repository: no raw file, no cleaned table, no sample rows.
 
@@ -75,10 +81,20 @@ You need Python 3.11 or newer and git. Run everything from the repository root.
    The last step takes a few minutes. The charts need `requirements-charts.txt`; without
    it the report is written without them.
 
+4. Freeze the version that ships, then, after `EXAM_PLAN.md` exists, run the exam:
+
+   ```bash
+   python -m cooling.freeze --out ai/cooling/out
+   python -m cooling.exam --data <folder with the archives> --out ai/cooling/out
+   ```
+
+   The exam was run once. Running it again repeats it; it does not make a new exam.
+
 `--out` must be outside the repository or in a folder that git ignores; other places
 inside the repository are refused. Besides the data files there, `prepare` rewrites
-`ai/cooling/DATA_REPORT.md`, `baselines` rewrites `ai/cooling/BASELINE_REPORT.md`, and
-`train` rewrites `CHOICE.json`, `MODEL_REPORT.md` and `charts/` in `ai/cooling`.
+`ai/cooling/DATA_REPORT.md`, `baselines` rewrites `ai/cooling/BASELINE_REPORT.md`,
+`train` rewrites `CHOICE.json`, `MODEL_REPORT.md` and `charts/` in `ai/cooling`, `freeze`
+rewrites `forecast.json` and `forecast_cases.json`, and `exam` rewrites `EXAM_REPORT.md`.
 
 ## Tests
 
@@ -90,7 +106,9 @@ The tests use small made-up tables and do not need the datasets. Tests marked `r
 are skipped unless `AURA_AI_DATA` points to the folder with the archives. Two of them take
 200 random examples of each dataset, change every raw value after "now", clean and search
 the sessions again, and expect the same inputs, and the same prediction from all three
-models.
+models. Another does the same with the complete shipped forecast. The exam is tested from
+start to end on made-up workbooks, and `test_frozen.py` checks every case of
+`forecast_cases.json`.
 
 ## Output
 
@@ -217,11 +235,56 @@ gain: M2 was 15 % better on Hanoi homes it had not seen, and 6 % better in Hyder
 | A, Hanoi homes never seen | 0.314 °C | 0.370 °C | 0.333 °C: met | 48 of 48 homes (25) |
 | B, Hyderabad | 0.396 °C | 0.420 °C | 0.378 °C: **not met** | 8 of 11 homes (6) |
 
-So the version to ship is **"this room before", with the average curve for a new room**. In
-the new country its range held the truth about 75 % of the time at +30 minutes, not the
-80 % it aims for. The details are in [MODEL_REPORT.md](MODEL_REPORT.md).
+So the version to ship is **"this room before", with the average curve for a new room**.
+The details are in [MODEL_REPORT.md](MODEL_REPORT.md). M1 did better than it in test B, but
+choosing M1 for that would be choosing by the test.
 
-For AURA this means keeping, for each room, a short record of the last 3 AC sessions.
+## What we ship
+
+**A forecast that learns an average curve from 48 homes and then learns from the room
+itself.** The temperature 15, 30 and 60 minutes ahead is the average change of the last 3 AC
+sessions of the room, from the same minute after the AC turned on. A room without them gets
+the average curve of the 48 Hanoi homes. Each temperature comes with a range that aims to
+hold the truth 8 times out of 10.
+
+**Minutes left are never shown.** The rule was: show a time only if at least 75 % of the
+shown times are right (within 10 minutes), decided on Hanoi. The best width reached 40 % for
+a target 1 °C below and 62 % for 2 °C below, and that 62 % rests on 33 shown times in 3 homes. Hanoi
+has a reading only every 15 minutes, which records the real moment late. That probably makes
+the rule harder to pass there; it was not changed afterwards.
+
+Error in °C at moments 10 to 24 minutes after the AC turned on:
+
+|  | Test A: Hanoi homes never seen | Test B: Hyderabad | Final exam: Philippines |
+| --- | --- | --- | --- |
+| Homes (exam: rooms) | 48 | 11 | 4 |
+| +15 min: this forecast / no change | 0.255 / 0.485 | 0.298 / 0.606 | 0.648 / 0.747 |
+| **+30 min: this forecast / no change** | **0.370 / 0.744** | **0.420 / 0.912** | **0.909 / 0.984** |
+| +60 min: this forecast / no change | 0.529 / 1.051 | 0.581 / 1.275 | 1.438 / 1.425 |
+| Range holds the truth at +30 min (aim 80 %) | 80 % | 75 % | 58 % |
+| Minutes left shown | never | never | never |
+
+- **Expect test A only in rooms like those it learned from.** In a new country the range
+  held about 75 % of the time instead of 80 % (test B), and in the exam's classrooms and
+  offices 58 %. The ranges were not widened.
+- **In the exam it was barely better than guessing "no change"**: 8 % at +30 minutes, and
+  slightly worse at +60. The average curve alone, which is all a new room has, did worse
+  than "no change" at +30 minutes there (1.040 against 0.984 °C).
+- The decision to ship was fixed before the exam and looks at +30 minutes only.
+
+**What the forecast does not know:** the heat outside, open doors, the people in the room,
+the set temperature, and whether the AC is broken.
+
+**Using it.** [`forecast(...)`](src/cooling/forecast.py) reads
+[forecast.json](forecast.json) (the average curve, the range widths and the rule for
+minutes left). It takes the minutes since the AC turned on, the temperature now, and the
+temperatures of the earlier sessions of the room, in time order, from 15 minutes before each
+turn-on.
+[forecast_cases.json](forecast_cases.json) holds made-up inputs and their outputs, to test
+a second implementation against. AURA has to keep, for each room, the last 3 AC sessions.
+
+`forecast.json` holds summaries of the Hanoi data, which is CC BY 4.0: see
+[Credits](#credits).
 
 ## Limits
 
@@ -229,8 +292,14 @@ For AURA this means keeping, for each room, a short record of the last 3 AC sess
   help from room temperature, so the start was chosen by people or programs that knew what
   the temperature did next. This is why the main number is not measured at the start.
 - The model cannot tell whether an AC is broken.
-- The dashboard will show nothing in the first 10 minutes.
+- The dashboard will show nothing in the first 10 minutes. (`forecast()` itself gives
+  temperatures from minute 0 and never minutes left before minute 10.)
 - Only sessions with at least 30 minutes of AC on are examples.
+- The exam data has a defect that was found after the exam: the files for late May hold the
+  same readings as the June files, stamped hours away, by a different amount at each
+  measuring point. The files were joined as planned and nothing was changed afterwards. One
+  of the 794 sessions holds a temperature or humidity on which the files disagree; where
+  they disagree about the AC, its status is unknown and no session can start.
 
 ## Credits
 

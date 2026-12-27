@@ -139,7 +139,7 @@ What this means for our results:
 | Hyderabad | `reside.zip` | `ae841ec127b84063078c1f6cf9e980583338c2eb3351cc8f0a1a13b4edbf56d6` |
 | Philippines (locked final exam) | `filipina-ac.zip` | `80f0984d5350bd6f5544ad5b881c710d49b197ef5c31eb762df7ee25af20a147` |
 
-The Philippine file matches the expected SHA-256. This code does not extract, list or read it; it only hashes its bytes.
+The Philippine file matches the expected SHA-256. The data stages do not extract, list or read it; they only hash its bytes. Only the final exam reads it ([EXAM_REPORT.md](EXAM_REPORT.md)).
 
 Its rooms are classrooms and offices, not bedrooms. Before this work, the column names and
 value ranges of 3 rooms were read to check the zip, and an early trial, separate from this
