@@ -2,7 +2,8 @@
 
 The goal of the whole feature: while the AC is on, the dashboard says how warm the room
 will be in 30 minutes and, when it is sure enough, how many minutes are left until the
-target temperature. Everything is learned from public datasets. Nobody records any data.
+target temperature. Everything is learned from public datasets: nobody records data for
+training. One real bedroom can be recorded to [test](#test-in-one-room) the frozen forecast.
 The research is finished: see [What we ship](#what-we-ship). It gives the temperature, and
 it is never sure enough to give the minutes.
 
@@ -17,7 +18,9 @@ This folder:
 5. freezes the version that ships in [forecast.json](forecast.json) and decides by a fixed
    rule when it may say "minutes left";
 6. runs the final exam once, on data that was kept aside
-   ([EXAM_PLAN.md](EXAM_PLAN.md), [EXAM_REPORT.md](EXAM_REPORT.md)).
+   ([EXAM_PLAN.md](EXAM_PLAN.md), [EXAM_REPORT.md](EXAM_REPORT.md));
+7. scores the frozen forecast on the recording of one real room, by rules written before
+   any such data ([ROOM_TEST_PLAN.md](ROOM_TEST_PLAN.md)).
 
 Nothing here is in the dashboard yet.
 
@@ -272,6 +275,17 @@ Error in °C at moments 10 to 24 minutes after the AC turned on:
   than "no change" at +30 minutes there (1.040 against 0.984 °C).
 - The decision to ship was fixed before the exam and looks at +30 minutes only.
 
+### What the dashboard will show
+
+Decided after the exam, for the dashboard work that comes later. None of it is built.
+
+- **A new room:** no number during its first 3 AC sessions, only that AURA is still learning
+  this room. The average curve was too weak in the exam.
+- **Only +30 minutes, with its range**, and nothing in the first 10 minutes after the AC
+  turned on. +60 minutes is not shown.
+- **"Minutes left" stays off.** The [test in one room](#test-in-one-room) collects evidence
+  about it: AURA sends a reading every 15 seconds, much finer than the 15 minutes of Hanoi.
+
 **What the forecast does not know:** the heat outside, open doors, the people in the room,
 the set temperature, and whether the AC is broken.
 
@@ -285,6 +299,24 @@ a second implementation against. AURA has to keep, for each room, the last 3 AC 
 
 `forecast.json` holds summaries of the Hanoi data, which is CC BY 4.0: see
 [Credits](#credits).
+
+## Test in one room
+
+Does the forecast work in a real bedroom? The rules are in
+[ROOM_TEST_PLAN.md](ROOM_TEST_PLAN.md), fixed before any data existed, and the page for the
+people who help is [ROOM_TEST_GUIDE.md](ROOM_TEST_GUIDE.md). The room is recorded with
+`npm run record:room` ([dashboard](../../dashboard/README.md)), then scored, in PowerShell
+from the repository root:
+
+```powershell
+$env:PYTHONPATH = "ai/cooling/src"
+.\.venv\Scripts\python.exe -m cooling.room_test --data C:\aura-room-data --out C:\aura-room-report
+```
+
+The report, `ROOM_TEST_REPORT.md`, goes to `--out`, which must be outside the repository: no
+recording and no report of a room belongs here. M2 is compared when
+`ai/cooling/out/model/weights_M2.json` exists (step `cooling.train` above). One room never
+changes `forecast.json`.
 
 ## Limits
 
