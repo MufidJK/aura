@@ -1,4 +1,4 @@
-# Cooling forecast: data and simple guesses (stages 1 to 3)
+# Cooling forecast: data, simple guesses and models (stages 1 to 4)
 
 The goal of the whole feature: while the AC is on, the dashboard says how warm the room
 will be in 30 minutes and, when it is sure enough, how many minutes are left until the
@@ -10,9 +10,11 @@ So far this folder:
 1. turns two public datasets into one clean table and one list of "AC turned on" sessions
    ([DATA_REPORT.md](DATA_REPORT.md));
 2. builds the inputs a model may see at any moment of a session;
-3. measures how good simple guesses are ([BASELINE_REPORT.md](BASELINE_REPORT.md)).
+3. measures how good simple guesses are ([BASELINE_REPORT.md](BASELINE_REPORT.md));
+4. trains three small models, chooses one by a fixed rule and tests whether it beats the
+   best simple guess ([MODEL_REPORT.md](MODEL_REPORT.md)).
 
-There is no model yet.
+Nothing here is in the dashboard yet.
 
 ## Datasets
 
@@ -48,7 +50,7 @@ You need Python 3.11 or newer and git. Run everything from the repository root.
    ```powershell
    py -m venv .venv
    .\.venv\Scripts\Activate.ps1
-   pip install -r ai/cooling/requirements.txt
+   pip install -r ai/cooling/requirements.txt -r ai/cooling/requirements-charts.txt
    $env:PYTHONPATH = "ai/cooling/src"
    ```
 
@@ -57,7 +59,7 @@ You need Python 3.11 or newer and git. Run everything from the repository root.
    ```bash
    py -m venv .venv
    source .venv/Scripts/activate
-   pip install -r ai/cooling/requirements.txt
+   pip install -r ai/cooling/requirements.txt -r ai/cooling/requirements-charts.txt
    export PYTHONPATH=ai/cooling/src
    ```
 
@@ -67,11 +69,16 @@ You need Python 3.11 or newer and git. Run everything from the repository root.
    python -m cooling.prepare --data <folder with the archives> --out ai/cooling/out
    python -m cooling.examples --out ai/cooling/out
    python -m cooling.baselines --out ai/cooling/out
+   python -m cooling.train --out ai/cooling/out
    ```
+
+   The last step takes a few minutes. The charts need `requirements-charts.txt`; without
+   it the report is written without them.
 
 `--out` must be outside the repository or in a folder that git ignores; other places
 inside the repository are refused. Besides the data files there, `prepare` rewrites
-`ai/cooling/DATA_REPORT.md` and `baselines` rewrites `ai/cooling/BASELINE_REPORT.md`.
+`ai/cooling/DATA_REPORT.md`, `baselines` rewrites `ai/cooling/BASELINE_REPORT.md`, and
+`train` rewrites `CHOICE.json`, `MODEL_REPORT.md` and `charts/` in `ai/cooling`.
 
 ## Tests
 
@@ -80,9 +87,10 @@ pytest ai/cooling
 ```
 
 The tests use small made-up tables and do not need the datasets. Tests marked `realdata`
-are skipped unless `AURA_AI_DATA` points to the folder with the archives. One of them takes
-200 random examples of each dataset, changes every raw value after "now", cleans and
-searches the sessions again, and expects the same inputs.
+are skipped unless `AURA_AI_DATA` points to the folder with the archives. Two of them take
+200 random examples of each dataset, change every raw value after "now", clean and search
+the sessions again, and expect the same inputs, and the same prediction from all three
+models.
 
 ## Output
 
@@ -110,6 +118,9 @@ searches the sessions again, and expects the same inputs.
 
 The AC status in both datasets is a derived label, not a remote-control log. Read
 section 6 of the [data report](DATA_REPORT.md) before using it.
+
+`model/weights_*.json`: the trained weights and range widths, one file for each model and
+for "this room before". They are not in the repository.
 
 `examples.csv.gz`: one row per moment ("now") inside a session, that is a measured reading
 while the AC is on, 0 to 60 minutes after `on_time`. `groups.csv` holds the 5 groups of
@@ -170,9 +181,47 @@ of the same room, or the average curve without them).
 must have an average error at least 10 % lower than the best simple guess, and be better
 than it in more than half of the homes, in test A **and** in test B.
 
-Stage 4 will test a model that starts from the general pattern of the Hanoi homes and
-corrects itself after every AC session of the room (Bayesian updating). A more complex
-model is used only if it passes the same rule.
+## The models
+
+Three models predict the temperature change 15, 30 and 60 minutes ahead:
+
+- **M1, adaptive curve:** the average curve of the Hanoi homes, moved towards this room
+  after every AC session of the room (Bayesian updating).
+- **M2, adaptive linear model:** a weighted sum of the inputs, then the same room
+  correction on what it still gets wrong.
+- **M3, boosted trees:** a few hundred small decision trees on the same inputs.
+
+The choice is made on test A only, with settings chosen inside the training groups. It is
+written to `CHOICE.json`; test B is refused without that file. A simpler model that is at
+most 0.01 °C worse is preferred.
+
+**What a model learns.** How a room usually cools in the minutes after the AC turns on, and
+how far one room tends to be from that: M1 and M2 keep a correction for the room that grows
+more certain with every session.
+
+**What it does not know.** The set temperature, the fan speed, the weather outside, sun,
+doors, people, the size of the room, or whether the AC really turned on. A room that warms
+again while the AC is on is not predicted by anything here.
+
+**Why the simple guess is strong.** "This room before" already uses the most useful fact:
+the same room, with the same AC, usually cools the same way. What differs from one session
+to the next comes mostly from things nobody measures, so a model has only a little left to
+gain: M2 was 15 % better on Hanoi homes it had not seen, and 6 % better in Hyderabad.
+
+## Result
+
+**The chosen model, M2, did not pass.** On the main number:
+
+| Test | M2 | This room before | M2 needs at most | M2 better in (needs) |
+| --- | --- | --- | --- | --- |
+| A, Hanoi homes never seen | 0.314 °C | 0.370 °C | 0.333 °C: met | 48 of 48 homes (25) |
+| B, Hyderabad | 0.396 °C | 0.420 °C | 0.378 °C: **not met** | 8 of 11 homes (6) |
+
+So the version to ship is **"this room before", with the average curve for a new room**. In
+the new country its range held the truth about 75 % of the time at +30 minutes, not the
+80 % it aims for. The details are in [MODEL_REPORT.md](MODEL_REPORT.md).
+
+For AURA this means keeping, for each room, a short record of the last 3 AC sessions.
 
 ## Limits
 

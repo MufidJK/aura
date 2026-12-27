@@ -48,7 +48,8 @@ COUNTS_FILE = "example_counts.csv"
 _EPOCH = pd.Timestamp("2000-01-01")
 
 
-def _minutes(time):
+def minutes_of(time):
+    """Times as minutes on one clock, the one ``Readings`` uses."""
     return (time - _EPOCH) / pd.Timedelta(minutes=1)
 
 
@@ -58,7 +59,7 @@ class Readings:
     def __init__(self, table, column, filled):
         values = measured(table, column, filled)
         keep = ~np.isnan(values)
-        self.minutes = _minutes(table["time"]).to_numpy()[keep]
+        self.minutes = minutes_of(table["time"]).to_numpy()[keep]
         self.values = values[keep]
 
     def last(self, at):
@@ -66,7 +67,7 @@ class Readings:
 
         None when there is no reading or it is older than MAX_AGE_MIN.
         """
-        at = _minutes(at)
+        at = minutes_of(at)
         i = np.searchsorted(self.minutes, at, side="right") - 1
         if i < 0 or at - self.minutes[i] > MAX_AGE_MIN:
             return None
@@ -99,13 +100,13 @@ def finished_sessions(table, sessions):
     step = int(table["step_min"].iloc[0])
     times = table["time"]
     temp = measured(table, "temp_c", "temp_filled")
-    minutes = _minutes(times).to_numpy()
+    minutes = minutes_of(times).to_numpy()
     finished = []
     for s in sessions[sessions["room"] == table["room"].iloc[0]].to_dict("records"):
         first = int(times.searchsorted(s["start"]))
         last = first + int(s["minutes_on"]) // step
         rows = slice(max(0, first - MAX_AGE_MIN // step - 1), last + 1)
-        since = minutes[rows] - _minutes(s["on_time"])
+        since = minutes[rows] - minutes_of(s["on_time"])
         keep = (since >= -MAX_AGE_MIN) & ~np.isnan(temp[rows])
         finished.append(Finished(times.iloc[last], s["temp_before"], since[keep], temp[rows][keep]))
     return sorted(finished, key=lambda f: f.end)

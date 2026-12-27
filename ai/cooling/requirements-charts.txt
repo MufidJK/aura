@@ -1,0 +1,2 @@
+# Only for the charts of MODEL_REPORT.md. The model itself does not need it.
+matplotlib==3.11.2

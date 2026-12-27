@@ -1,0 +1,14 @@
+{
+  "choice": "M2",
+  "settings": {
+    "M1": {},
+    "M2": {
+      "alpha": 1.0
+    },
+    "M3": {
+      "loss": "squared_error",
+      "max_iter": 200,
+      "max_leaf_nodes": 15
+    }
+  }
+}
