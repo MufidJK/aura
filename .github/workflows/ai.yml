@@ -1,0 +1,62 @@
+# AI checks: the Python tests of ai/.
+# On a push it runs only when something under ai/ (or this file) changes.
+# On a pull request to main it always runs, so the check "ai-ok" also shows up
+# on pull requests that change only docs or firmware.
+# No dataset is downloaded: tests that need the real data are skipped.
+# No secrets, no uploads, no deploys: read-only and test only.
+name: ai
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "ai/**"
+      - ".github/workflows/ai.yml"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# A newer run on the same branch or PR cancels the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ai/cooling/requirements*.txt
+
+      - name: Install the pinned packages
+        run: pip install -r ai/cooling/requirements.txt -r ai/cooling/requirements-charts.txt
+
+      - name: Run the tests
+        run: pytest ai/cooling
+
+  # One check for branch protection: fails if a job above failed or was
+  # cancelled. Set "ai-ok" as a required status check on main.
+  ai-ok:
+    name: ai-ok
+    if: always()
+    needs:
+      - tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if an AI check failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - name: All AI checks passed
+        run: echo "the Python tests passed"

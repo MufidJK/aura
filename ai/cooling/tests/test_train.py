@@ -1,6 +1,7 @@
 """The whole of stage 4 on made-up datasets."""
 
 import re
+from importlib.util import find_spec
 from pathlib import Path
 
 import pandas as pd
@@ -8,6 +9,11 @@ import pytest
 from conftest import room, sessions_of
 
 from cooling import baselines, examples, models, prepare, train
+
+draws_charts = pytest.mark.skipif(
+    find_spec("matplotlib") is None,
+    reason="matplotlib is not installed: pip install -r ai/cooling/requirements-charts.txt",
+)
 
 
 def made_room(home, dataset, per_reading):
@@ -57,11 +63,17 @@ def read(folder, name="MODEL_REPORT.md"):
     return (folder / name).read_text(encoding="utf-8")
 
 
-def test_two_runs_give_the_same_choice_report_charts_and_weights(outputs):
-    out, one, two = outputs
+def test_two_runs_give_the_same_choice_and_report(outputs):
+    _, one, two = outputs
 
     for name in ("CHOICE.json", "MODEL_REPORT.md"):
         assert (one / name).read_bytes() == (two / name).read_bytes(), name
+
+
+@draws_charts
+def test_two_runs_give_the_same_charts(outputs):
+    _, one, two = outputs
+
     charts = sorted(p.name for p in (one / "charts").iterdir())
     assert len(charts) == 3
     for name in charts:
@@ -95,12 +107,17 @@ def test_the_choice_file_holds_settings_only(outputs):
     assert set(__import__("json").loads(choice)) == {"choice", "settings"}
 
 
-def test_weights_go_to_the_out_folder_and_charts_stay_small(outputs):
-    out, one, _ = outputs
+def test_weights_go_to_the_out_folder(outputs):
+    names = sorted(p.name for p in (outputs[0] / "model").iterdir())
 
-    names = sorted(p.name for p in (out / "model").iterdir())
     assert names == [f"weights_{n}.json" for n in ("M1", "M2", "M3", "room_before")]
-    assert sum(p.stat().st_size for p in (one / "charts").iterdir()) <= 500_000
+
+
+@draws_charts
+def test_charts_stay_small(outputs):
+    charts = outputs[1] / "charts"
+
+    assert sum(p.stat().st_size for p in charts.iterdir()) <= 500_000
 
 
 def test_weights_are_not_written_into_the_repository():
