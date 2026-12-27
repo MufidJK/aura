@@ -40,7 +40,7 @@ Goal for the first version: a prototype that is neat, safe, and easy to understa
 
 ## Status
 
-🚧 **Early stage.** The concept has been chosen. The specs and the system design are being written. There is no code or final schematic yet.
+🚧 **Early stage.** The [firmware](firmware/README.md) and the [dashboard](dashboard/README.md) exist and are being tested. There is no final schematic yet.
 
 Goal: the prototype is finished before **5 January 2027**.
 
@@ -71,7 +71,7 @@ Member profiles are in [docs/team/](docs/team/).
 
 Each folder has its own README that explains what is inside.
 
-The [cooling forecast](ai/cooling/README.md) estimates how warm the room will be 30 minutes ahead while the AC is on; it is not in the dashboard yet and not yet tested in a team member's room. The public datasets behind it are not in this repository.
+The [cooling forecast](ai/cooling/README.md) estimates how warm the room will be 30 minutes ahead while the AC is on; so far the dashboard shows it only with the simulated device, and it is not yet tested in a team member's room. The public datasets behind it are not in this repository.
 
 ## Want to help?
 

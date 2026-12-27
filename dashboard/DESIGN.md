@@ -119,7 +119,7 @@ Kejadian terakhir
 | Settings not here yet | "Menunggu setelan dari alat", no controls. |
 | Cooling forecast, AC on | One row under the temperature, over the full width: "Perkiraan 30 menit lagi", the number like the other readings, and its range in `muted-foreground`. No card, no icon, no color, and never the words "AI" or "yakin". |
 | Cooling forecast, no number yet | The same row with a sentence in place of the number: AURA is still learning this room, or the first 10 minutes. |
-| Cooling forecast, nothing to say | No row: AC off, old data, older firmware, or more than 60 minutes after the AC turned on. |
+| Cooling forecast, nothing to say | No row: AC off, old data, older firmware, more than 60 minutes after the AC turned on, or no stored session of this room reaches 30 minutes further than the current minute. In the first 10 minutes, minute 10 counts, so the page never promises a number that does not come. |
 | Radar: numbers are missing | A box with a 1 px `control` outline, radius 12 px, no fill, and the `Info` icon, above all numbers: a title and what to do. Not amber and not red, because the text says how serious it is. It cannot be closed. Only the first of the next four rows that fits is shown. Not connected or offline: no box, the banner says it. |
 | Radar: old firmware | 5 s online without the settings of the radar, or the device refused: "Alat perlu diperbarui". |
 | Radar: waiting | No data yet, or none for 5 s: "Menunggu data radar". |

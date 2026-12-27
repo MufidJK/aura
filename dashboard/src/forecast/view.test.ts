@@ -8,6 +8,8 @@ const T0 = 1798790400_000
 const TS = T0 / 1000
 /** Every session of this room: 0.3 degrees less every 5 minutes, so 1.8 less in 30 minutes. */
 const session = Array.from({ length: 19 }, (_, i) => Math.round((31.6 - 0.3 * i) * 10) / 10)
+/** The same, stopped after 35 minutes: from minute 20 it does not reach 30 minutes further. */
+const short = session.slice(0, 8)
 
 interface Situation {
   /** Minutes since the AC turned on; null: the device does not know. */
@@ -53,6 +55,20 @@ describe('the forecast', () => {
     const gap = session.map((value, i) => (i === 4 || i === 5 ? null : value))
     expect(view({ sessions: [gap, gap, gap] })).toMatchObject({ kind: 'forecast' })
   })
+  test('one session of the room that reaches 30 minutes further is enough', () => {
+    const forecast = view({ sessions: [session, short, short] })
+    expect(forecast).toMatchObject({ kind: 'forecast' })
+    if (forecast?.kind !== 'forecast') return
+    expect(forecast.temperatureC).toBeCloseTo(28.2)
+  })
+  test('a missing temperature at the needed minute is filled from its neighbours', () => {
+    // Minute 20 + 30 is the 11th reading.
+    const gap = session.map((value, i) => (i === 10 ? null : value))
+    const forecast = view({ sessions: [short, short, gap] })
+    expect(forecast).toMatchObject({ kind: 'forecast' })
+    if (forecast?.kind !== 'forecast') return
+    expect(forecast.temperatureC).toBeCloseTo(28.2)
+  })
 })
 
 describe('no number', () => {
@@ -69,6 +85,9 @@ describe('no number', () => {
     ['the temperature sensor is in error', { telemetry: { temp_c: null, temp_ok: false } }],
     ['the device has no clock', { telemetry: { ts: null } }],
     ['the device is offline', { online: false }],
+    ['no session of the room reaches 30 minutes further', { sessions: [short, short, short] }],
+    ['the first 10 minutes, but no session reaches from minute 10 to 40', { minutes: 5, sessions: [short, short, short] }],
+    ['the first 10 minutes, with the temperature sensor in error', { minutes: 5, telemetry: { temp_c: null, temp_ok: false } }],
   ])('%s: nothing at all', (_, situation) => {
     expect(view(situation)).toBeNull()
   })

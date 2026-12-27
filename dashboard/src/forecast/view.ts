@@ -11,6 +11,7 @@ export const FIRST_MINUTE = 10
 export type CoolingView =
   /** A new room: the average of other homes was too weak in the exam to show it. */
   | { kind: 'learning'; sessions: number }
+  /** The first 10 minutes, when a number follows. */
   | { kind: 'early' }
   | { kind: 'forecast'; temperatureC: number; lowC: number; highC: number }
 
@@ -27,12 +28,15 @@ export function coolingView(device: DeviceState, now: number, connected: boolean
   const { ts } = telemetry.body
   if (onTs === null || ts === null || ts < onTs) return null
   const minutes = (ts - onTs) / 60
-  if (minutes < FIRST_MINUTE) return { kind: 'early' }
 
   const { temperature } = readings(device)
   if (temperature.kind !== 'value') return null
-  const forecast = forecastAhead(AHEAD_MIN, minutes, temperature.value, earlierSessions(cooling))
-  if (forecast === null) return null
+  // In the first minutes: the number that the page can show at minute 10.
+  const from = Math.max(minutes, FIRST_MINUTE)
+  const forecast = forecastAhead(AHEAD_MIN, from, temperature.value, earlierSessions(cooling))
+  // Three short sessions can all end too early: a number from other homes is not shown.
+  if (forecast === null || !forecast.fromRoom) return null
+  if (minutes < FIRST_MINUTE) return { kind: 'early' }
   const { temperatureC, lowC, highC } = forecast
   return { kind: 'forecast', temperatureC, lowC, highC }
 }

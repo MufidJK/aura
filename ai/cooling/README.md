@@ -285,6 +285,8 @@ Decided after the exam (PRD FR-21). The calculation and these rules are in
   this room. The average curve was too weak in the exam.
 - **Only +30 minutes, with its range**, and nothing in the first 10 minutes after the AC
   turned on. +60 minutes is not shown.
+- **Only from this room:** when none of the stored sessions reaches from the current minute to
+  30 minutes later, the page shows no forecast row, never the average of other homes.
 - **"Minutes left" stays off.** The [test in one room](#test-in-one-room) collects evidence
   about it: AURA sends a reading every 15 seconds, much finer than the 15 minutes of Hanoi.
 
