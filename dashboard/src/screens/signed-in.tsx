@@ -68,7 +68,7 @@ export function SignedInScreen(props: SignedInScreenProps) {
             ) : (
               <span className={nameLook}>{text.appName}</span>
             )}
-            <span className="min-w-0 break-words text-muted-foreground">{deviceId}</span>
+            <span className="min-w-0 wrap-break-word text-muted-foreground">{deviceId}</span>
           </div>
           <Navigation page={page} place="header" />
           <span className={cn('flex min-h-11 shrink-0 items-center gap-1.5 font-bold wide:ml-auto', color)}>

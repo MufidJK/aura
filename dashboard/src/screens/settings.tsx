@@ -192,7 +192,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
           )}
 
           <Section id="settings-account" title={words.account.title}>
-            <p className="mt-1.5 break-words">{email}</p>
+            <p className="mt-1.5 wrap-break-word">{email}</p>
             <Button variant="quiet" size="small" className="mt-3" onClick={onLogout}>
               {words.account.logout}
             </Button>
