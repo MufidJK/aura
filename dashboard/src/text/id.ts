@@ -4,8 +4,9 @@ import { SUCCESS_SHOWN_MS, type AcCommand } from '../device/control.ts'
 import type { DeviceEvent, DeviceState } from '../device/reduce.ts'
 import { deviceOnline } from '../device/selectors.ts'
 import type { SettingsChange } from '../device/settings.ts'
+import { FIRST_MINUTE, SESSIONS_TO_LEARN } from '../forecast/view.ts'
 import { ZONE_CM, type RadarKind, type ZoneHit } from '../radar/types.ts'
-import { formatCountdown, formatMetres, formatShortMetres, formatWhole } from './format.ts'
+import { formatCountdown, formatMetres, formatShortMetres, formatTemperature, formatWhole } from './format.ts'
 
 /** A limit of 0 means that the radar does not use this zone, and null that nobody knows it. */
 export function zoneText(zone: number, energy: number, limit: number | null): string {
@@ -67,6 +68,15 @@ export const text = {
     noValue: 'Belum ada data',
     sensorError: 'Sensor bermasalah',
     lastData: (time: string) => `Data terakhir ${time}`,
+  },
+  forecast: {
+    title: 'Perkiraan 30 menit lagi',
+    about: (celsius: number) => `Sekitar ${formatTemperature(celsius)} °C`,
+    range: (low: number, high: number) =>
+      `Kisaran ${formatTemperature(low)} sampai ${formatTemperature(high)} °C`,
+    learning: (sessions: number) =>
+      `AURA masih belajar kamar ini, baru ${sessions} dari ${SESSIONS_TO_LEARN} sesi AC.`,
+    early: `Muncul ${FIRST_MINUTE} menit setelah AC menyala.`,
   },
   presence: {
     waiting: 'Menunggu data radar',

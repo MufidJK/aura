@@ -22,7 +22,8 @@ This folder:
 7. scores the frozen forecast on the recording of one real room, by rules written before
    any such data ([ROOM_TEST_PLAN.md](ROOM_TEST_PLAN.md)).
 
-Nothing here is in the dashboard yet.
+The dashboard shows the result on its Kamar page. So far only the simulated device sends
+what it needs.
 
 ## Datasets
 
@@ -275,15 +276,17 @@ Error in °C at moments 10 to 24 minutes after the AC turned on:
   than "no change" at +30 minutes there (1.040 against 0.984 °C).
 - The decision to ship was fixed before the exam and looks at +30 minutes only.
 
-### What the dashboard will show
+### What the dashboard shows
 
-Decided after the exam (PRD FR-21). The calculation is in `dashboard/src/forecast/`; no page
-shows it yet.
+Decided after the exam (PRD FR-21). The calculation and these rules are in
+`dashboard/src/forecast/`.
 
 - **A new room:** no number during its first 3 AC sessions, only that AURA is still learning
   this room. The average curve was too weak in the exam.
 - **Only +30 minutes, with its range**, and nothing in the first 10 minutes after the AC
   turned on. +60 minutes is not shown.
+- **Only from this room:** when none of the stored sessions reaches from the current minute to
+  30 minutes later, the page shows no forecast row, never the average of other homes.
 - **"Minutes left" stays off.** The [test in one room](#test-in-one-room) collects evidence
   about it: AURA sends a reading every 15 seconds, much finer than the 15 minutes of Hanoi.
 
@@ -296,7 +299,8 @@ minutes left). It takes the minutes since the AC turned on, the temperature now,
 temperatures of the earlier sessions of the room, in time order, from 15 minutes before each
 turn-on.
 [forecast_cases.json](forecast_cases.json) holds made-up inputs and their outputs, to test
-a second implementation against. AURA has to keep, for each room, the last 3 AC sessions.
+a second implementation against. AURA keeps the last 3 AC sessions on the device, from the moment the AC turned on: one
+temperature every 5 minutes ([SCHEMA.md](../../docs/specs/SCHEMA.md) section 3.7).
 
 `forecast.json` holds summaries of the Hanoi data, which is CC BY 4.0: see
 [Credits](#credits).
@@ -325,7 +329,7 @@ changes `forecast.json`.
   help from room temperature, so the start was chosen by people or programs that knew what
   the temperature did next. This is why the main number is not measured at the start.
 - The model cannot tell whether an AC is broken.
-- The dashboard will show nothing in the first 10 minutes. (`forecast()` itself gives
+- The dashboard shows no number in the first 10 minutes. (`forecast()` itself gives
   temperatures from minute 0 and never minutes left before minute 10.)
 - Only sessions with at least 30 minutes of AC on are examples.
 - The exam data has a defect that was found after the exam: the files for late May hold the

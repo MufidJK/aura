@@ -79,7 +79,7 @@ Priority: **Must** = needed for the version 1 demo. **Should** = planned for ver
 | FR-18 | Phone notifications (for example Telegram): AC on while the room is empty, room too hot. | Should |
 | FR-19 | Set up WiFi from a phone. WiFi credentials are never written in the code. | Must |
 | FR-20 | Update the firmware over WiFi (OTA), protected by a password. | Must |
-| FR-21 | Cooling forecast: while the AC is on, the dashboard shows the expected room temperature 30 minutes from now, as an estimate with a range. It starts from public data and then uses the last 3 AC sessions of the same room. It shows no number during the first 3 AC sessions of a new room or in the first 10 minutes after the AC turned on, and no "minutes left" for now. It is information only and never controls the AC. It is not in the dashboard yet, and not yet tested in a team member's room. See [ai/cooling](../../ai/cooling/README.md). Agreed 27 Dec 2026, to be confirmed by Raden in the pull request. | Should |
+| FR-21 | Cooling forecast: while the AC is on, the dashboard shows the expected room temperature 30 minutes from now, as an estimate with a range. It starts from public data and then uses the last 3 AC sessions of the same room. It shows no number during the first 3 AC sessions of a new room or in the first 10 minutes after the AC turned on, and no "minutes left" for now. It is information only and never controls the AC. The Kamar page of the dashboard shows it since 27 Dec 2026, so far only with the simulated device: the firmware does not send the sessions yet. It is not yet tested in a team member's room. See [ai/cooling](../../ai/cooling/README.md). Agreed 27 Dec 2026; Raden still has to confirm it. | Should |
 
 ## 6. Safety requirements
 
@@ -99,7 +99,7 @@ These come from the team safety notes (section G "device logic" and H "data secu
 | SR-10 | The MQTT broker connection must use a username and password and an encrypted connection (TLS). Exception (decided 21 Dec 2026, Raden): TLS may be off only for a LAN test broker (a private IPv4 address or a `.local` name); it is always required for a hosted broker. |
 | SR-11 | OTA updates must require a password. |
 | SR-12 | After radar setup with the phone app, the radar's Bluetooth is turned off or protected with a password, so nearby people cannot change its settings. |
-| SR-13 | No AI or forecast result may turn the AC on or off, change a setting, or skip or shorten a safety rule. A forecast that is missing or wrong must not change anything the device does. Agreed 27 Dec 2026, to be confirmed by Raden in the pull request. |
+| SR-13 | No AI or forecast result may turn the AC on or off, change a setting, or skip or shorten a safety rule. A forecast that is missing or wrong must not change anything the device does. Agreed 27 Dec 2026; Raden still has to confirm it. |
 
 ## 7. Non-functional requirements
 
@@ -157,7 +157,7 @@ Firmware is accepted block by block, following the team's assembly order (one bl
 | 6 | Notification channel and sender for FR-18 (device directly, or a server). | Mufid |
 | 7 | Threshold for "room too hot" and how the electricity estimate is calculated (AC power rating input). | Team |
 | 8 | Which AC brands the team's test rooms have. | Team |
-| 9 | Where the temperatures of the last 3 AC sessions of the room, which FR-21 needs, are stored. **Decided (27 Dec 2026):** on the device, in its flash memory, agreed by the team. The firmware and [SCHEMA.md](SCHEMA.md) work for it is not done yet. | Mufid |
+| 9 | Where the temperatures of the last 3 AC sessions of the room, which FR-21 needs, are stored. **Decided (27 Dec 2026):** on the device, in its flash memory, agreed by the team. The message is `cooling` in [SCHEMA.md](SCHEMA.md) section 3.7. The firmware parts exist (`firmware/lib/aura_cooling/`), but `main.cpp` does not use them yet. | Mufid |
 
 ## 12. Later versions (not version 1)
 

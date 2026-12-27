@@ -1,4 +1,5 @@
 import type {
+  Cooling,
   DeviceMessage,
   EventMessage,
   RadarSetup,
@@ -40,6 +41,8 @@ export interface DeviceState {
   config: Extract<DeviceMessage, { kind: 'config/current' }>['body'] | null
   /** null: no message, so this firmware does not know live radar data. */
   radarSetup: RadarSetup | null
+  /** The last AC sessions of the room. null: no message, so this firmware does not keep them. */
+  cooling: Cooling | null
   events: DeviceEvent[]
   nextEventKey: number
   rejected: number
@@ -59,6 +62,7 @@ export const initialDeviceState: DeviceState = {
   acFollowed: false,
   config: null,
   radarSetup: null,
+  cooling: null,
   events: [],
   nextEventKey: 0,
   rejected: 0,
@@ -112,6 +116,8 @@ export function reduce(
       return { ...state, config: message.body }
     case 'radar/setup':
       return { ...state, radarSetup: message.body }
+    case 'cooling':
+      return { ...state, cooling: message.body }
     case 'radar/live':
       // One per second: it has its own way to the Radar page, see session.ts.
       return state

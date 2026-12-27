@@ -11,6 +11,7 @@ topic write aura/aura-01/cmd/result
 topic write aura/aura-01/config/current
 topic write aura/aura-01/radar/live
 topic write aura/aura-01/radar/setup
+topic write aura/aura-01/cooling
 topic read aura/aura-01/cmd
 topic read aura/aura-01/config
 

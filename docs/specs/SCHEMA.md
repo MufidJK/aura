@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Schema version | 0.3 (draft) |
+| Schema version | 0.4 (draft) |
 | Status | **Proposed. Not agreed yet.** Review before firmware or dashboard code depends on it. |
-| Last updated | 24 December 2026 |
+| Last updated | 27 December 2026 |
 | Owner | Mufid (software) |
 
 This is the contract between the AURA firmware and the dashboard. Both sides are written against this file, so they can be built separately and still work together. What AURA must do is in [PRD.md](PRD.md); how the parts connect is in [ARCHITECTURE.md](../design/ARCHITECTURE.md).
@@ -34,13 +34,14 @@ aura/<device_id>/config        settings (desired)         retained   QoS 1
 aura/<device_id>/config/current settings in use           retained   QoS 1
 aura/<device_id>/radar/live    live radar data, on request not kept  QoS 0
 aura/<device_id>/radar/setup   the radar's own settings   retained   QoS 1
+aura/<device_id>/cooling       the last 3 AC sessions     retained   QoS 1
 ```
 
 Who publishes what:
 
 | Topic | Device | Dashboard |
 |---|---|---|
-| `status`, `telemetry`, `state`, `event`, `cmd/result`, `config/current`, `radar/live`, `radar/setup` | publishes | subscribes |
+| `status`, `telemetry`, `state`, `event`, `cmd/result`, `config/current`, `radar/live`, `radar/setup`, `cooling` | publishes | subscribes |
 | `cmd`, `config` | subscribes | publishes |
 
 Delivery rules (since v0.2, implemented by the firmware):
@@ -199,6 +200,31 @@ What the radar said about its own settings when the device started. Read-only: n
 
 The message is sent with `"ok": false` too, because its presence tells a dashboard that this firmware knows `radar_live`.
 
+### 3.7 `cooling` (retained, sent at every connection and when an AC session starts or ends)
+
+The room temperature of the last 3 AC sessions, for the cooling forecast (PRD FR-21). The device only remembers and sends these numbers. The dashboard calculates the forecast, and nothing the device does depends on it (PRD SR-13).
+
+```json
+{
+  "v": 1, "on_ts": 1798790400, "step_min": 5,
+  "sessions": [
+    [31.6, 31.3, 31, 30.7, 30.4, 30.1, 29.8, 29.5, 29.2, 28.9, 28.6, 28.3, 28, 27.7, 27.4, 27.1, 26.8, 26.5, 26.2],
+    [31.6, 31.3, 31, 30.7, 30.4, 30.1, 29.8],
+    [31.6, 31.3, null, 30.7, 30.4, 30.1, 29.8]
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `on_ts` | When the AC of the session that is running now turned on. `null` when no session is running, or when the device clock was not set. |
+| `step_min` | Minutes between two temperatures. The first one is from the moment the AC turned on. |
+| `sessions` | 0 to 3 finished sessions, oldest first, each with at most 19 temperatures (90 minutes). `null` is a missing reading. A fourth session replaces the oldest one, so the message and the storage never grow. |
+
+What counts as a session is the same as in the test of the forecast ([ai/cooling](../../ai/cooling/README.md)): the AC was known to be off for at least 30 minutes before, and then on for at least 30 minutes. A pause of at most 15 minutes is part of the session. More than 2 missing temperatures in a row, or an unknown AC state, end it. A session that runs while the device restarts is lost.
+
+Firmware before v0.4 does not send this message, and the dashboard then does not mention the forecast. **Status:** the parts are in the firmware (`firmware/lib/aura_cooling/`, `aura_net`), but `main.cpp` does not use them yet.
+
 ## 4. Messages to the device
 
 ### 4.1 `cmd`
@@ -305,3 +331,4 @@ If history (PRD FR-17) is stored in Supabase, a server-side job (not the device)
 | 0.2 | 21 Dec 2026 | Reasons are now `compressor_wait`, `too_fast`, `no_code`, `boot_grace`, `presence_unknown`, `presence_degraded`, `sensor_error`, `off_code_not_real`, `automation_on`, `unsupported`, `invalid` (`unknown_code` removed). Event `cmd_held` removed: a refused command is not held. `cmd_refused` gets `source`, `id`, `retry_after_s`, `field`. `ac.mode`, `ac.setpoint_c`, `ac.fan` are `null` in this version, and an `ac_set` with them is refused as `unsupported`. A retained `cmd` is ignored, and the device uses a clean session. `config`: which fields are applied (in RAM) and which are ignored, `config/current.ignored`, all-or-nothing, 512-byte limit. `cmd/result`: `ok: true` form, no `reason` when ok. |
 | 0.2 | 21 Dec 2026 | Editorial only, the message format is unchanged: the hosted broker is EMQX Cloud Serverless (TLS, username and password), and TLS may be off only for a LAN test broker. |
 | 0.3 | 24 Dec 2026 | New command `radar_live` and new topics `radar/live` (live radar data, stops by itself after 60 seconds) and `radar/setup` (the radar's own settings, retained, read-only). `telemetry` every 15 s instead of 30 s. Existing messages do not change, so `v` stays 1. |
+| 0.4 | 27 Dec 2026 | New topic `cooling` (the last 3 AC sessions of the room, retained), for the cooling forecast of PRD FR-21. Existing messages do not change, so `v` stays 1. |

@@ -1,6 +1,6 @@
 import type { CurrentConfig } from './messages.ts'
 
-/** The messages that the dashboard sends (SCHEMA v0.3, section 4). Only this file makes them. */
+/** The messages that the dashboard sends (SCHEMA v0.4, section 4). Only this file makes them. */
 
 export type Power = 'on' | 'off'
 /** The three settings that this version of the device applies. */

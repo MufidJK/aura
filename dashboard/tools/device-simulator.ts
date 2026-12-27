@@ -1,4 +1,4 @@
-import type { RadarSetup, Reason, StateMessage, TelemetryMessage } from '../src/contract/messages.ts'
+import type { Cooling, RadarSetup, Reason, StateMessage, TelemetryMessage } from '../src/contract/messages.ts'
 import { isTimeoutAllowed, MAX_OUTGOING_BYTES, type Power, type Settings } from '../src/contract/outgoing.ts'
 import type { CommandTopicKind } from '../src/contract/topics.ts'
 import { energiesOf, RADAR_LIMITS } from './radar-energies.ts'
@@ -36,6 +36,17 @@ const OUTSIDE_C = 29.5
 const FLOOR_C = 25
 const COOLING_MS = 15 * 60_000
 const WARMING_MS = 45 * 60_000
+
+/** The rule of the firmware: a session starts after this long of known "off". */
+const OFF_BEFORE_SESSION_MS = 30 * 60_000
+const COOLING_STEP_MIN = 5
+const COOLING_POINTS = 19
+
+/** The made-up room, so many minutes after the AC turned on in a warm room. */
+const cooledFor = (minutes: number) =>
+  FLOOR_C + (OUTSIDE_C - FLOOR_C) * Math.exp((-minutes * 60_000) / COOLING_MS)
+const oneDecimal = (value: number) => Math.round(value * 10) / 10
+const MADE_UP_SESSION = Array.from({ length: COOLING_POINTS }, (_, i) => oneDecimal(cooledFor(i * COOLING_STEP_MIN)))
 
 const RADAR_SETUP: RadarSetup = {
   v: 1,
@@ -76,7 +87,7 @@ class Drift {
   }
 }
 
-/** The device side of SCHEMA v0.3, without a network and without its own clock. */
+/** The device side of SCHEMA v0.4, without a network and without its own clock. */
 export class DeviceSimulator {
   private readonly deviceId: string
   private random: () => number
@@ -94,13 +105,18 @@ export class DeviceSimulator {
   private radarOk = true
   /** The radar reports the energy of each zone. */
   private energiesOn = true
-  /** Firmware from before SCHEMA v0.3: it does not know `radar_live`. */
+  /** Firmware from before SCHEMA v0.3: it does not know `radar_live`, and has no `cooling`. */
   private oldFirmware = false
   /** End of the live radar session. */
   private liveUntil = 0
   private booted = false
   private power: StateMessage['ac']['power'] = 'unknown'
   private source: StateMessage['ac']['source'] = null
+  /** Since when the AC is known to be off. */
+  private offSince: number | null = null
+  /** When the running AC session turned on. It does not record sessions: `setCooling` makes them up. */
+  private sessionOn: number | null = null
+  private sessions: Cooling['sessions'] = []
   /** Start of the compressor rest: the last OFF, or the boot. */
   private restSince: number | null = null
   private lastWait = 0
@@ -138,6 +154,23 @@ export class DeviceSimulator {
     return this.message('radar/setup', this.radarOk ? RADAR_SETUP : RADAR_SETUP_UNKNOWN, true)
   }
 
+  private cooling(): Outgoing {
+    const on_ts = this.sessionOn === null ? null : seconds(this.sessionOn)
+    return this.message('cooling', { on_ts, step_min: COOLING_STEP_MIN, sessions: this.sessions }, true)
+  }
+
+  /** For trying the cooling forecast: made-up earlier sessions, and an AC that is on for so many minutes. */
+  setCooling(sessions: number, minutesOn: number, now: number): Outgoing[] {
+    this.sessions = Array.from({ length: sessions }, () => MADE_UP_SESSION)
+    this.sessionOn = now - minutesOn * 60_000
+    this.offSince = null
+    this.power = 'on'
+    this.source = 'button'
+    this.roomC = cooledFor(minutesOn)
+    this.roomAt = now
+    return [this.state(now), this.cooling()]
+  }
+
   will(): Outgoing {
     return this.message('status', { online: false }, true)
   }
@@ -153,7 +186,7 @@ export class DeviceSimulator {
       this.state(now),
       this.currentConfig(),
     ]
-    if (!this.oldFirmware) messages.push(this.radarSetup())
+    if (!this.oldFirmware) messages.push(this.radarSetup(), this.cooling())
     if (firstTime) messages.push(this.event('boot', { reset_reason: 'power_on' }, now))
     return messages
   }
@@ -277,20 +310,31 @@ export class DeviceSimulator {
     return null
   }
 
-  private switchAc(power: Power, source: 'button' | 'app', now: number): void {
+  /** What the device says about it: `state`, and `cooling` when a session starts or ends. */
+  private switchAc(power: Power, source: 'button' | 'app', now: number): Outgoing[] {
     this.settleRoom(now)
+    const sessionBefore = this.sessionOn
+    if (power === 'off') {
+      this.offSince ??= now
+      this.sessionOn = null
+    } else {
+      if (this.offSince !== null && now - this.offSince >= OFF_BEFORE_SESSION_MS) this.sessionOn = now
+      this.offSince = null
+    }
     this.power = power
     this.source = source
     this.irSentAt = now
     if (power === 'off') this.restSince = now
+    const changed = this.sessionOn !== sessionBefore && !this.oldFirmware
+    return changed ? [this.state(now), this.cooling()] : [this.state(now)]
   }
 
   /** The button on the device. When it is refused, the device only shows it on its own screen. */
   pressAcButton(power: Power, now: number): { messages: Outgoing[]; refused: Reason | null; waitSeconds: number } {
     const refusal = this.refusal(power, now)
     if (refusal) return { messages: [], refused: refusal.reason, waitSeconds: refusal.retryAfterS ?? 0 }
-    this.switchAc(power, 'button', now)
-    return { messages: [this.state(now)], refused: null, waitSeconds: this.lastWait }
+    const messages = this.switchAc(power, 'button', now)
+    return { messages, refused: null, waitSeconds: this.lastWait }
   }
 
   /** A message on `cmd` or `config`, and what the device answers. */
@@ -327,8 +371,7 @@ export class DeviceSimulator {
 
     const refusal = this.refusal(power, now)
     if (refusal) return refuse(refusal)
-    this.switchAc(power, 'app', now)
-    return [accepted, this.state(now)]
+    return [accepted, ...this.switchAc(power, 'app', now)]
   }
 
   private receiveConfig(fields: Fields | null, now: number): Outgoing[] {
@@ -404,12 +447,12 @@ export class DeviceSimulator {
     return this.energiesOn
   }
 
-  /** Like other firmware on the same device. The broker keeps `radar/setup`, so old firmware must delete it. */
+  /** Like other firmware on the same device. The broker keeps its messages, so old firmware must delete them. */
   toggleOldFirmware(now: number): Outgoing[] {
     this.oldFirmware = !this.oldFirmware
     this.liveUntil = now
-    const setup = this.radarSetup()
-    return [this.oldFirmware ? { ...setup, body: null } : setup]
+    const messages = [this.radarSetup(), this.cooling()]
+    return this.oldFirmware ? messages.map((message) => ({ ...message, body: null })) : messages
   }
 
   /** With a constant 0.5 nothing drifts, and every `radar/live` message has the same values. */

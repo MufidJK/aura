@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Reading, Readings } from '@/device/selectors.ts'
+import type { CoolingView } from '@/forecast/view.ts'
 import { cn } from 'cn'
 import { formatTemperature, formatWhole } from '@/text/format.ts'
 import { text } from '@/text/id.ts'
@@ -37,13 +38,33 @@ function SmallReading({ label, reading, children }: { label: string; reading: Re
   )
 }
 
+/** The first row of the small readings, over the full width: it belongs to the temperature above it. */
+function CoolingForecast({ view }: { view: CoolingView }) {
+  return (
+    <div className="col-span-2">
+      <dt className="text-muted-foreground">{text.forecast.title}</dt>
+      {view.kind === 'forecast' ? (
+        <dd className="mt-0.5 flex min-h-9 flex-wrap items-baseline gap-x-3 wide:min-h-11">
+          <span className="text-2xl font-[650] wide:text-[32px]">{text.forecast.about(view.temperatureC)}</span>
+          <span className="text-muted-foreground">{text.forecast.range(view.lowC, view.highC)}</span>
+        </dd>
+      ) : (
+        <dd className="mt-0.5">
+          {view.kind === 'learning' ? text.forecast.learning(view.sessions) : text.forecast.early}
+        </dd>
+      )}
+    </div>
+  )
+}
+
 interface ReadingsPanelProps {
   readings: Readings
+  cooling: CoolingView | null
   live: boolean
   note: string | null
 }
 
-export function ReadingsPanel({ readings, live, note }: ReadingsPanelProps) {
+export function ReadingsPanel({ readings, cooling, live, note }: ReadingsPanelProps) {
   const { temperature, humidity, light, outlet } = readings
   return (
     <section aria-labelledby="temperature" className={cn(!live && 'text-muted-foreground')}>
@@ -64,6 +85,7 @@ export function ReadingsPanel({ readings, live, note }: ReadingsPanelProps) {
       </div>
       <p className="mt-1 min-h-5 text-muted-foreground">{note}</p>
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4">
+        {cooling && <CoolingForecast view={cooling} />}
         <SmallReading label={text.readings.humidity} reading={humidity}>
           {(value) => `${formatWhole(value)}%`}
         </SmallReading>

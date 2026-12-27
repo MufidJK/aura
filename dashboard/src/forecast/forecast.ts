@@ -22,6 +22,8 @@ export interface Forecast {
   highC: number
   /** How many earlier sessions of this room it is based on, at most 3. */
   earlierSessions: number
+  /** False: none of them reaches that far, and the change is the average of other homes. */
+  fromRoom: boolean
 }
 
 /**
@@ -38,7 +40,8 @@ export function forecastAhead(
   if (!(minutesSinceOn >= 0 && minutesSinceOn <= model.max_minutes_since_on)) return null
 
   const recent = earlier.slice(-model.sessions_remembered)
-  const change = roomChange(recent, minutesSinceOn, horizon) ?? averageChange(minutesSinceOn, horizon)
+  const ofRoom = roomChange(recent, minutesSinceOn, horizon)
+  const change = ofRoom ?? averageChange(minutesSinceOn, horizon)
   const width = model.range.widths[horizon][recent.length === 0 ? '0' : recent.length < 3 ? '1-2' : '3+']
   const temperatureC = tempNow + change
   return {
@@ -46,6 +49,7 @@ export function forecastAhead(
     lowC: temperatureC - width,
     highC: temperatureC + width,
     earlierSessions: recent.length,
+    fromRoom: ofRoom !== null,
   }
 }
 

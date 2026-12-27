@@ -22,6 +22,8 @@ describe('messages of the contract', () => {
     ['radar/live', fx.radarLiveError],
     ['radar/setup', fx.radarSetup],
     ['radar/setup', fx.radarSetupUnknown],
+    ['cooling', fx.cooling],
+    ['cooling', fx.coolingNew],
   ])('accepts %s', (topic, value) => {
     expect(parse(topic, value)).toEqual({ ok: true, message: { kind: topic, body: value } })
   })
@@ -93,6 +95,10 @@ describe('radar', () => {
     ['half a zone', 'radar/setup', { ...fx.radarSetup, max_move_zone: 7.5 }],
     ['null although it is ok', 'radar/setup', { ...fx.radarSetup, still_limits: null }],
     ['a value although it is not ok', 'radar/setup', { ...fx.radarSetupUnknown, unoccupied_s: 5 }],
+    ['four sessions', 'cooling', { ...fx.cooling, sessions: [[30], [30], [30], [30]] }],
+    ['a temperature as text', 'cooling', { ...fx.cooling, sessions: [['30']] }],
+    ['no time between two temperatures', 'cooling', { ...fx.cooling, step_min: 0 }],
+    ['a session without an end', 'cooling', { ...fx.cooling, sessions: [Array(200).fill(30)] }],
   ])('refuses %s', (_name, topic, value) => {
     expect(reason(parse(topic, value))).toBe('invalid_shape')
   })

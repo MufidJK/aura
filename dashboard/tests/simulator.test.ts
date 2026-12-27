@@ -13,7 +13,7 @@ beforeEach(() => {
 const body = (messages: Outgoing[], topic: string) =>
   messages.find((m) => m.topic === `aura/aura-01/${topic}`)?.body as Record<string, any> | undefined
 
-test('everything it can send fits the contract, and only the four states are retained', () => {
+test('everything it can send fits the contract, and only the five states are retained', () => {
   const all: Outgoing[] = [
     device.will(),
     ...device.connect(START),
@@ -39,14 +39,14 @@ test('everything it can send fits the contract, and only the four states are ret
   }
   const retained = new Set(all.filter((m) => m.retain).map((m) => m.topic))
   expect(retained).toEqual(
-    new Set(['status', 'state', 'config/current', 'radar/setup'].map((kind) => `aura/aura-01/${kind}`)),
+    new Set(['status', 'state', 'config/current', 'radar/setup', 'cooling'].map((kind) => `aura/aura-01/${kind}`)),
   )
 })
 
-test('a connection sends status, state, config, radar setup, and boot only the first time', () => {
+test('a connection sends status, state, config, radar setup, cooling, and boot only the first time', () => {
   const kinds = (messages: Outgoing[]) => messages.map((m) => m.topic.replace('aura/aura-01/', ''))
-  expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current', 'radar/setup', 'event'])
-  expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current', 'radar/setup'])
+  expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current', 'radar/setup', 'cooling', 'event'])
+  expect(kinds(device.connect(START))).toEqual(['status', 'state', 'config/current', 'radar/setup', 'cooling'])
 })
 
 describe('AC button', () => {

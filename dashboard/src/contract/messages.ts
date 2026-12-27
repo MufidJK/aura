@@ -3,7 +3,7 @@ import { z } from 'zod'
 // zod's compiled mode uses `new Function`, which our Content-Security-Policy forbids.
 z.config({ jitless: true })
 
-/** The reasons of SCHEMA v0.3, section 3.4. */
+/** The reasons of SCHEMA v0.4, section 3.4. */
 export const REASONS = [
   'compressor_wait',
   'too_fast',
@@ -169,6 +169,13 @@ const radarSetupSchema = z.discriminatedUnion('ok', [
   }),
 ])
 
+const coolingSchema = z.object({
+  v,
+  on_ts: ts,
+  step_min: z.int().min(1).max(60),
+  sessions: z.array(z.array(reading).max(100)).max(3),
+})
+
 /** One schema for each topic the device writes to. */
 export const schemas = {
   status: statusSchema,
@@ -179,6 +186,7 @@ export const schemas = {
   'config/current': currentConfigSchema,
   'radar/live': radarLiveSchema,
   'radar/setup': radarSetupSchema,
+  cooling: coolingSchema,
 }
 
 export type StatusMessage = z.infer<typeof statusSchema>
@@ -188,6 +196,7 @@ export type EventMessage = z.infer<typeof eventSchema>
 export type CurrentConfig = z.infer<typeof currentConfigSchema>
 export type RadarLiveMessage = z.infer<typeof radarLiveSchema>
 export type RadarSetup = z.infer<typeof radarSetupSchema>
+export type Cooling = z.infer<typeof coolingSchema>
 export type EventDetail = z.infer<typeof eventDetailSchema>
 export type AcSource = NonNullable<StateMessage['ac']['source']>
 export type Reason = (typeof REASONS)[number]

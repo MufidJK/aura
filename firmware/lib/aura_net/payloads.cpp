@@ -289,3 +289,29 @@ bool buildRadarSetup(const RadarSetupData &data, char *out, size_t size) {
   }
   return finish(doc, out, size);
 }
+
+bool buildCooling(const CoolingData &data, char *out, size_t size) {
+  JsonDocument doc;
+  doc["v"] = kSchemaVersion;
+  if (data.onTs.valid) {
+    doc["on_ts"] = data.onTs.unixSeconds;
+  } else {
+    doc["on_ts"] = nullptr;
+  }
+  doc["step_min"] = kCoolingStepMinutes;
+  JsonArray sessions = doc["sessions"].to<JsonArray>();
+  for (size_t i = 0; i < data.history.count && i < kCoolingSessionsKept; i++) {
+    const int16_t(&tenths)[kCoolingPoints] = data.history.sessions[i].tenthsC;
+    size_t length = kCoolingPoints;
+    while (length > 0 && tenths[length - 1] == kNoTemperature) length--;
+    JsonArray temperatures = sessions.add<JsonArray>();
+    for (size_t k = 0; k < length; k++) {
+      if (tenths[k] == kNoTemperature) {
+        temperatures.add(nullptr);
+      } else {
+        temperatures.add(fromTenths(tenths[k]));
+      }
+    }
+  }
+  return finish(doc, out, size);
+}
