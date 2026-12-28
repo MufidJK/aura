@@ -7,7 +7,7 @@ import { acBlock, isWaiting, onWaitSeconds, retrySeconds, type AcCommand } from 
 import type { DeviceState } from '@/device/reduce.ts'
 import { acView, type AcView } from '@/device/selectors.ts'
 import { formatCountdown, formatMoment } from '@/text/format.ts'
-import { acAnswerText, acChangeText, text } from '@/text/id.ts'
+import { acAnswerText, text } from '@/text/text.ts'
 
 interface AcPanelProps {
   device: DeviceState
@@ -20,7 +20,7 @@ interface AcPanelProps {
 
 function changeLine(ac: AcView, now: number): string | null {
   if (ac.kind === 'waiting' || ac.power === 'unknown' || ac.source === null) return null
-  const change = acChangeText(ac.power, ac.source)
+  const change = text.ac.change(ac.power, ac.source)
   if (ac.changed === null) return change
   const time = formatMoment(ac.changed.at, now)
   return `${change}, ${ac.changed.exact ? time : text.ac.before(time)}`

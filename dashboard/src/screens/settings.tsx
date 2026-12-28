@@ -17,8 +17,9 @@ import {
   type SettingField,
   type SettingsChange,
 } from '@/device/settings.ts'
-import { formatDuration, formatMoment } from '@/text/format.ts'
-import { settingsStatusText, text } from '@/text/id.ts'
+import { formatMoment } from '@/text/format.ts'
+import { LANGUAGES, LANGUAGE_NAMES, isLanguage, type Language } from '@/text/language.ts'
+import { formatDuration, settingsStatusText, text } from '@/text/text.ts'
 import { isTheme, THEMES, type Theme } from '@/theme.ts'
 import type { UpdateRequest } from '@/update/request.ts'
 
@@ -128,15 +129,17 @@ export interface SettingsScreenProps {
   change: SettingsChange | null
   updateRequest: UpdateRequest | null
   theme: Theme
+  language: Language
   now: number
   onSetting: (choice: SettingChoice) => void
   onUpdate: (version: string, password: string) => void
   onTheme: (theme: Theme) => void
+  onLanguage: (language: Language) => void
   onLogout: () => void
 }
 
 export function SettingsScreen(props: SettingsScreenProps) {
-  const { deviceId, email, device, connected, change, theme, now, onSetting, onTheme, onLogout } = props
+  const { deviceId, email, device, connected, change, theme, language, now, onSetting, onTheme, onLogout } = props
   const words = text.settings
   const isLocked = (field: SettingField) => settingBlock(field, change, device, connected) !== null
   const lastData = lastDataAt(device)
@@ -166,6 +169,25 @@ export function SettingsScreen(props: SettingsScreenProps) {
               {THEMES.map((choice) => (
                 <Choice key={choice} value={choice} icon={THEME_ICONS[choice]}>
                   {words.theme.choices[choice]}
+                </Choice>
+              ))}
+            </ChoiceGroup>
+          </Section>
+
+          <Section id="settings-language" title={words.language.title}>
+            <p className="mt-1 text-muted-foreground">{words.theme.scope}</p>
+            <ChoiceGroup
+              aria-labelledby="settings-language"
+              className="mt-3 grid-cols-2"
+              value={language}
+              onValueChange={(value) => {
+                if (isLanguage(value)) props.onLanguage(value)
+              }}
+            >
+              {LANGUAGES.map((choice) => (
+                // The name of a language is written in that language, also for a screen reader.
+                <Choice key={choice} value={choice} lang={choice}>
+                  {LANGUAGE_NAMES[choice]}
                 </Choice>
               ))}
             </ChoiceGroup>

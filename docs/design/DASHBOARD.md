@@ -18,8 +18,8 @@ The five members of BIPANG want to open one page and see the condition of the ro
 
 | | |
 |---|---|
-| **In version 1** | Login. Live temperature, humidity, light, presence, AC state. AC on and off. Compressor countdown. Sensor and connection problems. Events since the page was opened. Three settings: empty-room off, its timeout, quiet mode. A Radar page with live data of the radar, every second while it is open. The same page as an Android app. |
-| **Later** | Control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18), English UI. |
+| **In version 1** | Login. Live temperature, humidity, light, presence, AC state. AC on and off. Compressor countdown. Sensor and connection problems. Events since the page was opened. Three settings: empty-room off, its timeout, quiet mode. A Radar page with live data of the radar, every second while it is open. Indonesian or English, chosen for each browser. A Tanya page: questions about the room, answered by an AI model, for information only (PRD FR-22). The same page as an Android app. |
+| **Later** | Control without internet (FR-11, a **Must**, needed before the demo), history (FR-17), notifications (FR-18). |
 | **Not possible yet** | AC temperature, mode, and fan speed. The firmware refuses them as `unsupported`, so the dashboard has no control for them. |
 | **Must never happen** | An AC command that arrives later than the moment the user pressed the button. An old value that looks live. A password in the repository or in the built files. |
 
@@ -27,7 +27,7 @@ The five members of BIPANG want to open one page and see the condition of the ro
 
 | # | Decision | Status |
 |---|---|---|
-| 1 | Vite, React, and TypeScript. The dashboard has no server code, so Next.js adds nothing here. ARCHITECTURE still says Next.js; it is corrected in a separate PR after #26. | Decided (21 Dec, Mufid) |
+| 1 | Vite, React, and TypeScript. The dashboard needs no server of its own to work: the only server code is one function behind the Tanya page (section 4), so Next.js adds nothing here. ARCHITECTURE still says Next.js; it is corrected in a separate PR after #26. | Decided (21 Dec, Mufid) |
 | 2 | Login with email and password, checked by the **MQTT broker**. One broker account per member, and the username is the email. No OAuth. | Decided (21 Dec, Mufid) |
 | 3 | Web app first, then an Android APK with Capacitor from the same code (section 4, "Android app"). iPhones use the page on the home screen. | Decided (21 and 25 Dec, Mufid) |
 | 4 | Mosquitto on a laptop first, EMQX Cloud Serverless once the system is stable. | Decided (21 Dec, Mufid, Raden, Faiz) |
@@ -35,6 +35,7 @@ The five members of BIPANG want to open one page and see the condition of the ro
 | 6 | First screen: room conditions, current values. History later. | Decided (22 Dec, Raden, Mufid) |
 | 7 | The page is hosted on Vercel, and `main` goes online by itself. | Decided (24 Dec, Mufid) |
 | 8 | Everything below in this document. | Proposed |
+| 9 | A Tanya page with an AI assistant that only informs: a team code, one Vercel Function, Gemini and Groq. | Decided (28 Dec, Mufid). Raden still has to confirm it (PRD FR-22) |
 
 ### Login: the ways considered
 
@@ -81,6 +82,79 @@ The screens talk to a `Transport` interface, not to MQTT, so a move from A to B 
 - **One key signs every version.** Android installs an update only when the key is the same as before. The key is in the secrets of the repository and in a private backup, never in the repository. When it is lost, everybody has to remove the app and install it again.
 - **The login** stays in the app only with "Ingat perangkat ini", like in a browser. It is in the private storage of the app, and Android may not copy it to a backup or to another phone.
 
+### The Tanya page (the assistant)
+
+A member types a question ("kamar gw sekarang gimana?") and gets one or two short sentences back. It only informs: it cannot turn the AC on or off, cannot change a setting, sends nothing to the device, and does not touch the firmware, the MQTT topics, or SCHEMA. When its server is down, the rest of the dashboard works as before.
+
+```text
+ Page "Tanya"                        Vercel Function /api/ask                    Outside
+ ------------                        ------------------------                    -------
+ question, earlier messages, ----->  1 origin          4 team code
+ language, room numbers              2 type, 8 KB      5 10/min, 200/day
+ + team code (header)                3 wrong codes     6 body (strict)
+                                     clean the text
+                                     weather  ------------------------------->  Open-Meteo
+                                     model chain  --------------------------->  Gemini, Groq
+                                     guards on the answer
+ text, name of a card,      <-----   answer, or a code without any text
+ weather, or a code
+ card drawn from the page's
+ own live data
+```
+
+`dashboard/api/ask.ts` only calls `dashboard/server/ask/`. The checks of the request and the answer that both sides need are in one pure file, `src/ask/contract.ts`. There is no new npm package: Gemini and Groq are called with `fetch`.
+
+**Settings, only on the server:** `GEMINI_API_KEY`, `GROQ_API_KEY`, `AURA_ASK_CODE`, and optional `AURA_WEATHER_LATITUDE` and `AURA_WEATHER_LONGITUDE`. None starts with `VITE_`. Without a code of at least 20 characters, or without any key, the assistant is off and says so.
+
+**The checks, in this order.** Nothing that costs money or time happens before all of them have passed.
+
+| # | Check | When it fails |
+|---|---|---|
+| 1 | `Origin` is the page's own (`https://` and `Host`) or the Android app (`https://localhost`). Only the app gets CORS headers, never `*`. | 403 |
+| 2 | `Content-Type: application/json`, and at most 8 KB. Reading stops there; `Content-Length` alone is not trusted. | 415, 413 |
+| 3, 4 | The team code in `X-Aura-Code`, both sides hashed and compared in constant time. After 5 wrong codes in 10 minutes an address is blocked for 10 minutes, but the right code still passes. The address is `x-real-ip`, which Vercel sets. | 401, 429 |
+| 5 | 10 questions per minute and 200 per day (UTC) for everybody together. No tighter limit per address, because the team can sit on one WiFi. | 429 |
+| 6 | The body with zod, strict: `question` (1 to 300 characters), `history` (at most 6 messages of 300, only `user` and `assistant`), `language`, `room`. | 400 |
+
+**The limits are a brake, not an exact limit.** They are counted in memory, so every instance of the function counts for itself, and a new instance starts at zero. The second brake is one rate limit rule in the firewall of Vercel ([README](../../dashboard/README.md)). The numbers are in `server/ask/limits.ts`.
+
+**The model chain** (`server/ask/models.ts`):
+
+| Order | Provider | Model | Note |
+|---|---|---|---|
+| 1 | Gemini | `gemini-3.5-flash-lite` | |
+| 2 | Groq | `qwen/qwen3.8-27b` | A preview model: Groq can take it away at short notice. |
+| 3 | Gemini | `gemini-3.1-flash-lite` | Google has announced its end for 7 May 2027. |
+
+- 9 s for everything together, and at most 4 s for a model that has another one behind it. With less than 1.5 s left, no further model is asked.
+- The next model is asked after a timeout, a network error, 429, 5xx, 404, or `model_decommissioned` of Groq, and after an answer in the wrong form. A refused key (401, 403, or the `API_KEY_INVALID` that Gemini sends with 400) skips every model of that provider. Any other 400 stops: our request is wrong.
+- No retry, except one after 0.4 s for 429 or 503 of the last model.
+- A model that failed twice in a row is skipped for 5 minutes, unless all are skipped. A provider without a key is skipped.
+- Both get the same system prompt (`server/ask/prompt.ts`) and the same JSON schema: `text`, and `card` (`none`, `room`, `ac`, `forecast`, `presence`, or `weather`).
+
+**Against prompt injection.** Assume that somebody can make the model say anything. The protection is that the model has no tools, no secret, and no way to send a command, and that the page treats its answer as plain text. On top of that:
+
+- The question and the history are cleaned (NFKC, no control or format characters, no angle brackets) and put into marked blocks with a reminder. The history comes from the client, so it is data like the question.
+- An answer must fit the schema, be at most 300 characters, and hold no markdown, link, HTML, or emoji.
+- **Number guard:** every number with a temperature or percent unit must be in the data that was sent, after rounding, or in the question.
+- **Action guard:** a claim that it switched the AC, or will, is replaced.
+- **Leak guard:** pieces of the system prompt or the names of the blocks are replaced.
+- A guard's result is final: it never goes on to the next model. The page shows its own sentence for it.
+
+**The data.**
+
+| To | What | Never |
+|---|---|---|
+| Our function on Vercel | The team code, the question, the last 6 messages, the language, and: how fresh the data is, temperature, humidity, AC on/off/unknown and whether confirmed, and the cooling forecast. With old data, an offline device, or no data yet: only that word, no number and no AC state. | Whether somebody is there, the distance, light, events, email, device ID, or when the AC last changed |
+| Gemini or Groq | The same, without the code, and the weather outside as numbers and one of our own words | The code, a key, and everything that the first row never sends |
+| Open-Meteo | A place rounded to one decimal (about 11 km), asked at most every 10 minutes, with 1.5 s for the answer | Anything about the room or the member |
+
+The log of the function has one line for each question: outcome, model, milliseconds. Never the question, the answer, the code, a key, or an address.
+
+**Where it works.** The web page asks its own origin, so its security policy does not change. The Android app calls `https://aura-bipang.vercel.app/api/ask`, and only its build allows that address in `connect-src`. On the home WiFi without Vercel (`http://`) the page says that Tanya needs the online page or the app. `npm run dev` answers `/api/ask` with the same code; without any key it uses a fake model from `tools/`, which nothing that Vercel builds imports.
+
+**Testing the models.** `npm run try:ask` runs about 100 everyday sentences and attacks, with made-up data, against the real models ([README](../../dashboard/README.md)). The automated tests use fake providers and say nothing about the quality of the answers.
+
 ## 5. Parts
 
 ```text
@@ -97,9 +171,13 @@ dashboard/
   src/connection/   Transport interface, the MQTT transport, broker address rules.
   src/session/      Login, logout, where the credentials are kept, and when to ask for
                     live radar data.
-  src/screens/      Login, Room, Radar, Settings.
+  src/ask/          The assistant in the page: what may leave it, the chat, and the cards. No
+                    session and no transport. contract.ts is shared with the server.
+  src/screens/      Login, Room, Ask, Radar, Settings.
   src/native/       Only for the Android app: the "back" button and the bars of Android.
-  src/text/         All UI text (Indonesian), so English can be added later.
+  src/text/         All UI text, one file per language (Indonesian and English), the chosen
+                    language, and number and time formats.
+  api/, server/     The function behind the Tanya page. Only Vercel and the dev server run it.
   android/          The Android project around the page.
   tools/            Simulated device, development broker, Mosquitto example files.
 ```
@@ -194,6 +272,7 @@ Pengaturan has a part "Update firmware" when the device sends `update` (SCHEMA s
 - By default the login is kept for the browser tab (`sessionStorage`), so a refresh does not log out. Only with **"Remember this device"** it goes to `localStorage`. Logout removes both and closes the connection.
 - The password is the member's **AURA password**, made for this only. Never an email or bank password.
 - The MQTT client ID is random and does not contain the email.
+- The team code of the Tanya page is kept where the login is (tab, or device with "Remember this device"), and a logout removes both. The chat is only in memory.
 
 ## 9. Security
 
@@ -216,6 +295,11 @@ Reviewed with the client-side and messaging checklists of Cloudflare's `security
 | GitHub sees that somebody opened Pengaturan | It gets the internet address of the member, as with every website. The request has no login and no cookie. |
 | The signing key leaks from GitHub | Only the job for a release can read it, never a pull request from a fork. Everybody with write access could change that job, so write access stays inside the team. |
 | A bad npm package | Few dependencies, exact versions in the lockfile, `npm ci`, `npm audit` in CI, and GitHub Actions pinned to a commit. |
+| A stolen or leaked team code | It opens only the assistant, never the broker or the device. The limits and the firewall rule cap the use. Change the code on Vercel ([README](../../dashboard/README.md)). |
+| Prompt injection | The model has no tools, no secret, and no way to send a command. Its answer is plain text, and the number, action, and leak guards check it (section 4). |
+| Theft of an API key | Keys exist only as settings of the server, go in request headers, and are never in a log line or an answer. No error text of a provider is passed on. The free keys have no payment method behind them. |
+| Somebody uses up the free quota | The team code, the wrong-code block, 10 per minute and 200 per day, and the firewall rule. The worst case is that Tanya is off for a day; nothing else depends on it. |
+| Privacy at Google and Groq | Google may use what its free tier gets to improve its products, and people may read it; its terms require users of 18 or older, and the paid tier for users in the EEA, Switzerland, and the UK. Groq keeps nothing by default but may log for up to 30 days: turn on Zero Data Retention. The page says this before the first question, sends nothing about who is in the room, and asks members not to type personal data. |
 
 Broker access rules, tested on Mosquitto 2.0.18 with email usernames (a member who publishes fake telemetry is denied, a member command arrives):
 
@@ -250,9 +334,9 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 
 | Level | Tool | What |
 |---|---|---|
-| Unit | Vitest | Message checks (good, broken, missing, too long), reducer, freshness, countdown, button rules, broker address rules, every `reason` has a text |
-| Integration | Vitest with the development broker | Login right and wrong, commands and answers, **no late command** in both cases, reconnect |
-| Browser | Playwright with Chromium, on the built page with its security headers | Login to AC command, refused, no answer, lost connection, live radar data and all its states, settings, theme without a flash, keyboard only, no sideways scrolling, no console error. On a phone and a laptop size, in both themes |
+| Unit | Vitest | Message checks (good, broken, missing, too long), reducer, freshness, countdown, button rules, broker address rules, every `reason` has a text, what the assistant sends |
+| Integration | Vitest with the development broker | Login right and wrong, commands and answers, **no late command** in both cases, reconnect. The server of the assistant with fake providers: every check, the chain, the guards, and that its code cannot reach the session or the transport |
+| Browser | Playwright with Chromium, on the built page with its security headers | Login to AC command, refused, no answer, lost connection, live radar data and all its states, settings, theme without a flash, both languages, the Tanya page against a mocked server, keyboard only, no sideways scrolling, no console error. On a phone and a laptop size, in both themes |
 | Android app | Gradle lint, and the real APK in an emulator (`tools/try-android-app.sh`) | The login page shows up in light and dark mode, the clock on top of it is readable, and "back" leaves the app. Pictures of it are kept with the run |
 | CI | GitHub Actions, job `dashboard-ok` | Lint, types, unit and integration tests, build, `npm audit` for production packages, browser tests |
 
@@ -284,3 +368,4 @@ Reviews: each dashboard PR gets one `security-audit` **diff review**. One full a
 - [MQTT.js README](https://github.com/mqttjs/MQTT.js/blob/main/README.md), [Vite server options](https://vite.dev/config/server-options), [Vite env variables](https://vite.dev/guide/env-and-mode)
 - [EMQX Cloud default authorization](https://docs.emqx.com/en/cloud/latest/deployments/default_authz.html)
 - Tests on 22 December 2026 with MQTT.js 5.18.0, Mosquitto 2.0.18, and Chromium
+- [Gemini API](https://ai.google.dev/gemini-api/docs) and [terms](https://ai.google.dev/gemini-api/terms), [Groq API](https://console.groq.com/docs/api-reference), [Groq data](https://console.groq.com/docs/your-data), [Vercel Functions](https://vercel.com/docs/functions), [Open-Meteo](https://open-meteo.com/en/docs)

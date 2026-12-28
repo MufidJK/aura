@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Proposed.** Mockups shown to the team on 22 December 2026. The Radar page was approved on 23 December 2026. |
+| Status | **Proposed.** Mockups shown to the team on 22 December 2026. The Radar page was approved on 23 December 2026. Tanya follows mockups of 28 December 2026. |
 | Owner | Mufid |
 | Behaviour | [docs/design/DASHBOARD.md](../docs/design/DASHBOARD.md) |
 
@@ -50,7 +50,8 @@ Contrast was calculated for both themes: every text pair above is at least 5.6:1
 | Temperature | 76 px, line height 1, letter spacing -0.045em | 132 px | 650 |
 | Other readings | 24 px | 32 px | 650 |
 | Distance on Radar | 52 px, letter spacing -0.04em | 52 px | 650 |
-| Page titles "Radar" and "Pengaturan" | 24 px | 24 px | 700 |
+| Page titles "Tanya", "Radar", and "Pengaturan" | 24 px | 24 px | 700 |
+| Questions and answers on Tanya | 16 px | 16 px | 500 |
 | AC state | 20 px | 20 px | 700 |
 | Section title | 18 px | 18 px | 700 |
 | Text and labels | 14 px minimum | 14 px | 500 |
@@ -83,18 +84,24 @@ Alat       2 m         4 m       6 m
 Kejadian terakhir
 09.52  AC dimatikan lewat remote AC
 ------------------------------------
-  (icon)       (icon)       (icon)
-  Kamar        Radar      Pengaturan
+  (icon)   (icon)   (icon)     (icon)
+  Kamar    Tanya    Radar    Pengaturan
 ```
 
-- **From 900 px:** two columns. Left: readings and the distance line. Right: AC panel and events. On Radar: two equal columns, filled row by row. On Pengaturan: "Alat" left, the rest right. The navigation moves into the header.
+- **From 900 px:** two columns. Left: readings and the distance line. Right: AC panel and events. On Radar: two equal columns, filled row by row. On Pengaturan: "Alat" left, the rest right. On Tanya: the chat left, a column of 320 px right. The navigation moves into the header.
 - Sections are separated by a line and space. **Only the AC panel is a card.** No card inside a card, no icon in a tinted box.
 - Radius: 18 px for the AC panel, 12 px for buttons, inputs, and banners. No shadow, no gradient, no glow, no blur.
 - No sideways scrolling from 320 px. Keep the safe areas of phones free.
-- **Navigation:** Kamar (`House`), Radar (`Radar`), and Pengaturan (`Settings`), only pages that exist. On a phone it is a bar of 60 px at the bottom, plus the safe area, and the page ends above it. In this bar the icon is **above** the word, because three words do not fit next to their icons at 320 px. In the header it is next to the word. The page you are on has bold text and a 3 px line, not only another color. The header, the banners, and the live region are the same on all pages. "Keluar" (log out) is on Pengaturan.
+- **Navigation:** Kamar (`House`), Tanya (`MessageCircle`), Radar (`Radar`), and Pengaturan (`Settings`), in this order, only pages that exist. On a phone it is a bar of 60 px at the bottom, plus the safe area, and the page ends above it. In this bar the icon is **above** the word, because four words do not fit next to their icons at 320 px, and each column is as wide as its word needs, because four equal columns do not fit either. In the header it is next to the word. The page you are on has bold text and a 3 px line, not only another color. The header, the banners, and the live region are the same on all pages. "Keluar" (log out) is on Pengaturan.
 - **Both AC buttons** when the state is unknown: side by side, and one under the other when they do not fit.
-- **Pengaturan** has no cards: sections with lines: Alat, Tampilan, Info alat, Update firmware (only when the device can update itself), and Akun. Switches are 52 x 32 px, and the list of times is the select of the browser, so a phone shows its own. The three theme choices are buttons of the same size with an icon above the word, and the icons are in one row. The chosen one has a 2 px outline in `primary`, bold text, and its icon in `primary`.
+- **Pengaturan** has no cards: sections with lines: Alat, Tampilan, Bahasa, Info alat, Update firmware (only when the device can update itself), and Akun. Switches are 52 x 32 px, and the list of times is the select of the browser, so a phone shows its own. The three theme choices are buttons of the same size with an icon above the word, and the icons are in one row. The chosen one has a 2 px outline in `primary`, bold text, and its icon in `primary`.
+- **Bahasa** is directly under Tampilan, with the same kind of buttons: "Bahasa Indonesia" and "English", two of the same size, without icons. Each language is written in its own name, also for a screen reader (`lang` on the button). The help line is the one of Tampilan, "Hanya untuk perangkat ini." A change is visible at once, without a reload.
 - **Radar** has no cards. First the title with the button "Jeda", then, when numbers are missing, one box that says why, over the full width, then eight sections with lines: distance, time since the page was opened, energy per zone (moving, still), the last 2 minutes (distance, light), the log, and the settings of the radar. On a phone they are one column in this order.
+- **Tanya** has no cards with a box. On a phone, from the top: the title; the row "Data yang dipakai" (at least 48 px, the short state on the right, such as "28,4 °C, AC menyala", and a chevron), closed at first; before the first question "Contoh pertanyaan" with three buttons below each other; the messages; and the input, which stays above the bottom bar, also when the keyboard is open. From 900 px the chat is on the left with the input at the bottom of the window, and a column of 320 px on the right holds the same list and the three buttons. The chat scrolls, the column stays.
+- **Questions** are on the right in a `primary` bubble with radius 12 px. **Answers** are plain text on the left, without a bubble.
+- **An example question is not sent at once.** A tap puts its text in the input in place of what was there, and moves the focus to its end.
+- **The input** has a label for screen readers, 16 px text, and a limit of 300 characters; Enter sends. The send button is 44 x 44 px inside the field, filled with `primary` only when there is text. Under the input: "Dijawab Gemini atau Groq, bisa salah. Jangan tulis data pribadi."
+- **A card** under an answer is only a line above and below. The page fills it from its own live data at that moment, in the chosen language, never from the answer. The card of presence uses the words of Kamar. The card of the weather names Open-Meteo with a link, because its license asks for it. **No card has an AC button.**
 - There is no logo. The name is set in type. Do not invent a logo. The icon on a home screen is only the "A" of the name in Plus Jakarta Sans, white on the light `primary`, until there is a logo (`public/icon-*.png`, `public/apple-touch-icon.png`).
 
 ## 5. States
@@ -129,6 +136,13 @@ Kejadian terakhir
 | Radar detects nothing | "Tidak terdeteksi" in the place of the distance, and the distance line without a dot. Never `0,00`. A chart has a gap there, and also where no data came for more than 3 s. |
 | Radar is paused | "Dijeda pukul 14.18.07", the button says "Lanjutkan", and everything that is shown stands still, also when the data gets old: the time says from when it is. |
 | Locked control | Dashed outline, no fill, also when a switch is on. It stays in the tab order. |
+| Tanya: no team code | What happens with a question (it goes to Google or Groq, Google may use it to improve its products, type nothing personal), the field "Kode tim", and "Simpan kode". |
+| Tanya: wrong team code | The code is removed, and the field is back with "Kode tim salah. Masukkan lagi." |
+| Tanya: answer on its way | "Mencari jawaban", no second question, and the page stops waiting after 12 s. |
+| Tanya: no answer | Above the input, what happened and what to do, such as "Lagi ramai, coba lagi sebentar." or "Jatah tanya hari ini habis, coba lagi besok." The question stays in the input. |
+| Tanya: answer thrown away | A fixed sentence in place of the answer. For a wrong number also the card of the room. |
+| Tanya: old data or device offline | The row says "Data lama" or "Alat offline", and the list says that the numbers are not sent. |
+| Tanya: page without https (home WiFi) | "Tanya perlu halaman online atau aplikasi Android." |
 
 The distance line: 0 to 6 m (`cm / 600`), and a dot beyond 6 m stays at the end. A moving person has a filled dot, a still person too; the text says which one. It is hidden from screen readers, because the text above it says the same.
 
@@ -147,13 +161,21 @@ The line of text under the title says the most important value in words: the str
 - Visible focus: 3 px outline in `primary` with 2 px distance. Everything works with the keyboard, in reading order.
 - `cursor: pointer` on controls, `not-allowed` when disabled. Hover, pressed, and disabled look different, not only in color (a disabled button has a dashed outline).
 - Under `prefers-reduced-motion`, nothing moves.
-- Status changes (online, offline, command result) go to one polite live region. Readings are not announced on every update, and radar values never.
+- Status changes (online, offline, command result) and each new answer on Tanya go to one polite live region, each answer once. Readings are not announced on every update, and radar values never.
 - A chart is one picture for a screen reader, with all its values in the label. Scrolling and zooming with a finger on a chart still work.
-- Zoom is never blocked. `<html lang="id">`, one `h1`, real `button`, `label`, and landmark elements.
+- Zoom is never blocked. `<html lang>` is the chosen language, one `h1`, real `button`, `label`, and landmark elements.
 
 ## 7. Words
 
-UI text is **Indonesian** (the only part of the repository that is not English), in one file, so English can be added later. Plain words, no exclamation marks, no em dashes, sentence case. Decimal comma and `09.41` time format through `Intl` with `id-ID`, in the time zone of the viewer.
+The UI is **Indonesian** or **English**, one file for each (`src/text/id.ts` and `en.ts`). The Indonesian file is the only part of the repository that is not in English. TypeScript refuses an English file with a missing or an extra text.
+
+- Indonesian is the default for everybody: the page does not guess from the language of the browser.
+- The choice is for that browser only, stays after a logout, and also applies to the login page.
+- Plain words, no exclamation marks, no em dashes, sentence case, in both. A message says what happened and what to do next.
+- Numbers, dates, and times follow the language through `Intl`, in the time zone of the viewer: `id-ID` (decimal comma, `09.41`) and `en-GB` (decimal point, `09:41`). Both use the 24-hour clock.
+- Page names: Kamar, Tanya, Radar, Pengaturan, and in English Room, Ask, Radar, Settings.
+
+The table shows the Indonesian words.
 
 | Say | Not |
 |---|---|
@@ -172,12 +194,12 @@ UI text is **Indonesian** (the only part of the repository that is not English),
 | AURA masih belajar kamar ini, baru 1 dari 3 sesi AC. | Data belum cukup |
 | Tidak terdeteksi | 0,00 m |
 | Orang diam per zona | Static energy per gate |
-
-A message says what happened and what to do next.
+| Lagi ramai, coba lagi sebentar. | 429 Too Many Requests |
+| Tanya tidak bisa menyalakan atau mematikan AC. Pakai tombol di halaman Kamar. | AC sudah saya nyalakan (the assistant cannot) |
 
 ## 8. Icons
 
-Lucide, 20 px, next to a word, from the `lucide-react` package. Used where the shape helps to scan: connection, power, clock, warning, navigation, theme. The theme choices have `MonitorSmartphone` (Ikuti perangkat), `Sun` (Terang), and `Moon` (Gelap). In the bottom bar and in the theme choices the icon is above its word. Reason for this set: it comes with shadcn/ui and covers what we need, so there is no second icon library. No emoji as icons.
+Lucide, 20 px, next to a word, from the `lucide-react` package. Used where the shape helps to scan: connection, power, clock, warning, navigation, theme, send (`SendHorizontal`), and the chevron of the row on Tanya. The theme choices have `MonitorSmartphone` (Ikuti perangkat), `Sun` (Terang), and `Moon` (Gelap). The language choices have no icon. In the bottom bar and in the theme choices the icon is above its word. Reason for this set: it comes with shadcn/ui and covers what we need, so there is no second icon library. No emoji as icons.
 
 ## 9. Components
 

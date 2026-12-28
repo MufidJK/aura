@@ -5,14 +5,15 @@ import { loadEnv, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { resolveBrokerUrl } from './src/connection/broker-url.ts'
 import { isDeviceId } from './src/contract/topics.ts'
+import { askInDevelopment } from './tools/ask-dev.ts'
 import { pagePolicy, securityHeaders } from './tools/security-headers.ts'
 
 /**
  * Writes the security policy into the built page. The Android app has no response headers. On Vercel
  * the headers allow any broker: vercel.json is public and has no access to the project settings.
  */
-function policyInPage(brokerUrl: string | undefined): Plugin {
-  const attrs = { 'http-equiv': 'Content-Security-Policy', content: pagePolicy(brokerUrl) }
+function policyInPage(brokerUrl: string | undefined, app: boolean): Plugin {
+  const attrs = { 'http-equiv': 'Content-Security-Policy', content: pagePolicy(brokerUrl, app) }
   return {
     name: 'aura-page-policy',
     apply: 'build',
@@ -31,7 +32,13 @@ export default defineConfig(({ mode }) => {
     throw new Error('VITE_MQTT_URL must be the wss:// address of the broker. See README.md.')
   }
   return {
-    plugins: [react(), tailwindcss(), policyInPage(env.VITE_MQTT_URL)],
+    plugins: [
+      react(),
+      tailwindcss(),
+      policyInPage(env.VITE_MQTT_URL, mode === 'android'),
+      // Every name of .env, also the ones without VITE_. They stay in the development server.
+      askInDevelopment(() => loadEnv(mode, import.meta.dirname, '')),
+    ],
     resolve: {
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },

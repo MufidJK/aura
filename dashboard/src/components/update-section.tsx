@@ -4,13 +4,11 @@ import { Button } from '@/components/ui/button.tsx'
 import { Input } from '@/components/ui/input.tsx'
 import { Label } from '@/components/ui/label.tsx'
 import type { DeviceState } from '@/device/reduce.ts'
-import { text, updateAnswerText, updateProgressText } from '@/text/id.ts'
+import { text, updateAnswerText, updateProgressText } from '@/text/text.ts'
 import { canProve } from '@/update/proof.ts'
 import { updateBlock, type UpdateRequest } from '@/update/request.ts'
 import { useNewestFirmware } from '@/update/use-newest-firmware.ts'
 import { isNewer } from '@/update/version.ts'
-
-const words = text.settings.update
 
 interface UpdateFormProps {
   version: string
@@ -21,6 +19,7 @@ interface UpdateFormProps {
 }
 
 function UpdateForm({ version, busy, locked, help, onUpdate }: UpdateFormProps) {
+  const words = text.settings.update
   // Not React state: a controlled input would copy the password into the DOM.
   const password = useRef<HTMLInputElement>(null)
   const [missing, setMissing] = useState(false)
@@ -69,6 +68,7 @@ export interface UpdateSectionProps {
 
 /** Only for firmware that can update itself: older firmware does not send `update`. */
 export function UpdateSection({ device, request, connected, now, onUpdate }: UpdateSectionProps) {
+  const words = text.settings.update
   const { newest, checkAgain } = useNewestFirmware()
   const block = updateBlock(request, device, connected, now)
   const progress = updateProgressText(device.update)

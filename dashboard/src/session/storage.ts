@@ -14,6 +14,8 @@ export interface LoginStores {
 }
 
 const KEY = 'aura.login'
+/** The team code of the page Tanya. It is kept where the login is, and goes with it. */
+const CODE_KEY = 'aura.team-code'
 
 const loginSchema = z.object({
   email: z.string().min(1).max(320),
@@ -36,9 +38,9 @@ function readFrom(open: () => KeyValueStore): Login | null {
   }
 }
 
-function removeFrom(open: () => KeyValueStore): void {
+function removeFrom(open: () => KeyValueStore, key = KEY): void {
   try {
-    open().removeItem(KEY)
+    open().removeItem(key)
   } catch {
     // Blocked storage holds nothing of ours.
   }
@@ -61,4 +63,34 @@ export function saveLogin(stores: LoginStores, login: Login, remember: boolean):
 export function clearLogin(stores: LoginStores): void {
   removeFrom(stores.tab)
   removeFrom(stores.device)
+  clearTeamCode(stores)
+}
+
+function codeIn(open: () => KeyValueStore): string | null {
+  try {
+    return open().getItem(CODE_KEY)?.slice(0, 200) || null
+  } catch {
+    return null
+  }
+}
+
+export function loadTeamCode(stores: LoginStores): string | null {
+  return codeIn(stores.tab) ?? codeIn(stores.device)
+}
+
+/** With "Ingat perangkat ini" on the device, otherwise only for the tab. */
+export function saveTeamCode(stores: LoginStores, code: string): void {
+  const remembered = readFrom(stores.tab) === null && readFrom(stores.device) !== null
+  clearTeamCode(stores)
+  try {
+    const store = remembered ? stores.device() : stores.tab()
+    store.setItem(CODE_KEY, code)
+  } catch {
+    // Without storage the chat keeps it until the page is closed.
+  }
+}
+
+export function clearTeamCode(stores: LoginStores): void {
+  removeFrom(stores.tab, CODE_KEY)
+  removeFrom(stores.device, CODE_KEY)
 }

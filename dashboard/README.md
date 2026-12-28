@@ -2,9 +2,10 @@
 
 App to monitor the condition of the room and control the AC from a phone, over the internet or over local WiFi.
 
-This is **part 2b**: login, and three pages.
+This is **part 2b** and the first stage of the assistant: login, and four pages.
 
 - **Kamar** (room): temperature, humidity, light, presence, the state of the AC, what happened since the page was opened, and the button that turns the AC on or off. While the AC is on, also the forecast of the temperature in 30 minutes. It needs firmware with SCHEMA v0.4, which does not exist yet: today only the simulated device sends what it needs.
+- **Tanya** (ask): questions about the room, the AC, the forecast, and the weather, answered in one or two sentences by an AI model. It only informs: it cannot switch the AC or change a setting. It needs a team code and a server ([The page Tanya](#the-page-tanya)).
 - **Radar**: distance, energy per zone, light, and a log, every second, from the radar of the device. The device sends this only while somebody has the page open. It needs firmware with SCHEMA v0.3: with older firmware the page says "Alat perlu diperbarui".
 - **Pengaturan** (settings): automatic off, its waiting time, and quiet mode for everybody; the theme for this browser; and log out.
 
@@ -151,6 +152,47 @@ Before the first deploy, check the last access rule of EMQX (All Users, `#`, Den
 
 To install it on a phone, open the page and choose "Add to Home screen" in the menu of the browser (Android) or in the share menu (iPhone). Choose "Ingat perangkat ini" at the login, or the phone asks again every time.
 
+## The page Tanya
+
+The assistant runs in one Vercel Function, `api/ask.ts`. How it works and what it sends: section 4 of the design.
+
+**Settings on Vercel** (Project > Settings > Environment Variables). Add each for **Production** only, with the type **Secret** (older pages call it "Sensitive"), so nobody can read it back. Then deploy again.
+
+| Variable | Value |
+|---|---|
+| `GEMINI_API_KEY` | From <https://aistudio.google.com/apikey> |
+| `GROQ_API_KEY` | From <https://console.groq.com/keys> |
+| `AURA_ASK_CODE` | The team code, at least 20 random characters |
+| `AURA_WEATHER_LATITUDE`, `AURA_WEATHER_LONGITUDE` | Optional. A place near the room. The server rounds it to one decimal (about 11 km) before it asks for the weather. Never write an exact home location into the repository. |
+
+One key is enough, two are better. Without the code or without a key the page says that Tanya is off.
+
+- **Groq:** turn on **Zero Data Retention** in the [data controls](https://console.groq.com/settings/data-controls).
+- **Google:** the [terms of the Gemini API](https://ai.google.dev/gemini-api/terms) allow only users of 18 or older, and on the free tier Google may use what is sent, and people may read it.
+
+**Make a team code**, and give it to the members privately, never in a public chat or in the repository:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(24).toString('base64url'))"
+```
+
+**Change it** when it may have leaked or a member leaves: replace `AURA_ASK_CODE` on Vercel and deploy again. The old code stops working, and every member is asked for the new one.
+
+**Add the firewall rule**, the second brake next to the limits of the function: in the Vercel project, open **Firewall** and add one custom rule. When *Request Path* equals `/api/ask`, then *Rate Limit*: a window of 60 seconds, 30 requests, per *IP Address*. Publish the change.
+
+**On a laptop:** `npm run dev` answers `/api/ask` with the same code, with the settings of `.env`. Without any key it uses a fake model and prints a team code for it in the terminal.
+
+**Try the real models** with about 100 everyday sentences and attacks, all with made-up data. It reads the keys from `.env` and never prints them:
+
+```bash
+npm run try:ask                                  # the chain, as the server runs it
+npm run try:ask -- --each                        # every model alone
+npm run try:ask -- --model=qwen/qwen3.8-27b      # one model alone
+npm run try:ask -- --again                       # forget the earlier results
+```
+
+It waits between two questions for the free limits and keeps each result in `.try-ask.json` (ignored by git). Groq allows about 100 free requests per day, fewer than there are sentences: run it again the next day and it goes on. It prints for each model how many passed, the times, and the failures. Read the failures before you change the prompt: some are a sentence of the test that expects too much.
+
 ## Android app
 
 The same dashboard as an APK, made with [Capacitor](https://capacitorjs.com). How it works: section 4 of the design.
@@ -236,14 +278,16 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`). A
 | `src/update/` | The firmware update: the newest release on GitHub, the proof of the update password, and when an update may be asked for |
 | `src/connection/` | Broker address rules, and the only code of the page that knows MQTT |
 | `src/session/` | Login, logout, where the login is kept, and when to ask for live radar data |
-| `src/screens/`, `src/components/` | Login, Kamar, Radar, and Pengaturan. The charts are in `src/components/radar/`. |
+| `src/ask/` | The assistant in the page: what may leave it, the chat, the cards, and the checks shared with the server. No session and no transport. |
+| `api/`, `server/ask/` | The function behind the page Tanya: checks, limits, model chain, guards, weather |
+| `src/screens/`, `src/components/` | Login, Kamar, Tanya, Radar, and Pengaturan. The charts are in `src/components/radar/`. |
 | `src/navigation.ts`, `src/theme.ts`, `public/theme.js` | Which page the address shows, and the theme. `theme.js` sets the saved theme before the first paint. |
 | `src/native/` | The few things that only the Android app needs |
-| `src/text/` | All UI text (Indonesian) and number and time formats |
+| `src/text/` | All UI text, one file per language (Indonesian and English), and number and time formats |
 | `tests/` | Integration tests with a real broker |
 | `e2e/` | Browser tests |
 | `android/` | The Android project around the page (Capacitor) |
-| `tools/` | Development broker, simulated device, room recorder, Mosquitto example files, security headers, signing key and emulator check of the Android app |
+| `tools/` | Development broker, simulated device, room recorder, Mosquitto example files, security headers, signing key and emulator check of the Android app, the assistant for `npm run dev` with its fake model, and `try:ask` |
 
 ## Not built yet
 
@@ -251,3 +295,4 @@ The same checks run on every pull request (`.github/workflows/dashboard.yml`). A
 - The cooling forecast (FR-21) with the real device: the firmware does not send the last 3 AC sessions yet
 - Firmware updates (FR-20) with the real device: the firmware does not know `ota_start` yet, and there is no firmware release. Until then only the tests show the screen with a new version
 - Control without internet (part 6)
+- The page Tanya with real keys and on Vercel: only tested with fake providers so far. AC buttons in a chat are a later stage.

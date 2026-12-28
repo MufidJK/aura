@@ -1,23 +1,75 @@
-import type { AcSource, EventDetail, Reason, UpdateStatus } from '../contract/messages.ts'
+import type { Condition, FailureCode } from '../ask/contract.ts'
+import type { AcSource, Reason } from '../contract/messages.ts'
 import type { Power } from '../contract/outgoing.ts'
-import { SUCCESS_SHOWN_MS, type AcCommand } from '../device/control.ts'
-import type { DeviceEvent, DeviceState } from '../device/reduce.ts'
-import { deviceOnline } from '../device/selectors.ts'
-import type { SettingsChange } from '../device/settings.ts'
 import { FIRST_MINUTE, SESSIONS_TO_LEARN } from '../forecast/view.ts'
-import { ZONE_CM, type RadarKind, type ZoneHit } from '../radar/types.ts'
-import { lockedSeconds, type UpdateRequest } from '../update/request.ts'
-import { formatCountdown, formatMetres, formatShortMetres, formatTemperature, formatWhole } from './format.ts'
+import { formatTemperature, formatWhole } from './format.ts'
 
-/** A limit of 0 means that the radar does not use this zone, and null that nobody knows it. */
-export function zoneText(zone: number, energy: number, limit: number | null): string {
-  const value = `Zona ${zone}: energi ${energy}`
-  if (limit === null) return value
-  return `${value}, ${limit > 0 ? `batas ${limit}` : 'tidak dipakai'}`
+const AC_SOURCES: Record<AcSource, string> = {
+  app: 'lewat aplikasi',
+  local: 'lewat konsol alat',
+  button: 'lewat tombol di alat',
+  automation: 'otomatis',
+  schedule: 'lewat jadwal',
+  remote: 'lewat remote AC',
 }
 
-/** All UI text, in Indonesian. This is the only file with words that a user reads. */
-export const text = {
+const REASONS: Record<Reason, string> = {
+  compressor_wait: 'jeda 3 menit untuk kompresor belum selesai',
+  too_fast: 'terlalu cepat setelah perintah sebelumnya',
+  no_code: 'kode remote AC belum direkam di alat',
+  boot_grace: 'alat baru saja menyala',
+  presence_unknown: 'keberadaan orang belum diketahui',
+  presence_degraded: 'radar hanya bekerja sebagian',
+  sensor_error: 'radar bermasalah',
+  off_code_not_real: 'kode mati AC tidak bisa dipastikan',
+  automation_on: 'mode otomatis tidak boleh menyalakan AC',
+  update_locked: 'kata sandi update salah 5 kali',
+  wrong_password: 'kata sandi update salah',
+  update_running: 'update lain sedang berjalan',
+  update_trial: 'versi sekarang masih dalam masa percobaan',
+  not_newer: 'versinya tidak lebih baru',
+  failed_before: 'versi ini atau yang lebih baru pernah gagal di alat, jadi tunggu versi berikutnya',
+  ac_on: 'AC masih menyala',
+  ir_busy: 'alat sedang mengirim atau merekam kode remote',
+  unsupported: 'belum didukung alat ini',
+  invalid: 'isi perintah tidak benar',
+}
+
+/** Why a new version is not used (SCHEMA section 3.8). */
+const UPDATE_FAILURES: Record<string, string> = {
+  download: 'unduhan gagal',
+  signature: 'tanda tangan filenya tidak cocok',
+  no_connection: 'versi itu tidak bisa terhubung',
+  sensor_error: 'ada sensor yang bermasalah',
+  crash: 'alat restart sendiri',
+  power_cut: 'listrik alat terputus',
+}
+
+const CONDITIONS: Record<Condition, string> = {
+  clear: 'cerah',
+  partly_cloudy: 'cerah berawan',
+  cloudy: 'berawan',
+  fog: 'berkabut',
+  drizzle: 'gerimis',
+  rain: 'hujan',
+  heavy_rain: 'hujan deras',
+  snow: 'salju',
+  storm: 'badai petir',
+  unknown: 'cuaca tidak dikenal',
+}
+
+const SENSORS: Record<string, string> = {
+  room: 'Sensor suhu',
+  light: 'Sensor cahaya',
+  radar: 'Radar',
+  clock: 'Jam alat',
+}
+
+/**
+ * All Indonesian words that a user reads. en.ts has the same ones in English, and TypeScript refuses
+ * a missing or an extra one there. Only words and sentences here: the logic is in text.ts.
+ */
+export const id = {
   appName: 'AURA',
   login: {
     intro: 'Pantau kondisi kamar dan AC.',
@@ -44,6 +96,7 @@ export const text = {
   nav: {
     label: 'Halaman',
     room: 'Kamar',
+    ask: 'Tanya',
     radar: 'Radar',
     settings: 'Pengaturan',
   },
@@ -108,10 +161,40 @@ export const text = {
     notSent: 'Perintah tidak dikirim karena koneksi terputus.',
     noAnswer:
       'Alat belum menjawab. Perintah mungkin tetap sampai, jadi cek AC sebelum mencoba lagi.',
+    change: (power: Power, source: AcSource) =>
+      `${power === 'on' ? 'Dinyalakan' : 'Dimatikan'} ${AC_SOURCES[source]}`,
+    refused: (power: Power, reason: string) =>
+      `AC belum ${power === 'on' ? 'dinyalakan' : 'dimatikan'}: ${reason}.`,
+    learnCode: 'Rekam kode remote di alat dulu.',
+    tryAgain: (time: string) => `Coba lagi dalam ${time}.`,
   },
+  /** Why the device refused something. */
+  reasons: REASONS,
+  unknownReason: 'alasannya belum dikenal',
   events: {
     title: 'Kejadian terakhir',
     empty: 'Belum ada kejadian sejak halaman dibuka.',
+    boot: 'Alat menyala',
+    autoOff: 'AC dimatikan otomatis, kamar kosong',
+    autoOffAfter: (minutes: string) => `AC dimatikan otomatis, kamar kosong ${minutes} menit`,
+    /** `how` is one of `sources`, or empty when nobody knows. */
+    acChanged: (power: Power, how: string) => `AC ${power === 'on' ? 'dinyalakan' : 'dimatikan'} ${how}`.trim(),
+    sources: AC_SOURCES,
+    scheduleRun: 'Jadwal dijalankan',
+    remoteOn: 'AC dinyalakan lewat remote AC',
+    remoteOff: 'AC dimatikan lewat remote AC',
+    remoteUsed: 'Remote AC dipakai',
+    updateRefused: (reason: string) => `Update ditolak: ${reason}`,
+    autoRefused: (reason: string) => `AC tidak dimatikan otomatis: ${reason}`,
+    settingRefused: (reason: string) => `Setelan ditolak: ${reason}`,
+    commandRefused: (reason: string) => `Perintah AC ditolak: ${reason}`,
+    sensors: SENSORS,
+    otherSensor: 'Sensor',
+    sensorBroken: (sensor: string) => `${sensor} bermasalah`,
+    sensorFine: (sensor: string) => `${sensor} normal lagi`,
+    acOnRoomEmpty: 'AC masih menyala, kamar kosong',
+    roomTooHot: 'Kamar terlalu panas',
+    unknown: 'Kejadian yang belum dikenal',
   },
   radar: {
     title: 'Radar',
@@ -155,8 +238,13 @@ export const text = {
       limit: 'Batas',
       detected: 'Terdeteksi',
     },
-    strongest: (zone: number, energy: number, limit: number | null) =>
-      zoneText(zone, energy, limit).replace('Zona', 'Terkuat di zona'),
+    zone: {
+      name: (zone: number) => `Zona ${zone}`,
+      strongest: (zone: number) => `Terkuat di zona ${zone}`,
+      energy: (energy: number) => `energi ${energy}`,
+      limit: (limit: number) => `batas ${limit}`,
+      unused: 'tidak dipakai',
+    },
     times: {
       distance: 'Jarak (meter)',
       lux: 'Cahaya (lux)',
@@ -170,20 +258,91 @@ export const text = {
       highest: (value: string, max: string) => `${value}, tertinggi: ${max}`,
       /** For a screen reader, which cannot see the line. */
       range: (min: string, max: string) => `2 menit terakhir: paling kecil ${min}, paling besar ${max}`,
+      /** A distance in a moment without one. */
+      noDistance: 'tidak ada yang terdeteksi',
     },
     log: {
       title: 'Catatan radar',
       help: 'Tiap baris: zona, energi, lalu batasnya dalam kurung.',
+      move: 'Gerak',
+      still: 'Diam',
+      nothing: 'Tidak ada yang terdeteksi',
     },
     setup: {
       title: 'Setelan radar',
       farthest: 'Zona terjauh, gerak dan diam',
+      farthestBoth: (move: string, still: string) => `${move} dan ${still}`,
       timeout: 'Jeda sebelum dianggap kosong',
       timeoutValue: (seconds: number) => `${formatWhole(seconds)} detik`,
       zoneLength: 'Panjang 1 zona',
       zoneLengthValue: '0,75 m',
       help: 'Cuma ditampilkan. Mengubahnya lewat aplikasi HLKRadarTool.',
     },
+  },
+  ask: {
+    title: 'Tanya',
+    intro: 'Tanya soal kamar, AC, perkiraan suhu, atau cuaca di luar. Jawabannya pendek.',
+    privacy:
+      'Pertanyaan dikirim ke Google atau Groq, dan Google boleh memakainya untuk memperbaiki produknya. Jangan tulis data pribadi.',
+    code: 'Kode tim',
+    codeHelp: 'Minta ke pengelola AURA.',
+    codeMissing: 'Isi kode tim dulu.',
+    saveCode: 'Simpan kode',
+    needsOnline: 'Tanya perlu halaman online atau aplikasi Android.',
+    needsOnlineHelp: 'Buka AURA lewat alamat https atau aplikasi di HP.',
+    chat: 'Percakapan',
+    you: 'Kamu',
+    answer: 'Jawaban',
+    dataUsed: 'Data yang dipakai',
+    facts: {
+      temperature: 'Suhu kamar',
+      humidity: 'Kelembapan',
+      ac: 'AC',
+      forecast: '30 menit lagi',
+      outside: 'Di luar',
+    },
+    acState: { on: 'Menyala', off: 'Mati', unknown: 'Belum diketahui' } satisfies Record<Power | 'unknown', string>,
+    forecast: { learning: 'Masih belajar', early: 'Sebentar lagi', none: 'Belum ada' },
+    noValue: 'Belum ada data',
+    noForecast: 'Belum ada perkiraan',
+    noWeather: 'Cuaca belum diketahui',
+    short: { old: 'Data lama', offline: 'Alat offline', waiting: 'Menunggu data' },
+    leftOut: {
+      old: 'Data sudah lama, jadi angkanya tidak dikirim.',
+      offline: 'Alat offline, jadi angkanya tidak dikirim.',
+      waiting: 'Belum ada data dari alat.',
+    },
+    conditions: CONDITIONS,
+    weatherSource: 'Cuaca dari Open-Meteo',
+    examplesTitle: 'Contoh pertanyaan',
+    examples: {
+      now: 'Kamar sekarang gimana?',
+      later: '30 menit lagi seadem apa?',
+      outside: 'Di luar panas gak?',
+    },
+    field: 'Pertanyaan',
+    placeholder: 'Tanya soal kamar atau cuaca',
+    send: 'Kirim',
+    busy: 'Mencari jawaban',
+    note: 'Dijawab Gemini atau Groq, bisa salah. Jangan tulis data pribadi.',
+    guards: {
+      number_guard: 'Angka di jawaban tidak cocok dengan data, jadi tidak ditampilkan. Ini data kamar sekarang.',
+      action_guard: 'Tanya tidak bisa menyalakan atau mematikan AC. Pakai tombol di halaman Kamar.',
+      leak_guard: 'Pertanyaan itu tidak bisa dijawab. Tanya soal kamar, AC, atau cuaca.',
+    },
+    notices: {
+      code: 'Kode tim salah. Masukkan lagi.',
+      limit: 'Lagi ramai, coba lagi sebentar.',
+      day_limit: 'Jatah tanya hari ini habis, coba lagi besok.',
+      off: 'Tanya belum aktif di server. Hubungi pengelola AURA.',
+      failed: 'Belum bisa menjawab. Coba lagi sebentar.',
+      invalid: 'Pertanyaan tidak terkirim. Muat ulang halaman, lalu coba lagi.',
+    } satisfies Record<FailureCode, string>,
+  },
+  duration: {
+    hours: (hours: number) => `${hours} jam`,
+    minutes: (minutes: number) => `${minutes} menit`,
+    seconds: (seconds: number) => `${seconds} detik`,
   },
   settings: {
     title: 'Pengaturan',
@@ -209,6 +368,9 @@ export const text = {
       title: 'Tampilan',
       scope: 'Hanya untuk perangkat ini.',
       choices: { system: 'Ikuti perangkat', light: 'Terang', dark: 'Gelap' },
+    },
+    language: {
+      title: 'Bahasa',
     },
     info: {
       title: 'Info alat',
@@ -240,6 +402,8 @@ export const text = {
       installed: (version: string) => `Versi ${version} terpasang.`,
       notInstalled: (version: string, reason: string) =>
         `Versi ${version} tidak jadi dipasang: ${reason}. Alat memakai versi sebelumnya.`,
+      failures: UPDATE_FAILURES,
+      refused: (reason: string) => `Update ditolak: ${reason}.`,
       notSent: 'Update tidak dimulai karena koneksi terputus.',
       noAnswer: 'Alat belum menjawab. Tunggu sebentar sebelum mencoba lagi, karena update mungkin sudah dimulai.',
     },
@@ -250,235 +414,4 @@ export const text = {
   },
 }
 
-const SOURCES: Record<AcSource, string> = {
-  app: 'lewat aplikasi',
-  local: 'lewat konsol alat',
-  button: 'lewat tombol di alat',
-  automation: 'otomatis',
-  schedule: 'lewat jadwal',
-  remote: 'lewat remote AC',
-}
-
-export function acChangeText(power: Power, source: AcSource): string {
-  return `${power === 'on' ? 'Dinyalakan' : 'Dimatikan'} ${SOURCES[source]}`
-}
-
-const REASON_TEXT: Record<Reason, string> = {
-  compressor_wait: 'jeda 3 menit untuk kompresor belum selesai',
-  too_fast: 'terlalu cepat setelah perintah sebelumnya',
-  no_code: 'kode remote AC belum direkam di alat',
-  boot_grace: 'alat baru saja menyala',
-  presence_unknown: 'keberadaan orang belum diketahui',
-  presence_degraded: 'radar hanya bekerja sebagian',
-  sensor_error: 'radar bermasalah',
-  off_code_not_real: 'kode mati AC tidak bisa dipastikan',
-  automation_on: 'mode otomatis tidak boleh menyalakan AC',
-  update_locked: 'kata sandi update salah 5 kali',
-  wrong_password: 'kata sandi update salah',
-  update_running: 'update lain sedang berjalan',
-  update_trial: 'versi sekarang masih dalam masa percobaan',
-  not_newer: 'versinya tidak lebih baru',
-  failed_before: 'versi ini atau yang lebih baru pernah gagal di alat, jadi tunggu versi berikutnya',
-  ac_on: 'AC masih menyala',
-  ir_busy: 'alat sedang mengirim atau merekam kode remote',
-  unsupported: 'belum didukung alat ini',
-  invalid: 'isi perintah tidak benar',
-}
-
-const SENSORS: Record<string, string> = {
-  room: 'Sensor suhu',
-  light: 'Sensor cahaya',
-  radar: 'Radar',
-  clock: 'Jam alat',
-}
-
-// Object.hasOwn, because the words come from a message: "constructor" is not a reason.
-function lookUp(words: Record<string, string>, key: string | null | undefined, other: string): string {
-  return key && Object.hasOwn(words, key) ? words[key]! : other
-}
-
-const reasonText = (reason: string | null | undefined): string =>
-  lookUp(REASON_TEXT, reason, 'alasannya belum dikenal')
-
-/** `retrySeconds` is 0 when there is no time to wait, or when the button already shows it. */
-export function refusedText(power: Power, reason: string | null, retrySeconds: number): string {
-  const refused = `AC belum ${power === 'on' ? 'dinyalakan' : 'dimatikan'}: ${reasonText(reason)}.`
-  const help = reason === 'no_code' ? ' Rekam kode remote di alat dulu.' : ''
-  const time = retrySeconds > 0 ? ` Coba lagi dalam ${formatCountdown(retrySeconds)}.` : ''
-  return refused + help + time
-}
-
-const isRecent = (at: number, now: number) => now - at < SUCCESS_SHOWN_MS
-
-/** The line under the AC button, or null when there is nothing to say. */
-export function acAnswerText(command: AcCommand | null, now: number, retrySeconds: number): string | null {
-  switch (command?.phase) {
-    case 'accepted':
-      return isRecent(command.at, now) ? text.ac.accepted : null
-    case 'refused':
-      return refusedText(command.power, command.reason, retrySeconds)
-    case 'unknown':
-      return text.ac.noAnswer
-    case 'not_sent':
-      return text.ac.notSent
-    default:
-      return null
-  }
-}
-
-/** How the last change of a setting ended, or null. */
-export function settingsOutcomeText(change: SettingsChange | null, now: number): string | null {
-  const words = text.settings.device.status
-  if (change === null || change.phase === 'saving') return null
-  if (change.phase === 'saved') return isRecent(change.at, now) ? words.saved : null
-  return words[change.phase]
-}
-
-/** The line under the title "Alat". */
-export function settingsStatusText(
-  change: SettingsChange | null,
-  device: DeviceState,
-  connected: boolean,
-  now: number,
-): string {
-  const words = text.settings.device.status
-  if (device.config === null) return words.waiting
-  if (change?.phase === 'saving') return words.saving
-  if (change?.phase === 'unknown') return words.unknown
-  if (!connected || deviceOnline(device) !== true) return words.offline
-  return settingsOutcomeText(change, now) ?? words.idle
-}
-
-const UPDATE_REASONS: readonly string[] = [
-  'update_locked',
-  'wrong_password',
-  'update_running',
-  'update_trial',
-  'not_newer',
-  'failed_before',
-  'ac_on',
-  'ir_busy',
-] satisfies Reason[]
-
-/** Why a new version is not used (SCHEMA section 3.8). */
-const UPDATE_FAILURES: Record<string, string> = {
-  download: 'unduhan gagal',
-  signature: 'tanda tangan filenya tidak cocok',
-  no_connection: 'versi itu tidak bisa terhubung',
-  sensor_error: 'ada sensor yang bermasalah',
-  crash: 'alat restart sendiri',
-  power_cut: 'listrik alat terputus',
-}
-
-/** What the device says about an update, or null when it never had one. */
-export function updateProgressText(update: UpdateStatus | null): string | null {
-  const words = text.settings.update
-  switch (update?.state) {
-    case 'downloading':
-      return words.downloading(update.version, update.progress_pct)
-    case 'restarting':
-      return words.restarting(update.version)
-    case 'trial':
-      return words.trial(update.version)
-    case 'idle': {
-      const { last } = update
-      if (last === null) return null
-      if (last.ok) return words.installed(last.version)
-      return words.notInstalled(last.version, lookUp(UPDATE_FAILURES, last.reason, 'alasannya belum dikenal'))
-    }
-    default:
-      return null
-  }
-}
-
-/** The line under the button, or null. */
-export function updateAnswerText(request: UpdateRequest | null, now: number): string | null {
-  switch (request?.phase) {
-    case 'refused': {
-      const wait = lockedSeconds(request, now)
-      const time = wait > 0 ? ` Coba lagi dalam ${formatCountdown(wait)}.` : ''
-      return `Update ditolak: ${reasonText(request.reason)}.${time}`
-    }
-    case 'unknown':
-      return text.settings.update.noAnswer
-    case 'not_sent':
-      return text.settings.update.notSent
-    default:
-      return null
-  }
-}
-
-/** For the live region: without the countdown and the percentage, which would be read all the time. */
-export function updateAnnouncement(request: UpdateRequest | null, update: UpdateStatus | null): string | null {
-  const answer = updateAnswerText(request, Infinity)
-  if (answer !== null) return answer
-  return update === null || update.state === 'downloading' || update.state === 'idle' ? null : updateProgressText(update)
-}
-
-function refusedEventText({ reason, source, id }: EventDetail): string {
-  if (reason && UPDATE_REASONS.includes(reason)) return `Update ditolak: ${reasonText(reason)}`
-  if (source === 'automation' && reason !== 'automation_on') {
-    return `AC tidak dimatikan otomatis: ${reasonText(reason)}`
-  }
-  const subject = source === 'app' && id === undefined ? 'Setelan' : 'Perintah AC'
-  return `${subject} ditolak: ${reasonText(reason)}`
-}
-
-export function eventText(type: DeviceEvent['type'], detail: EventDetail): string {
-  switch (type) {
-    case 'boot':
-      return 'Alat menyala'
-    case 'auto_off':
-      return detail.empty_for_s === undefined
-        ? 'AC dimatikan otomatis, kamar kosong'
-        : `AC dimatikan otomatis, kamar kosong ${formatWhole(detail.empty_for_s / 60)} menit`
-    case 'ac_changed': {
-      const power = detail.power === 'on' ? 'dinyalakan' : 'dimatikan'
-      return `AC ${power} ${lookUp(SOURCES, detail.source, '')}`.trim()
-    }
-    case 'schedule_run':
-      return 'Jadwal dijalankan'
-    case 'remote_seen':
-      if (detail.power === 'on') return 'AC dinyalakan lewat remote AC'
-      if (detail.power === 'off') return 'AC dimatikan lewat remote AC'
-      return 'Remote AC dipakai'
-    case 'cmd_refused':
-      return refusedEventText(detail)
-    case 'sensor_error':
-      return `${lookUp(SENSORS, detail.sensor, 'Sensor')} bermasalah`
-    case 'sensor_ok':
-      return `${lookUp(SENSORS, detail.sensor, 'Sensor')} normal lagi`
-    case 'ac_on_room_empty':
-      return 'AC masih menyala, kamar kosong'
-    case 'room_too_hot':
-      return 'Kamar terlalu panas'
-    case 'unknown':
-      return 'Kejadian yang belum dikenal'
-  }
-}
-
-const hitsText = (name: string, hits: readonly ZoneHit[]): string =>
-  `${name} ${hits.map(({ zone, energy, limit }) => `${zone}: ${energy} (${limit})`).join(', ')}`
-
-/** The second line of an entry in the radar log. Somebody can be there without a zone above its limit. */
-export function radarLogText(kind: RadarKind, move: readonly ZoneHit[], still: readonly ZoneHit[]): string {
-  const parts = [
-    move.length > 0 ? hitsText('Gerak', move) : null,
-    still.length > 0 ? hitsText('Diam', still) : null,
-  ].filter((part) => part !== null)
-  if (parts.length > 0) return parts.join('. ')
-  return kind === 'empty' ? 'Tidak ada yang terdeteksi' : text.radar.kinds[kind]
-}
-
-const farthestText = (zone: number): string => `${zone} (${formatShortMetres(zone * ZONE_CM)})`
-
-/** The farthest zone for moving and for still. */
-export const farthestZoneText = (move: number, still: number): string =>
-  move === still ? farthestText(move) : `${farthestText(move)} dan ${farthestText(still)}`
-
-/** A distance in a chart or in the log. */
-export const radarDistanceText = (centimetres: number | null): string =>
-  centimetres === null ? 'tidak ada yang terdeteksi' : `${formatMetres(centimetres)} m`
-
-/** Without a value, the light sensor did not answer. That is not the same as darkness. */
-export const luxText = (lux: number | null): string => (lux === null ? text.radar.times.unknown : `${formatWhole(lux)} lux`)
+export type Words = typeof id

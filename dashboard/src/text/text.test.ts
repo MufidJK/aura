@@ -3,14 +3,22 @@ import { REASONS } from '../contract/messages.ts'
 import {
   formatCountdown,
   formatDistance,
-  formatDuration,
   formatMetres,
   formatMoment,
   formatSecond,
   formatTemperature,
   formatWhole,
 } from './format.ts'
-import { eventText, farthestZoneText, radarLogText, refusedText, text, zoneText } from './id.ts'
+import {
+  eventText,
+  farthestZoneText,
+  formatDuration,
+  radarLogText,
+  refusedText,
+  strongestZoneText,
+  text,
+  zoneText,
+} from './text.ts'
 
 test('numbers use the Indonesian comma', () => {
   expect(formatTemperature(29.5)).toBe('29,5')
@@ -100,11 +108,11 @@ describe('radar', () => {
   test('a zone with and without a limit', () => {
     expect(zoneText(3, 5, 30)).toBe('Zona 3: energi 5, batas 30')
     expect(zoneText(0, 0, 0)).toBe('Zona 0: energi 0, tidak dipakai')
-    expect(text.radar.strongest(6, 86, 15)).toBe('Terkuat di zona 6: energi 86, batas 15')
+    expect(strongestZoneText(6, 86, 15)).toBe('Terkuat di zona 6: energi 86, batas 15')
   })
   test('a zone whose limit nobody knows: no claim about it', () => {
     expect(zoneText(3, 5, null)).toBe('Zona 3: energi 5')
-    expect(text.radar.strongest(6, 86, null)).toBe('Terkuat di zona 6: energi 86')
+    expect(strongestZoneText(6, 86, null)).toBe('Terkuat di zona 6: energi 86')
   })
   test('the farthest zone with its distance, and two of them when they differ', () => {
     expect(farthestZoneText(8, 8)).toBe('8 (6 m)')

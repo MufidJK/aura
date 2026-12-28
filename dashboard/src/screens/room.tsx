@@ -9,7 +9,7 @@ import { FRESH_MS, lastDataAt, presenceView, readings, telemetryFreshness } from
 import type { Status } from '@/device/status.ts'
 import { coolingView } from '@/forecast/view.ts'
 import { formatMoment } from '@/text/format.ts'
-import { text } from '@/text/id.ts'
+import { text } from '@/text/text.ts'
 
 interface RoomScreenProps {
   status: Status

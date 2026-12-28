@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { clearLogin, loadLogin, saveLogin, type LoginStores } from './storage.ts'
+import { clearLogin, loadLogin, loadTeamCode, saveLogin, saveTeamCode, type LoginStores } from './storage.ts'
 
 class MemoryStorage {
   items = new Map<string, string>()
@@ -98,5 +98,39 @@ describe('broken storage', () => {
       device: stores.device,
     })
     expect(device.items.size).toBe(0)
+  })
+})
+
+describe('the team code of the page Tanya', () => {
+  test.each([
+    [false, 'tab'],
+    [true, 'device'],
+  ] as const)('is kept where the login is (remember: %s)', (remember, place) => {
+    const all = setup()
+    saveLogin(all.stores, login, remember)
+    saveTeamCode(all.stores, 'kode')
+    expect(all[place].items.size).toBe(2)
+    expect(all[place === 'tab' ? 'device' : 'tab'].items.size).toBe(0)
+    expect(loadTeamCode(all.stores)).toBe('kode')
+  })
+
+  test('is removed by a logout, and by the next login', () => {
+    const { stores } = setup()
+    saveLogin(stores, login, true)
+    saveTeamCode(stores, 'kode')
+    clearLogin(stores)
+    expect(loadTeamCode(stores)).toBeNull()
+    saveTeamCode(stores, 'kode')
+    saveLogin(stores, login, false)
+    expect(loadTeamCode(stores)).toBeNull()
+  })
+
+  test('blocked storage does not break anything', () => {
+    const blocked = () => {
+      throw new Error('blocked')
+    }
+    const stores: LoginStores = { tab: blocked, device: blocked }
+    expect(() => saveTeamCode(stores, 'kode')).not.toThrow()
+    expect(loadTeamCode(stores)).toBeNull()
   })
 })

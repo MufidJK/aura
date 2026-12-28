@@ -47,6 +47,8 @@ coverage/
 .turbo/
 .vercel/
 *.tsbuildinfo
+# Results of `npm run try:ask`, to go on another day.
+.try-ask.json
 next-env.d.ts
 npm-debug.log*
 yarn-debug.log*

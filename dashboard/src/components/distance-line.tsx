@@ -1,5 +1,5 @@
 import { cn } from 'cn'
-import { text } from '@/text/id.ts'
+import { text } from '@/text/text.ts'
 
 const LINE_CM = 600
 const METRES = [0, 1, 2, 3, 4, 5, 6]
