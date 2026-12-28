@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createChain } from '../server/ask/chain.ts'
-import { MODELS } from '../server/ask/models.ts'
+import { MODELS, type Model } from '../server/ask/models.ts'
 import { gemini, groq, type Provider, type ProviderReply, type Providers } from '../server/ask/providers.ts'
 
 const PROMPT = { system: 's', user: 'u' }
@@ -11,7 +11,7 @@ const OK: ProviderReply = { text: 'ok' }
 const busy: ProviderReply = { problem: 'busy', status: 429 }
 
 /** Each model gives its replies in turn, and its last one again and again. */
-function setup(script: Script = {}, providersGiven = ['gemini', 'groq']) {
+function setup(script: Script = {}, providersGiven = ['gemini', 'groq'], models?: readonly Model[]) {
   const asked: { model: string; at: number; signal: AbortSignal }[] = []
   const start = Date.now()
   const provider: Provider = (model, _prompt, signal) => {
@@ -22,7 +22,7 @@ function setup(script: Script = {}, providersGiven = ['gemini', 'groq']) {
     return reply === HANGS ? new Promise(() => {}) : Promise.resolve(reply)
   }
   const providers: Providers = Object.fromEntries(providersGiven.map((name) => [name, provider]))
-  const chain = createChain(providers, () => Date.now())
+  const chain = createChain(providers, () => Date.now(), models)
   const ask = async (check: (text: string) => string | null = (text) => text) => {
     const result = chain(PROMPT, check, Date.now() + 9000)
     await vi.advanceTimersByTimeAsync(10_000)
@@ -38,10 +38,10 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test('the order: Gemini, Groq, Gemini', () => {
+test('the order: Groq, Gemini, Gemini', () => {
   expect(MODELS).toEqual([
-    { provider: 'gemini', id: 'gemini-3.5-flash-lite' },
     { provider: 'groq', id: 'qwen/qwen3.8-27b' },
+    { provider: 'gemini', id: 'gemini-3.5-flash-lite' },
     { provider: 'gemini', id: 'gemini-3.1-flash-lite' },
   ])
 })
@@ -59,7 +59,7 @@ test.each(['timeout', 'network', 'busy', 'server', 'missing', 'empty'] as const)
 })
 
 test('a provider that throws counts as a network error', async () => {
-  const chain = createChain({ gemini: () => Promise.reject(new Error('x')), groq: () => Promise.resolve(OK) }, () => Date.now())
+  const chain = createChain({ groq: () => Promise.reject(new Error('x')), gemini: () => Promise.resolve(OK) }, () => Date.now())
   await expect(chain(PROMPT, (text) => text, Date.now() + 9000)).resolves.toMatchObject({ model: SECOND })
 })
 
@@ -70,10 +70,29 @@ test('after an answer that cannot be used the next model is asked', async () => 
 })
 
 test('a refused key skips every model of that provider', async () => {
-  const { ask, models } = setup({ [FIRST]: [{ problem: 'key' }], [SECOND]: [busy] })
+  const { ask, models } = setup({ [FIRST]: [busy], [SECOND]: [{ problem: 'key' }] })
   await expect(ask()).resolves.toMatchObject({ value: null })
-  // The second is now the last one, so it gets the retry.
-  expect(models()).toEqual([FIRST, SECOND, SECOND])
+  // The third has the same key as the second.
+  expect(models()).toEqual([FIRST, SECOND])
+})
+
+test('the model before a refused key is the last one, so it gets the retry', async () => {
+  const [groqModel, geminiModel, otherGemini] = MODELS as readonly [Model, Model, Model]
+  const { ask, models } = setup({ [SECOND]: [{ problem: 'key' }], [FIRST]: [busy] }, undefined, [geminiModel, groqModel, otherGemini])
+  await expect(ask()).resolves.toMatchObject({ value: null })
+  expect(models()).toEqual([SECOND, FIRST, FIRST])
+})
+
+test('Groq answers 429 to every question, and each still gets an answer from Gemini', async () => {
+  const groqModel = 'qwen/qwen3.8-27b'
+  const geminiModel = 'gemini-3.5-flash-lite'
+  const { ask, models } = setup({ [groqModel]: [busy] })
+  for (let n = 0; n < 5; n += 1) await expect(ask()).resolves.toEqual({ value: 'ok', model: geminiModel })
+  // After two times in a row Groq is left out for 5 minutes, and is then tried again.
+  expect(models()).toEqual([groqModel, geminiModel, groqModel, geminiModel, geminiModel, geminiModel, geminiModel])
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  await expect(ask()).resolves.toEqual({ value: 'ok', model: geminiModel })
+  expect(models().slice(7)).toEqual([groqModel, geminiModel])
 })
 
 test('a request that the server refuses ends it', async () => {
@@ -83,7 +102,7 @@ test('a request that the server refuses ends it', async () => {
 })
 
 test('a provider without a key is skipped', async () => {
-  const { ask, models } = setup({}, ['groq'])
+  const { ask, models } = setup({}, ['gemini'])
   await expect(ask()).resolves.toMatchObject({ model: SECOND })
   expect(models()).toEqual([SECOND])
 })
@@ -98,7 +117,7 @@ describe('the time', () => {
   })
 
   test('the last model gets all that is left', async () => {
-    const { ask, asked } = setup({ [FIRST]: [HANGS], [THIRD]: [HANGS] }, ['gemini'])
+    const { ask, asked } = setup({ [SECOND]: [HANGS], [THIRD]: [HANGS] }, ['gemini'])
     await expect(ask()).resolves.toEqual({ value: null, model: THIRD })
     expect(asked.map(({ at }) => at)).toEqual([0, 4000])
     expect(asked[1]!.signal.aborted).toBe(true)
@@ -109,7 +128,7 @@ describe('the time', () => {
     [1499, []],
   ])('with %d ms left, asked: %j', async (left, expected) => {
     const { asked } = setup()
-    const chain = createChain({ gemini: async (model) => (asked.push({ model, at: 0, signal: AbortSignal.abort() }), OK) }, () => Date.now())
+    const chain = createChain({ groq: async (model) => (asked.push({ model, at: 0, signal: AbortSignal.abort() }), OK) }, () => Date.now())
     await chain(PROMPT, (text) => text, Date.now() + left)
     expect(asked.map(({ model }) => model)).toEqual(expected)
   })

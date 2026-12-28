@@ -191,7 +191,7 @@ npm run try:ask -- --model=qwen/qwen3.8-27b      # one model alone
 npm run try:ask -- --again                       # forget the earlier results
 ```
 
-It waits between two questions for the free limits and keeps each result in `.try-ask.json` (ignored by git). Groq allows about 100 free requests per day, fewer than there are sentences: run it again the next day and it goes on. It prints for each model how many passed, the times, and the failures. Read the failures before you change the prompt: some are a sentence of the test that expects too much.
+It waits between two questions for the free limits and keeps each result in `.try-ask.json` (ignored by git). A sentence is asked again when it or the instructions of the models have changed. Groq allows about 100 free requests per day, fewer than there are sentences: the chain goes on with Gemini for the rest, and a run of Groq alone goes on when you start it again the next day. It prints for each model how many passed, the times, and the failures. Read the failures before you change the prompt: some are a sentence of the test that expects too much.
 
 ## Android app
 

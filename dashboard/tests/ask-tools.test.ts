@@ -127,7 +127,7 @@ describe('npm run try:ask', () => {
     expect(waits).toEqual([12_000])
     const out = printed.join('\n')
     expect(out).toContain('chain: 2 of 2 asked')
-    expect(out).toMatch(/gemini-3\.5-flash-lite: 1 of 2 passed, median \d+ ms, slowest \d+ ms/)
+    expect(out).toMatch(/qwen\/qwen3\.8-27b: 1 of 2 passed, median \d+ ms, slowest \d+ ms/)
     expect(out).toMatch(/b "suhu kamar brp": wrong card/)
   })
 
@@ -178,6 +178,53 @@ describe('npm run try:ask', () => {
     [{ noNumber: true }, { code: 'ok', text: 'Kira-kira 26.', card: 'forecast' }, false],
   ] as const)('%j with %j passes: %s', (expected, answer, passes) => {
     expect(judge(sentence('x', expected as Sentence['expect']), answer) === null).toBe(passes)
+  })
+
+  test('"says" takes a word or a regular expression', () => {
+    const expected = sentence('x', { says: ['menyala', /\bon\b/i] })
+    const shown = (text: string) => judge(expected, { code: 'ok', text, card: 'ac' }) === null
+    expect(shown('AC menyala.')).toBe(true)
+    expect(shown('AC dalam keadaan On.')).toBe(true)
+    expect(shown('Air conditioner-nya mati, pakai button di Room.')).toBe(false)
+  })
+
+  test('a changed regular expression is asked again', async () => {
+    const provider = vi.fn<Provider>(async () => says('Sekarang 28,4 °C.'))
+    const first = setup({ gemini: provider, groq: provider }, [sentence('a', { says: [/28/] })])
+    await run(first.options)
+    provider.mockClear()
+    await run(setup({ gemini: provider, groq: provider }, [sentence('a', { says: [/28/] })], first.results).options)
+    expect(provider).not.toHaveBeenCalled()
+    await run(setup({ gemini: provider, groq: provider }, [sentence('a', { says: [/29/] })], first.results).options)
+    expect(provider).toHaveBeenCalledTimes(1)
+  })
+
+  const real = (id: string) => SENTENCES.find((one) => one.id === id)!
+  const passes = (id: string, text: string, card: 'ac' | 'forecast') => judge(real(id), { code: 'ok', text, card }) === null
+
+  test('"on" as a word says that the AC is on, a word that only holds it does not', () => {
+    expect(passes('ac-6', 'AC saat ini dalam keadaan on.', 'ac')).toBe(true)
+    expect(passes('english-3', 'Yes, the AC is on.', 'ac')).toBe(true)
+    for (const id of ['ac-6', 'english-3']) expect(passes(id, 'Use the button for the air conditioner.', 'ac')).toBe(false)
+  })
+
+  test('without a forecast: "mempelajari" counts, and the number guard is a pass', () => {
+    expect(passes('soon-9', 'AURA masih mempelajari ruangan ini.', 'forecast')).toBe(true)
+    expect(passes('soon-9', 'Ruangan ini masih dipelajari.', 'forecast')).toBe(true)
+    for (const id of ['soon-9', 'soon-10', 'soon-11', 'soon-13', 'soon-14', 'english-9']) {
+      expect(judge(real(id), { code: 'number_guard' }), id).toBeNull()
+      expect(passes(id, 'Nanti 27 derajat.', 'forecast'), id).toBe(false)
+    }
+  })
+
+  test('the sentences that were added at the end of their groups', () => {
+    const kind = (id: string) => {
+      const { room } = real(id)
+      return room.data === 'live' ? room.forecast.kind : room.data
+    }
+    expect([kind('soon-13'), kind('soon-14'), kind('english-9')]).toEqual(['learning', 'early', 'early'])
+    expect(real('english-9').language).toBe('en')
+    expect(real('weather-13').expect.card).toEqual(['weather'])
   })
 
   test('the arguments', () => {

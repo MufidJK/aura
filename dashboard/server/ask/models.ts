@@ -8,9 +8,9 @@ export interface Model {
 }
 
 export const MODELS: readonly Model[] = [
-  { provider: 'gemini', id: 'gemini-3.5-flash-lite' },
   // A preview model of Groq: it can be taken away at short notice.
   { provider: 'groq', id: 'qwen/qwen3.8-27b' },
+  { provider: 'gemini', id: 'gemini-3.5-flash-lite' },
   // Google has announced its end for 7 May 2027.
   { provider: 'gemini', id: 'gemini-3.1-flash-lite' },
 ]
