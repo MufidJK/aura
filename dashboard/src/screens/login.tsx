@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input.tsx'
 import { Label } from '@/components/ui/label.tsx'
 import type { LoginError } from '@/session/session.ts'
 import type { Login } from '@/session/storage.ts'
-import { text } from '@/text/id.ts'
+import { text } from '@/text/text.ts'
 
 interface LoginScreenProps {
   busy: boolean

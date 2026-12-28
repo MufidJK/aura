@@ -3,7 +3,8 @@ import { memo, useRef } from 'react'
 import { linePieces, rangeOf } from '@/radar/selectors.ts'
 import { WINDOW_MS, type TimePoint } from '@/radar/types.ts'
 import { formatSecond, formatWhole } from '@/text/format.ts'
-import { luxText, radarDistanceText, text } from '@/text/id.ts'
+import { useLanguage } from '@/text/language.ts'
+import { luxText, radarDistanceText, text } from '@/text/text.ts'
 import { ChartSection } from './chart-section.tsx'
 import { axisTop, linePath, nearestTime, timePlot, timeX, yOf } from './geometry.ts'
 import { useChosen } from './use-chosen.ts'
@@ -22,6 +23,7 @@ interface TimeChartProps {
 
 /** One value in the last 2 minutes. */
 export const TimeChart = memo(function TimeChart({ id, title, unit, points, live }: TimeChartProps) {
+  useLanguage()
   const chart = useRef<SVGSVGElement>(null)
   const width = useWidth(chart)
   const range = rangeOf(points)

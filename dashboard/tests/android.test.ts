@@ -30,7 +30,7 @@ describe('the page in the app', () => {
 
   test('it carries the whole security policy, because an app has no response headers', async () => {
     const { html, code } = await build('android')
-    const policy = `<meta http-equiv="Content-Security-Policy" content="${pagePolicy(broker)}">`
+    const policy = `<meta http-equiv="Content-Security-Policy" content="${pagePolicy(broker, true)}">`
     expect(html).toContain(policy)
     expect(html.indexOf(policy)).toBeLessThan(html.indexOf('<script'))
     expect(code).toContain('backButton')

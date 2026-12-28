@@ -1,20 +1,7 @@
-import { DEV_MEMBER, acPanel, expect, goTo, logIn, test, type Home } from './fixtures.ts'
-import type { Page } from '@playwright/test'
+import { DEV_MEMBER, acPanel, expect, goTo, logIn, overflow, roomAboveBar, test, type Home } from './fixtures.ts'
 
 const HEIGHT = 700
 const WIDTHS = [320, 390, 768, 1280]
-
-const overflow = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-
-/** How far the lowest thing of the page is above the bar, when scrolled to the end. */
-const roomAboveBar = (page: Page) =>
-  page.evaluate(() => {
-    document.documentElement.scrollTop = document.documentElement.scrollHeight
-    const bar = [...document.querySelectorAll('nav')].find((nav) => getComputedStyle(nav).position === 'fixed')
-    const top = bar && bar.offsetHeight > 0 ? bar.getBoundingClientRect().top : innerHeight
-    return top - document.querySelector('main')!.getBoundingClientRect().bottom
-  })
 
 test('no sideways scrolling, and the bar covers nothing', async ({ page, home }) => {
   await page.goto('/')
@@ -27,7 +14,7 @@ test('no sideways scrolling, and the bar covers nothing', async ({ page, home })
   await expect(acPanel(page).getByRole('button', { name: /^Bisa dinyalakan/ })).toBeVisible()
   home.send(home.simulator.toggleSensorError(home.now()))
 
-  for (const name of ['Kamar', 'Radar', 'Pengaturan'] as const) {
+  for (const name of ['Kamar', 'Tanya', 'Radar', 'Pengaturan'] as const) {
     await goTo(page, name)
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: HEIGHT })

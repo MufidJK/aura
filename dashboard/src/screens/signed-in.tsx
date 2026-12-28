@@ -1,5 +1,7 @@
 import { cn } from 'cn'
 import { CircleDashed, Unplug, Wifi, WifiOff } from 'lucide-react'
+import { useSyncExternalStore } from 'react'
+import type { Chat } from '@/ask/chat.ts'
 import { Banner } from '@/components/banner.tsx'
 import { Navigation } from '@/components/navigation.tsx'
 import { PageTitle } from '@/components/page-title.tsx'
@@ -13,9 +15,11 @@ import type { Page } from '@/navigation.ts'
 import type { RadarSource } from '@/radar/types.ts'
 import type { RoomConnection } from '@/session/session.ts'
 import { formatMoment } from '@/text/format.ts'
-import { acAnswerText, settingsOutcomeText, text, updateAnnouncement } from '@/text/id.ts'
+import type { Language } from '@/text/language.ts'
+import { acAnswerText, settingsOutcomeText, text, updateAnnouncement } from '@/text/text.ts'
 import type { Theme } from '@/theme.ts'
 import type { UpdateRequest } from '@/update/request.ts'
+import { AskScreen } from './ask.tsx'
 import { RadarScreen } from './radar.tsx'
 import { RoomScreen } from './room.tsx'
 import { SettingsScreen } from './settings.tsx'
@@ -31,14 +35,18 @@ export interface SignedInScreenProps {
   settings: SettingsChange | null
   updateRequest: UpdateRequest | null
   radar: RadarSource
+  /** The chat of the page Tanya, which lives longer than the page. */
+  chat: Chat
   /** The device does not know live radar data. */
   radarRefused: boolean
   theme: Theme
+  language: Language
   now: number
   onAc: (power: Power) => void
   onSetting: (choice: SettingChoice) => void
   onUpdate: (version: string, password: string) => void
   onTheme: (theme: Theme) => void
+  onLanguage: (language: Language) => void
   onLogout: () => void
 }
 
@@ -57,6 +65,7 @@ export function SignedInScreen(props: SignedInScreenProps) {
   const lastData = lastDataAt(device)
   const { icon: StatusIcon, color } = STATUS_LOOK[status]
   const nameLook = 'text-lg font-bold'
+  const { said } = useSyncExternalStore(props.chat.subscribe, props.chat.getSnapshot)
 
   return (
     <>
@@ -83,6 +92,8 @@ export function SignedInScreen(props: SignedInScreenProps) {
           <p>{acAnswerText(command, now, 0)}</p>
           <p>{settingsOutcomeText(settings, now)}</p>
           <p>{updateAnnouncement(props.updateRequest, device.update)}</p>
+          {/* A new element for each, so also the same words are read again. */}
+          <p>{said && <span key={said.id}>{said.text}</span>}</p>
         </div>
 
         <main className="mt-2 border-t border-border pt-5">
@@ -98,6 +109,7 @@ export function SignedInScreen(props: SignedInScreenProps) {
             </Banner>
           )}
           <div className="mt-5 first:mt-0">
+            {page === 'ask' && <AskScreen chat={props.chat} device={device} connected={connected} now={now} />}
             {page === 'radar' && (
               <RadarScreen
                 source={props.radar}
@@ -128,10 +140,12 @@ export function SignedInScreen(props: SignedInScreenProps) {
                 change={settings}
                 updateRequest={props.updateRequest}
                 theme={theme}
+                language={props.language}
                 now={now}
                 onSetting={props.onSetting}
                 onUpdate={props.onUpdate}
                 onTheme={props.onTheme}
+                onLanguage={props.onLanguage}
                 onLogout={props.onLogout}
               />
             )}

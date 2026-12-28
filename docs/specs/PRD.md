@@ -16,7 +16,7 @@ Related documents: [ARCHITECTURE.md](../design/ARCHITECTURE.md) (how the parts f
 
 AURA is a small 5V device for one air-conditioned bedroom. It senses whether someone is in the room with an mmWave radar (no camera), measures temperature, humidity, and light, and controls the air conditioner (AC) by sending infrared (IR) signals, like the AC's own remote. The owner can watch and control it from a phone over the internet or over home WiFi. The basic automation runs on the device itself, so it keeps working when the internet is down.
 
-Selling point: **smart without a camera**. AURA is not a voice assistant. It acts on its own from what its sensors detect (ambient intelligence). Chat or voice are possible add-ons later, not the core.
+Selling point: **smart without a camera**. AURA is not a voice assistant. It acts on its own from what its sensors detect (ambient intelligence). Chat (FR-22) and voice are add-ons, not the core.
 
 ## 2. Problem
 
@@ -80,6 +80,7 @@ Priority: **Must** = needed for the version 1 demo. **Should** = planned for ver
 | FR-19 | Set up WiFi from a phone. WiFi credentials are never written in the code. | Must |
 | FR-20 | Update the firmware over WiFi (OTA), protected by a password. | Must |
 | FR-21 | Cooling forecast: while the AC is on, the dashboard shows the expected room temperature 30 minutes from now, as an estimate with a range. It starts from public data and then uses the last 3 AC sessions of the same room. It shows no number during the first 3 AC sessions of a new room or in the first 10 minutes after the AC turned on, and no "minutes left" for now. It is information only and never controls the AC. The Kamar page of the dashboard shows it since 27 Dec 2026, so far only with the simulated device: the firmware does not send the sessions yet. It is not yet tested in a team member's room. See [ai/cooling](../../ai/cooling/README.md). Agreed 27 Dec 2026; Raden still has to confirm it. | Should |
+| FR-22 | Assistant: on the Tanya page of the dashboard a member asks about the room, the AC, the cooling forecast, and the weather outside, and gets one or two short sentences from an AI model. It is information only: it cannot turn the AC on or off or change a setting, and it sends nothing to the device. A team code is needed. Never sent to the server or the model: whether somebody is there, the distance, light, events, email, device ID, or when the AC last changed. Agreed 28 Dec 2026; Raden still has to confirm it. | Should |
 
 ## 6. Safety requirements
 
@@ -110,7 +111,7 @@ These come from the team safety notes (section G "device logic" and H "data secu
 | NFR-03 | Responsiveness | The main loop never blocks on slow work (for example DS18B20 conversion of about 750 ms, network reconnects). |
 | NFR-04 | Maintainability | Sensor drivers sit behind a common interface. Swapping DHT22 for SHT31 is a one-line configuration change. |
 | NFR-05 | Usability | A non-technical person understands what AURA does and can use the button and the screen without a phone. |
-| NFR-06 | Privacy | No camera, no microphone. Only sensor values and device status leave the device. |
+| NFR-06 | Privacy | No camera, no microphone. Only sensor values and device status leave the device. The Tanya page (FR-22) sends the question, the last messages of the chat, the chosen language, and the room temperature, humidity, AC state, and forecast to the server of the page on Vercel, which sends them with the weather outside to Google (Gemini) or Groq. For the weather the server asks Open-Meteo about a place rounded to about 11 km. Never sent: the values that FR-22 lists. |
 | NFR-07 | Power | Whole device stays within a 5V 2A supply. Estimated peak about 0.6 A, average about 0.25 A. |
 | NFR-08 | Comfort | No fan inside the device, no bright light at night, no needless beeps at night. |
 
@@ -162,7 +163,7 @@ Firmware is accepted block by block, following the team's assembly order (one bl
 ## 12. Later versions (not version 1)
 
 - Small on-device AI: learn habits (start cooling before the owner comes in), guess "sleeping" vs "active" from radar pattern, light, and time.
-- AI chat assistant. The team agreed in principle on 27 December 2026; it is not designed or started. An AC command from a chat would need a confirmation by the person and pass the same safety gate.
+- AC buttons in the chat of the assistant (FR-22). A later stage: an AC command from a chat would need a confirmation by the person, the same safety gate, the agreement of Raden, and the test with the real AC.
 - Certified smart plug for 220V devices without a remote.
 - Separate camera device (ESP32-S3 CAM with OV3660).
 - STM32 as a sensor co-processor.

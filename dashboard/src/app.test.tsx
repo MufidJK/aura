@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { App } from './app.tsx'
+import { testChat } from './ask/test-chat.ts'
 import type { TransportListeners } from './connection/transport.ts'
 import * as fx from './contract/fixtures.ts'
 import { createSession } from './session/session.ts'
@@ -33,7 +34,7 @@ test('60 live radar messages draw the Radar page, and not the app around it', ()
     act(() => on!.onMessage(`aura/aura-01/${topic}`, new TextEncoder().encode(JSON.stringify(body)), retained))
   // React asks for it in every render of App.
   const getSnapshot = vi.fn(session.getSnapshot)
-  render(<App session={{ ...session, getSnapshot }} deviceId="aura-01" />)
+  render(<App session={{ ...session, getSnapshot }} deviceId="aura-01" chat={testChat()} />)
   act(() => session.login({ email: 'member@example.com', password: 'example-only' }, false))
   act(() => on!.onState('connected'))
   send('status', fx.online, true)

@@ -12,6 +12,7 @@ test.each([
   ['#kamar', 'room'],
   ['#pengaturan', 'settings'],
   ['#radar', 'radar'],
+  ['#tanya', 'ask'],
   ['#riwayat', 'room'],
   ['#constructor', 'room'],
 ])('%j shows %s', (hash, page) => {

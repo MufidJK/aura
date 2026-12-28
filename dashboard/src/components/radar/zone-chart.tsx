@@ -2,7 +2,8 @@ import { memo, useRef, type ReactNode } from 'react'
 import { isDetected } from '@/radar/detect.ts'
 import { strongestZone } from '@/radar/selectors.ts'
 import { ZONES } from '@/radar/types.ts'
-import { text, zoneText } from '@/text/id.ts'
+import { useLanguage } from '@/text/language.ts'
+import { strongestZoneText, text, zoneText } from '@/text/text.ts'
 import { ChartSection } from './chart-section.tsx'
 import { limitPath, linePath, nearestZone, yOf, zonePlot, zoneX } from './geometry.ts'
 import { useChosen } from './use-chosen.ts'
@@ -25,6 +26,7 @@ interface ZoneChartProps {
 
 /** The energy in each zone next to its limit. */
 export const ZoneChart = memo(function ZoneChart({ id, title, energy, limits }: ZoneChartProps) {
+  useLanguage()
   const chart = useRef<SVGSVGElement>(null)
   const plot = zonePlot(useWidth(chart))
   const { chosen, handlers } = useChosen(chart, (x) => (energy === null ? null : nearestZone(plot, x)))
@@ -34,7 +36,7 @@ export const ZoneChart = memo(function ZoneChart({ id, title, energy, limits }: 
   let readout = text.readings.noValue
   let label = `${title}. ${text.readings.noValue}`
   if (energy !== null) {
-    readout = chosen === null ? text.radar.strongest(...zoneAt(strongestZone(energy))) : zoneText(...zoneAt(chosen))
+    readout = chosen === null ? strongestZoneText(...zoneAt(strongestZone(energy))) : zoneText(...zoneAt(chosen))
     label = `${title}. ${energy.map((_, zone) => zoneText(...zoneAt(zone))).join('. ')}`
   }
 

@@ -84,7 +84,7 @@ test('the theme buttons have an icon and the same size on a small phone', async 
   await page.setViewportSize({ width: 320, height: 700 })
   await logIn(page)
   await goTo(page, 'Pengaturan')
-  const choices = page.locator('[data-slot=choice]')
+  const choices = page.getByRole('region', { name: 'Tampilan' }).locator('[data-slot=choice]')
   await expect(choices).toHaveCount(3)
   const sizes = () =>
     choices.evaluateAll((nodes) =>
@@ -102,8 +102,38 @@ test('the theme buttons have an icon and the same size on a small phone', async 
     expect(await sizes()).toEqual([size, size, size])
   }
   // "Ikuti perangkat" needs two lines, and the icons are still in one row.
-  const tops = await choices.locator('svg').evaluateAll((icons) => icons.map((icon) => icon.getBoundingClientRect().top))
-  expect(new Set(tops).size).toBe(1)
+  const tops = () =>
+    page.locator('[data-slot=choice] svg').evaluateAll((icons) => icons.map((icon) => icon.getBoundingClientRect().top))
+  expect(new Set(await tops()).size).toBe(1)
+  // The same for "Same as device".
+  await page.getByRole('radio', { name: 'English' }).click()
+  await expect(page.getByRole('radio', { name: 'Same as device' })).toBeVisible()
+  expect(new Set(await tops()).size).toBe(1)
+})
+
+test('the two languages have the same size on a small phone, each on one line', async ({ page, home }) => {
+  void home
+  await page.setViewportSize({ width: 320, height: 700 })
+  await logIn(page)
+  await goTo(page, 'Pengaturan')
+  const choices = page.getByRole('region', { name: /^(Bahasa|Language)$/ }).locator('[data-slot=choice]')
+  await expect(choices).toHaveText(['Bahasa Indonesia', 'English'])
+  const sizes = () =>
+    choices.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { width, height } = node.getBoundingClientRect()
+        return `${width.toFixed(1)} x ${height.toFixed(1)}`
+      }),
+    )
+  const before = await sizes()
+  expect(before[0]).toBe(before[1])
+  for (const choice of [choices.nth(1), choices.nth(0)]) {
+    await choice.click()
+    await expect(choice).toBeChecked()
+    expect(await sizes()).toEqual(before)
+    const lines = await choice.locator('span').evaluate((node) => node.getClientRects().length)
+    expect(lines).toBe(1)
+  }
 })
 
 test('a locked control looks locked, also when it is on or under the pointer', async ({ page, home }) => {

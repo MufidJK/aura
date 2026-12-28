@@ -6,6 +6,7 @@ import type { DeviceMessage } from '../contract/messages.ts'
 import { initialDeviceState, reduce, type DeviceState } from '../device/reduce.ts'
 import type { AcCommand } from '../device/control.ts'
 import type { RoomConnection } from '../session/session.ts'
+import { testChat } from '../ask/test-chat.ts'
 import { SignedInScreen } from './signed-in.tsx'
 
 afterEach(cleanup)
@@ -51,13 +52,16 @@ function show(steps: Step[], { now = T0, connection = 'connected', connectedAt =
       settings={null}
       radar={{ limits: null, past: () => [], start: () => () => {} }}
       radarRefused={false}
+      chat={testChat()}
       updateRequest={null}
       onUpdate={() => {}}
       theme="system"
+      language="id"
       now={next.now}
       onAc={onAc}
       onSetting={() => {}}
       onTheme={() => {}}
+      onLanguage={() => {}}
       onLogout={() => {}}
     />
   )

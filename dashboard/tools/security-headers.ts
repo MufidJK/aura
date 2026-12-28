@@ -1,3 +1,5 @@
+import { ONLINE_ORIGIN } from '../src/ask/address.ts'
+
 function brokerSource(brokerUrl: string | undefined): string {
   if (!brokerUrl?.trim()) return ' ws://*:9001'
   try {
@@ -11,8 +13,11 @@ function brokerSource(brokerUrl: string | undefined): string {
 /** Only to see which firmware releases there are: src/update/releases.ts. */
 const RELEASES = 'https://api.github.com'
 
-/** What the built page may do. The reasons are in DASHBOARD.md section 9. */
-export function pagePolicy(brokerUrl: string | undefined): string {
+/**
+ * What the built page may do. The reasons are in DASHBOARD.md section 9. Only the Android app
+ * reaches the assistant at another address than its own: the web page asks its own origin.
+ */
+export function pagePolicy(brokerUrl: string | undefined, app = false): string {
   return [
     "default-src 'none'",
     "script-src 'self'",
@@ -20,7 +25,7 @@ export function pagePolicy(brokerUrl: string | undefined): string {
     "img-src 'self' data:",
     "font-src 'self'",
     "manifest-src 'self'",
-    `connect-src 'self' ${RELEASES}${brokerSource(brokerUrl)}`,
+    `connect-src 'self' ${RELEASES}${app ? ` ${ONLINE_ORIGIN}` : ''}${brokerSource(brokerUrl)}`,
     // MQTT.js runs its keepalive timer in a worker that it makes from a blob.
     "worker-src 'self' blob:",
     "base-uri 'none'",

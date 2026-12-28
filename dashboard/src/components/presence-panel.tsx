@@ -1,7 +1,7 @@
 import { cn } from 'cn'
 import type { PresenceView } from '@/device/selectors.ts'
 import { formatDistance } from '@/text/format.ts'
-import { text } from '@/text/id.ts'
+import { text } from '@/text/text.ts'
 import { DistanceLine } from './distance-line.tsx'
 import { SensorError } from './readings.tsx'
 

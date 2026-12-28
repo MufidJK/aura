@@ -1,6 +1,6 @@
 import type { DeviceEvent } from '@/device/reduce.ts'
 import { formatMoment } from '@/text/format.ts'
-import { eventText, text } from '@/text/id.ts'
+import { eventText, text } from '@/text/text.ts'
 
 export function EventList({ events, now }: { events: DeviceEvent[]; now: number }) {
   return (

@@ -13,15 +13,14 @@ import { timePoints } from '@/radar/selectors.ts'
 import { OLD_MS, radarState, SETUP_MS, type RadarState } from '@/radar/state.ts'
 import type { RadarFrame, RadarLimits, RadarLogLine, RadarSource } from '@/radar/types.ts'
 import { formatCountdown, formatMetres, formatSecond } from '@/text/format.ts'
-import { farthestZoneText, radarDistanceText, radarLogText, text } from '@/text/id.ts'
+import { useLanguage } from '@/text/language.ts'
+import { farthestZoneText, radarDistanceText, radarLogText, text } from '@/text/text.ts'
 import { usePassed } from '@/use-passed.ts'
 import { useRadar } from '@/use-radar.ts'
 
-const words = text.radar
-
 /** Why numbers are missing. Not in the live region: it would be read again and again. */
-function StateBox({ state }: { state: keyof typeof words.states }) {
-  const { title, help } = words.states[state]
+function StateBox({ state }: { state: keyof typeof text.radar.states }) {
+  const { title, help } = text.radar.states[state]
   return (
     <div data-slot="radar-state" className="mt-4 flex gap-3 rounded-control border border-control px-4 py-3">
       <Info aria-hidden="true" className="size-5 shrink-0" />
@@ -35,6 +34,7 @@ function StateBox({ state }: { state: keyof typeof words.states }) {
 }
 
 function Detected({ name, yes }: { name: string; yes: boolean }) {
+  const words = text.radar
   return (
     <div className="flex items-center gap-2.5">
       <span
@@ -49,6 +49,7 @@ function Detected({ name, yes }: { name: string; yes: boolean }) {
 
 /** Without a frame: nobody knows. That is not the same as "nothing detected". */
 function Distance({ frame }: { frame: RadarFrame | undefined }) {
+  const words = text.radar
   const distance = frame?.distanceCm ?? null
   return (
     <section aria-labelledby="radar-now" className="border-t border-border pt-5">
@@ -80,6 +81,7 @@ function Distance({ frame }: { frame: RadarFrame | undefined }) {
 }
 
 function Counters({ seconds }: { seconds: RadarHistory['seconds'] }) {
+  const words = text.radar
   return (
     <Section id="radar-seconds" title={words.seconds.title}>
       <p className="mt-0.5 text-muted-foreground">{words.seconds.unit}</p>
@@ -96,6 +98,7 @@ function Counters({ seconds }: { seconds: RadarHistory['seconds'] }) {
 }
 
 function Log({ lines }: { lines: readonly RadarLogLine[] }) {
+  const words = text.radar
   return (
     <Section id="radar-log" title={words.log.title}>
       <p className="mt-0.5 text-muted-foreground">{words.log.help}</p>
@@ -115,6 +118,7 @@ function Log({ lines }: { lines: readonly RadarLogLine[] }) {
 }
 
 function Setup({ setup }: { setup: RadarSetup | null }) {
+  const words = text.radar
   const known = setup?.ok ? setup : null
   return (
     <Section id="radar-setup" title={words.setup.title}>
@@ -146,7 +150,7 @@ interface View {
 function lineText({ history, live }: View): string {
   const last = history.frames.at(-1)
   if (last === undefined) return text.readings.noValue
-  return live ? words.live : text.readings.lastData(formatSecond(last.at))
+  return live ? text.radar.live : text.readings.lastData(formatSecond(last.at))
 }
 
 interface RadarScreenProps {
@@ -161,6 +165,9 @@ interface RadarScreenProps {
 /** What the radar sees. `memo`, because the page above is drawn every second for its own clock. */
 export const RadarScreen = memo(function RadarScreen(props: RadarScreenProps) {
   const { source, connected, online, onlineSince, setup, refused } = props
+  // `memo` would keep the old words: this draws the page again when the language changes.
+  useLanguage()
+  const words = text.radar
   const newest = useRadar(source)
   const last = newest.frames.at(-1)
   const fresh = !usePassed(last?.at ?? null, OLD_MS) && last !== undefined

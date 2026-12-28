@@ -4,7 +4,7 @@ import type { Reading, Readings } from '@/device/selectors.ts'
 import type { CoolingView } from '@/forecast/view.ts'
 import { cn } from 'cn'
 import { formatTemperature, formatWhole } from '@/text/format.ts'
-import { text } from '@/text/id.ts'
+import { text } from '@/text/text.ts'
 
 export function SensorError({ className }: { className?: string }) {
   return (

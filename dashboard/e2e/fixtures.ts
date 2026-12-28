@@ -156,7 +156,19 @@ export async function logIn(page: Page): Promise<void> {
 }
 
 /** One of the two navigations is hidden, and a hidden one has no role. */
-export const goTo = (page: Page, name: 'Kamar' | 'Radar' | 'Pengaturan') => page.getByRole('link', { name }).click()
+export const goTo = (page: Page, name: 'Kamar' | 'Tanya' | 'Radar' | 'Pengaturan') => page.getByRole('link', { name }).click()
+
+export const overflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+/** How far the lowest thing of the page is above the bar, when scrolled to the end. */
+export const roomAboveBar = (page: Page) =>
+  page.evaluate(() => {
+    document.documentElement.scrollTop = document.documentElement.scrollHeight
+    const bar = [...document.querySelectorAll('nav')].find((nav) => getComputedStyle(nav).position === 'fixed')
+    const top = bar && bar.offsetHeight > 0 ? bar.getBoundingClientRect().top : innerHeight
+    return top - document.querySelector('main')!.getBoundingClientRect().bottom
+  })
 
 export const acPanel = (page: Page) => page.getByRole('region', { name: /AC/ })
 

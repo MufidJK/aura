@@ -9,7 +9,7 @@ function ChoiceGroup({ className, ...props }: React.ComponentProps<typeof RadioG
 }
 
 // The chosen one has a thicker outline and bold text, so it is not shown by color alone.
-function Choice({ className, icon: Icon, children, ...props }: React.ComponentProps<typeof RadioGroup.Item> & { icon: LucideIcon }) {
+function Choice({ className, icon: Icon, children, ...props }: React.ComponentProps<typeof RadioGroup.Item> & { icon?: LucideIcon }) {
   return (
     <RadioGroup.Item
       data-slot="choice"
@@ -19,12 +19,18 @@ function Choice({ className, icon: Icon, children, ...props }: React.ComponentPr
       )}
       {...props}
     >
-      <Icon aria-hidden="true" className="size-5 shrink-0 group-aria-checked:text-primary" />
-      {/*
-       * The width of the group decides about a second line, not the bold text, so a choice moves nothing.
-       * Room for two lines in every button keeps the icons at the same height.
-       */}
-      <span className="flex min-h-[2lh] w-min items-center @sm:min-h-0 @sm:w-auto @sm:whitespace-nowrap">{children}</span>
+      {Icon === undefined ? (
+        <span>{children}</span>
+      ) : (
+        <>
+          <Icon aria-hidden="true" className="size-5 shrink-0 group-aria-checked:text-primary" />
+          {/*
+           * The width of the group decides about a second line, not the bold text, so a choice moves nothing.
+           * Room for two lines in every button keeps the icons at the same height.
+           */}
+          <span className="flex min-h-[2lh] w-min items-center @sm:min-h-0 @sm:w-auto @sm:whitespace-nowrap">{children}</span>
+        </>
+      )}
     </RadioGroup.Item>
   )
 }

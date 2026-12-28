@@ -7,6 +7,7 @@ import { initialDeviceState } from '../device/reduce.ts'
 import type { RadarFrame, RadarSource } from '../radar/types.ts'
 import type { Page } from '../navigation.ts'
 import { RadarScreen } from './radar.tsx'
+import { testChat } from '../ask/test-chat.ts'
 import { SignedInScreen } from './signed-in.tsx'
 
 const T0 = new Date(2026, 11, 23, 14, 18, 0).getTime()
@@ -393,13 +394,16 @@ describe('in the app', () => {
       settings={null}
       radar={source}
       radarRefused={false}
+      chat={testChat()}
       updateRequest={null}
       onUpdate={() => {}}
       theme="system"
+      language="id"
       now={T0}
       onAc={() => {}}
       onSetting={() => {}}
       onTheme={() => {}}
+      onLanguage={() => {}}
       onLogout={() => {}}
     />
   )

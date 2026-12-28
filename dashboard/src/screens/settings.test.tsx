@@ -8,6 +8,7 @@ import type { SettingsChange } from '../device/settings.ts'
 import type { Page } from '../navigation.ts'
 import type { RoomConnection } from '../session/session.ts'
 import type { Theme } from '../theme.ts'
+import { testChat } from '../ask/test-chat.ts'
 import { SignedInScreen } from './signed-in.tsx'
 
 afterEach(cleanup)
@@ -32,7 +33,7 @@ interface Look {
 }
 
 function show(first: Look = {}) {
-  const calls = { onSetting: vi.fn(), onTheme: vi.fn(), onLogout: vi.fn() }
+  const calls = { onSetting: vi.fn(), onTheme: vi.fn(), onLanguage: vi.fn(), onLogout: vi.fn() }
   const view = ({ steps = [online, config()], settings = null, connection = 'connected', theme = 'system', now = T0, page = 'settings' }: Look) => (
     <SignedInScreen
       page={page}
@@ -45,9 +46,11 @@ function show(first: Look = {}) {
       settings={settings}
       radar={{ limits: null, past: () => [], start: () => () => {} }}
       radarRefused={false}
+      chat={testChat()}
       updateRequest={null}
       onUpdate={() => {}}
       theme={theme}
+      language="id"
       now={now}
       onAc={() => {}}
       {...calls}
@@ -193,6 +196,23 @@ describe('Tampilan', () => {
   })
 })
 
+describe('Bahasa', () => {
+  test('directly under Tampilan, with each language in its own name and no icon', async () => {
+    const { onLanguage } = show()
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((title) => title.textContent)
+    expect(titles.indexOf('Bahasa')).toBe(titles.indexOf('Tampilan') + 1)
+    expect(region('Bahasa').getByText('Hanya untuk perangkat ini.')).toBeTruthy()
+    const choices = region('Bahasa').getAllByRole('radio')
+    expect(choices.map((choice) => [choice.textContent, choice.getAttribute('lang'), choice.getAttribute('aria-checked')])).toEqual([
+      ['Bahasa Indonesia', 'id', 'true'],
+      ['English', 'en', 'false'],
+    ])
+    expect(choices.flatMap((choice) => [...choice.querySelectorAll('svg')])).toEqual([])
+    await userEvent.click(choices[1]!)
+    expect(onLanguage).toHaveBeenCalledExactlyOnceWith('en')
+  })
+})
+
 describe('Info alat', () => {
   const info = () =>
     [...screen.getByRole('region', { name: 'Info alat' }).querySelectorAll('dd')].map((value) => value.textContent)
@@ -230,6 +250,7 @@ describe('pages', () => {
       const links = within(navigation).getAllByRole('link')
       expect(links.map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')])).toEqual([
         ['Kamar', '#kamar', null],
+        ['Tanya', '#tanya', null],
         ['Radar', '#radar', null],
         ['Pengaturan', '#pengaturan', 'page'],
       ])
