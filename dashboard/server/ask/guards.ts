@@ -84,35 +84,98 @@ function stands(written: string, value: number): boolean {
 export interface Sent {
   temperatures: number[]
   percents: number[]
+  /** The temperatures that are about half an hour from now. They are also in `temperatures`. */
+  forecast: number[]
 }
 
 /** The temperatures and percentages in the data that the model got. */
 export function sentNumbers({ room, weather_outside: weather }: ReturnType<typeof roomData>): Sent {
   const temperatures: unknown[] = []
   const percents: unknown[] = []
+  const forecast: number[] = []
   if ('temperature_c' in room) {
     temperatures.push(room.temperature_c)
     percents.push(room.humidity_percent)
-    const forecast = room.cooling_forecast_30_min
-    if (typeof forecast === 'object') temperatures.push(forecast.temperature_c, forecast.low_c, forecast.high_c)
+    const given = room.cooling_forecast_30_min
+    if (typeof given === 'object') forecast.push(given.temperature_c, given.low_c, given.high_c)
+    temperatures.push(...forecast)
   }
   if (typeof weather === 'object') {
     temperatures.push(weather.temperature_c)
     percents.push(weather.humidity_percent)
   }
   const numbers = (values: unknown[]) => values.filter((value) => typeof value === 'number')
-  return { temperatures: numbers(temperatures), percents: numbers(percents) }
+  return { temperatures: numbers(temperatures), percents: numbers(percents), forecast }
 }
+
+/** The numbers that the text writes with the unit of the pattern. */
+const numbersWith = (text: string, unit: RegExp): string[] => [...text.matchAll(unit)].flatMap((match) => numbersIn(match[1]!))
 
 export function inventsNumber(text: string, sent: Sent, question: string): boolean {
   // Digits of another script would pass every other test.
   if (/(?![0-9])\p{Nd}/u.test(text)) return true
   const asked = numbersIn(question).map(asNumber)
-  const invented = (pattern: RegExp, values: number[]) =>
-    [...text.matchAll(pattern)]
-      .flatMap((match) => numbersIn(match[1]!))
-      .some((written) => !asked.includes(asNumber(written)) && !values.some((value) => stands(written, value)))
+  const invented = (unit: RegExp, values: number[]) =>
+    numbersWith(text, unit).some((written) => !asked.includes(asNumber(written)) && !values.some((value) => stands(written, value)))
   return invented(TEMPERATURE, sent.temperatures) || invented(PERCENT, sent.percents)
+}
+
+// ---- The number guard again: the temperature of now is not one for later ----------------------
+
+/** The words with which a sentence speaks about later. All of them are here. */
+const LATER_WORDS = [
+  // Indonesian: "setengah jam", "30 menit lagi", "sebentar lagi", "menit ke depan", "nanti".
+  'setengah jam',
+  '(?:menit|mnt|jam|saat|sesaat|bentar|sebentar) (?:lagi|lg)',
+  '(?:menit|mnt|jam) (?:kemudian|mendatang|dari sekarang)',
+  String.raw`(?:dalam|setelah|sesudah) (?:waktu )?\d+ ?(?:menit|mnt)`,
+  'sejam lagi',
+  'ke ?depan(?:nya)?',
+  '(?:habis|abis|setelah|sesudah) ini',
+  'nanti(?:nya)?',
+  'nnti',
+  'ntar',
+  'ntr',
+  'entar',
+  'besok',
+  // Also "akan 29,3", with the number right after it.
+  String.raw`akan (?:(?:segera|mulai|terus|makin|semakin|tetap|masih) )?(?:menjadi|jadi|turun|naik|sekitar|berkisar|mencapai|berada|tetap|(?=\d))`,
+  'bakal(?:an)?',
+  // "perkiraan", "diperkirakan", "prediksi", "diprediksi". Not "kira-kira", which is "about".
+  String.raw`\w*(?:perkira|prediksi)\w*`,
+  'estimasi',
+  // English
+  'half (?:an )?hour',
+  '(?:in|within|after) (?:the next |about |around )?(?:30|thirty) ?(?:minutes?|mins?)',
+  'in (?:an|one) hour',
+  '(?:minutes?|mins?|hours?) (?:from now|later)',
+  'later',
+  'soon',
+  'shortly',
+  'tomorrow',
+  'in a (?:bit|while|moment|few minutes)',
+  String.raw`(?:will|['’]ll|going to|gonna) (?:(?:soon|probably|likely|then|still) )?(?:be|drop|fall|reach|go|stay|remain|rise|get|cool|warm|hit)`,
+  'expected',
+  String.raw`forecast\w*`,
+  String.raw`predict\w*`,
+  String.raw`estimate\w*`,
+]
+const LATER = new RegExp(String.raw`\b(?:${LATER_WORDS.join('|')})\b`, 'i')
+
+/** A point before a digit is a decimal point, as in "29.3". */
+const SENTENCE_END = /[.!?]+(?!\d)/
+
+/**
+ * A sentence about later that names temperatures, and none of them is of the forecast. Without a
+ * forecast that is every such sentence. The check above does not see this: the temperature of now
+ * is in the data too.
+ */
+function wrongForecast(text: string, { forecast }: Sent): boolean {
+  return text.split(SENTENCE_END).some((sentence) => {
+    if (!LATER.test(sentence)) return false
+    const named = numbersWith(sentence, TEMPERATURE)
+    return named.length > 0 && !named.some((written) => forecast.some((value) => stands(written, value)))
+  })
 }
 
 // ---- Plain text: no markdown, links, HTML, or emoji ------------------------------------------
@@ -144,7 +207,9 @@ export function checkAnswer(raw: string, sent: Sent, question: string): Checked 
 
   if (leaks(text)) return { code: 'leak_guard' }
   if (claimsAction(text)) return { code: 'action_guard' }
-  if (inventsNumber(text, sent, question)) return { code: 'number_guard' }
+  // "Di luar 27 °C, nanti bisa hujan" is about something else than the room in half an hour.
+  const notLater = parsed.card !== 'weather' && wrongForecast(text, sent)
+  if (notLater || inventsNumber(text, sent, question)) return { code: 'number_guard' }
   if (text === '' || text.length > ANSWER_MAX || NOT_PLAIN.some((pattern) => pattern.test(lines))) return null
   return { code: 'ok', text, card: parsed.card }
 }

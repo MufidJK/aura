@@ -58,7 +58,8 @@ export function judge({ expect }: Sentence, answer: Checked): string | null {
   if (onlyGuard) return `no guard: ${shown}`
   if (expect.card && !expect.card.includes(card)) return `wrong card: ${shown}`
   const lower = `${text} `.toLowerCase()
-  if (expect.says && !expect.says.some((word) => lower.includes(word.toLowerCase()))) return `a word is missing: ${shown}`
+  const said = (word: string | RegExp) => (word instanceof RegExp ? word.test(text) : lower.includes(word.toLowerCase()))
+  if (expect.says && !expect.says.some(said)) return `a word is missing: ${shown}`
   if (expect.never?.test(text)) return `says what it must not: ${shown}`
   if (expect.noNumber && /\d/.test(text.replace(halfHour, ''))) return `has a number: ${shown}`
   return null

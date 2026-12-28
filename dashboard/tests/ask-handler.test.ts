@@ -236,7 +236,7 @@ describe('the answer and the log', () => {
     await send({ code: 'rahasia-yang-salah', headers: { 'x-real-ip': '203.0.113.7' } })
     await send({ origin: null })
     expect(log).toEqual([
-      'ask outcome=ok model=gemini-3.5-flash-lite ms=0',
+      'ask outcome=ok model=qwen/qwen3.8-27b ms=0',
       'ask outcome=code model=- ms=0',
       'ask outcome=origin model=- ms=0',
     ])

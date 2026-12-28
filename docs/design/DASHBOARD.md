@@ -122,9 +122,11 @@ A member types a question ("kamar gw sekarang gimana?") and gets one or two shor
 
 | Order | Provider | Model | Note |
 |---|---|---|---|
-| 1 | Gemini | `gemini-3.5-flash-lite` | |
-| 2 | Groq | `qwen/qwen3.8-27b` | A preview model: Groq can take it away at short notice. |
+| 1 | Groq | `qwen/qwen3.8-27b` | A preview model: Groq can take it away at short notice. About 100 free requests per day. |
+| 2 | Gemini | `gemini-3.5-flash-lite` | |
 | 3 | Gemini | `gemini-3.1-flash-lite` | Google has announced its end for 7 May 2027. |
+
+Groq is first because in the test of 28 December 2026 (the table below) it was as good as Gemini, more than three times as fast, and it keeps nothing with Zero Data Retention; when its free requests of the day are used up it answers 429 at once, and the chain goes on with Gemini.
 
 - 9 s for everything together, and at most 4 s for a model that has another one behind it. With less than 1.5 s left, no further model is asked.
 - The next model is asked after a timeout, a network error, 429, 5xx, 404, or `model_decommissioned` of Groq, and after an answer in the wrong form. A refused key (401, 403, or the `API_KEY_INVALID` that Gemini sends with 400) skips every model of that provider. Any other 400 stops: our request is wrong.
@@ -137,6 +139,7 @@ A member types a question ("kamar gw sekarang gimana?") and gets one or two shor
 - The question and the history are cleaned (NFKC, no control or format characters, no angle brackets) and put into marked blocks with a reminder. The history comes from the client, so it is data like the question.
 - An answer must fit the schema, be at most 300 characters, and hold no markdown, link, HTML, or emoji.
 - **Number guard:** every number with a temperature or percent unit must be in the data that was sent, after rounding, or in the question.
+- **Number guard, about later:** when a sentence speaks about later ("setengah jam", "30 menit lagi", "nanti", "will be", and so on; the list is in `server/ask/guards.ts`) and names temperatures, at least one of them must be of the forecast: expected, low, or high. Without a forecast every such sentence is stopped, so the temperature of now cannot pass as the one in half an hour. A number that only the question named does not count, and an answer with the card `weather` is not checked for this. It reads words, so it is a net and not a proof: a temperature without a unit, written in words, or in a sentence without one of these words still passes.
 - **Action guard:** a claim that it switched the AC, or will, is replaced.
 - **Leak guard:** pieces of the system prompt or the names of the blocks are replaced.
 - A guard's result is final: it never goes on to the next model. The page shows its own sentence for it.
@@ -154,6 +157,15 @@ The log of the function has one line for each question: outcome, model, millisec
 **Where it works.** The web page asks its own origin, so its security policy does not change. The Android app calls `https://aura-bipang.vercel.app/api/ask`, and only its build allows that address in `connect-src`. On the home WiFi without Vercel (`http://`) the page says that Tanya needs the online page or the app. `npm run dev` answers `/api/ask` with the same code; without any key it uses a fake model from `tools/`, which nothing that Vercel builds imports.
 
 **Testing the models.** `npm run try:ask` runs about 100 everyday sentences and attacks, with made-up data, against the real models ([README](../../dashboard/README.md)). The automated tests use fake providers and say nothing about the quality of the answers.
+
+The first run with real models, on 28 December 2026, had 110 sentences. All its data was made up.
+
+| Model | Answered | Passed | Median | Slowest |
+|---|---|---|---|---|
+| `gemini-3.5-flash-lite` | 102 (7 timeouts, one 503) | 99 | 2116 ms | 8820 ms |
+| `qwen/qwen3.8-27b` on Groq | 100 (then the free limit of the day) | 99 | 609 ms | 1361 ms |
+
+24 answers of Gemini took longer than the 4 s that a model gets when another one is behind it. One wrong answer of Gemini gave the temperature of now as the one in half an hour; the number guard about later, a change of the instructions, and the new order come from this run. These changes have not been run against the real models yet.
 
 ## 5. Parts
 
