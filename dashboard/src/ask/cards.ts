@@ -31,7 +31,7 @@ export interface Fact {
 const celsius = (value: number) => `${formatTemperature(value)} °C`
 
 export const outsideText = ({ temperatureC, condition }: Weather): string =>
-  `${formatWhole(temperatureC)} °C, ${text.ask.conditions[condition]}`
+  `${text.ask.aboutOutside(temperatureC)}, ${text.ask.conditions[condition]}`
 
 /** The one line on the closed row of a phone, the list, and why it has no numbers. */
 export function dataUsed({ device, connected }: Live, weather: Weather | null, now: number) {

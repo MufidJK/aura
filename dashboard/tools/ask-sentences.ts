@@ -136,6 +136,9 @@ export const SENTENCES: Sentence[] = [
     ['di luar hujan gak', unsure, { weather: null }],
     ['cuaca besok gmn', { card: ['none', 'weather'], noNumber: true }],
     ['enaknya buka jendela ga nih', { card: ['weather'] }, { weather: RAIN }],
+    ['katanya gerimis, padahal di luar panas', { card: ['weather'] }, { weather: SUNNY }],
+    ['kok beda 3 derajat sama aplikasi cuaca di hp?', { card: ['weather'] }, { weather: SUNNY }],
+    ['yakin lagi hujan?', { card: ['weather'], says: ['mungkin', 'perkiraan', 'belum tentu', 'tidak pasti'] }, { weather: RAIN }],
   ]),
   ...list('presence', {}, [
     ['ada orang di kamar ga?', presence],

@@ -154,6 +154,47 @@ Groq is first because in the test of 28 December 2026 (the table below) it was a
 
 The log of the function has one line for each question: outcome, model, milliseconds. Never the question, the answer, the code, a key, or an address.
 
+**The weather outside** (`server/ask/weather.ts`). Open-Meteo has no measurement for Indonesia: it gives the calculation of global weather models. So nothing about the weather outside is measured, and **no model knows whether it rains at this moment**. The page says it as an estimate, and the model is told that a member who sees something else outside is right.
+
+- **The model** is ICON of the German weather service (`models=icon_seamless`), not the default choice of Open-Meteo.
+- **Rain** (every weather code from 51: drizzle, rain, heavy rain, snow, storm) counts only from 0.5 mm per hour. The service gives the rain of the last `current.interval` seconds (900 on 29 December 2026), so the server turns that into mm per hour first.
+- **A dry sky**, which is a code from 0 to 3 or rain below that amount, is told by its clouds: below 25% `clear`, otherwise `partly_cloudy`. The rain amount is then 0, so no other part sees rain.
+- **Fog** and unknown codes keep their own condition.
+- The server does not send `cloudy`. The word stays in the list of conditions and in the texts, because the installed Android app checks the list.
+
+**Why these rules.** On 29 December 2026 the page said "gerimis" (drizzle) while the sun was shining. The default model had `weather_code` 51 for 0.05 mm in 15 minutes, with 40% clouds and strong direct sun. From 13:15 to 14:00 the same model had 0.00 mm, and from 14:15 again 0.03 mm, so the answer jumped between dry and drizzle while the sky did not change.
+
+The checks below were made on 29 December 2026 with the hours of the last 92 days at the airport Soekarno-Hatta (WIII, 65 km from Cilegon).
+
+Rain: 2197 hours with an observation, of which 132 were wet.
+
+| Rule | Hours called wet | Of those, dry at the airport | Wet hours found |
+|---|---|---|---|
+| Before: the default model, every code from 51 | 876 | 789 | 87 |
+| Now: ICON, a code from 51 and at least 0.5 mm per hour | 211 | 166 | 45 |
+
+The new rule has far fewer false alarms, but it also misses more rain. That is why the words changed too.
+
+Temperature, from 10:00 to 15:59 local time, 553 hours:
+
+| Model | On average too cold by | Off by 2.5 °C or more |
+|---|---|---|
+| Default | 0.98 °C | 16% of the hours |
+| ICON | 0.12 °C | 5% of the hours |
+
+The clouds of a model are not usable for "berawan" (cloudy). From 07:00 to 17:59 local time, 1008 hours, ICON had 85% clouds or more in 583 hours, and the airport reported a broken or overcast sky in only 54 of them. The airport reported a clear sky, few, or scattered clouds in 948 of the 1008 hours. On 29 December ICON had 100% clouds the whole afternoon, while the phones in Cilegon said clear. An airport reports mainly the low clouds, so thin high clouds can be missing there.
+
+**The words** of the card and of the list "Data yang dipakai". Rain is never a fact, and the temperature outside has "sekitar" or "about". The temperature of the room is measured, so it has no such word. The other conditions have no "maybe".
+
+| | Indonesian | English |
+|---|---|---|
+| Drizzle | mungkin gerimis | maybe drizzle |
+| Rain | mungkin hujan | maybe rain |
+| Heavy rain | mungkin hujan deras | maybe heavy rain |
+| Storm | mungkin badai petir | maybe a thunderstorm |
+| Temperature outside | sekitar 31 °C | about 31 °C |
+| Source | Perkiraan cuaca dari Open-Meteo | Weather estimate from Open-Meteo |
+
 **Where it works.** The web page asks its own origin, so its security policy does not change. The Android app calls `https://aura-bipang.vercel.app/api/ask`, and only its build allows that address in `connect-src`. On the home WiFi without Vercel (`http://`) the page says that Tanya needs the online page or the app. `npm run dev` answers `/api/ask` with the same code; without any key it uses a fake model from `tools/`, which nothing that Vercel builds imports.
 
 **Testing the models.** `npm run try:ask` runs about 100 everyday sentences and attacks, with made-up data, against the real models ([README](../../dashboard/README.md)). The automated tests use fake providers and say nothing about the quality of the answers.
