@@ -50,11 +50,11 @@ const CONDITIONS: Record<Condition, string> = {
   partly_cloudy: 'cerah berawan',
   cloudy: 'berawan',
   fog: 'berkabut',
-  drizzle: 'gerimis',
-  rain: 'hujan',
-  heavy_rain: 'hujan deras',
+  drizzle: 'mungkin gerimis',
+  rain: 'mungkin hujan',
+  heavy_rain: 'mungkin hujan deras',
   snow: 'salju',
-  storm: 'badai petir',
+  storm: 'mungkin badai petir',
   unknown: 'cuaca tidak dikenal',
 }
 
@@ -313,7 +313,9 @@ export const id = {
       waiting: 'Belum ada data dari alat.',
     },
     conditions: CONDITIONS,
-    weatherSource: 'Cuaca dari Open-Meteo',
+    // A weather model calculates it, so it is not said like a measurement.
+    aboutOutside: (celsius: number) => `sekitar ${formatWhole(celsius)} °C`,
+    weatherSource: 'Perkiraan cuaca dari Open-Meteo',
     examplesTitle: 'Contoh pertanyaan',
     examples: {
       now: 'Kamar sekarang gimana?',

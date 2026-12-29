@@ -3,6 +3,8 @@ import * as fx from '../contract/fixtures.ts'
 import type { DeviceMessage } from '../contract/messages.ts'
 import { initialDeviceState, reduce, type DeviceState } from '../device/reduce.ts'
 import { id } from '../text/id.ts'
+import { applyLanguage } from '../text/language.ts'
+import { text } from '../text/text.ts'
 import { askUrl, canAsk } from './address.ts'
 import { cardOf, dataUsed } from './cards.ts'
 import { CLIENT_TIMEOUT_MS, postQuestion } from './client.ts'
@@ -143,7 +145,7 @@ describe('the answer', () => {
     chat.saveCode('kode')
     await ask('cuaca?')
     await ask('oke')
-    expect(chat.getSnapshot().messages[1]!.card).toMatchObject({ title: '27 °C, berawan', source: true })
+    expect(chat.getSnapshot().messages[1]!.card).toMatchObject({ title: 'sekitar 27 °C, berawan', source: true })
     expect(chat.getSnapshot().weather).toEqual(WEATHER)
   })
 
@@ -243,9 +245,54 @@ describe('the list and the cards', () => {
       { name: 'Kelembapan', value: '64%' },
       { name: 'AC', value: 'Menyala' },
       { name: '30 menit lagi', value: 'Belum ada' },
-      { name: 'Di luar', value: '27 °C, berawan' },
+      { name: 'Di luar', value: 'sekitar 27 °C, berawan' },
     ])
     expect(dataUsed(live(ROOM, false), null, T0)).toEqual({ summary: 'Data lama', why: id.ask.leftOut.old, facts: [] })
+  })
+
+  test.each([
+    {
+      language: 'id',
+      source: 'Perkiraan cuaca dari Open-Meteo',
+      room: '28,4 °C',
+      outside: [
+        'sekitar 31 °C, mungkin gerimis',
+        'sekitar 31 °C, mungkin hujan',
+        'sekitar 31 °C, mungkin hujan deras',
+        'sekitar 31 °C, mungkin badai petir',
+        'sekitar 31 °C, cerah berawan',
+      ],
+    },
+    {
+      language: 'en',
+      source: 'Weather estimate from Open-Meteo',
+      room: '28.4 °C',
+      outside: [
+        'about 31 °C, maybe drizzle',
+        'about 31 °C, maybe rain',
+        'about 31 °C, maybe heavy rain',
+        'about 31 °C, maybe a thunderstorm',
+        'about 31 °C, partly cloudy',
+      ],
+    },
+  ] as const)('the weather outside is an estimate and the room is not, in "$language"', ({ language, source, room, outside }) => {
+    // A change of language is also written on the page, and there is no page here.
+    vi.stubGlobal('document', { documentElement: {} })
+    applyLanguage(language)
+    try {
+      const conditions = ['drizzle', 'rain', 'heavy_rain', 'storm', 'partly_cloudy'] as const
+      conditions.forEach((condition, index) => {
+        const weather = { ...WEATHER, temperatureC: 31, condition }
+        const { facts } = dataUsed(live(), weather, T0)
+        expect(facts[0]!.value).toBe(room)
+        expect(facts.at(-1)!.value).toBe(outside[index])
+        expect(cardOf('weather', live(), weather, T0)!.title).toBe(outside[index])
+      })
+      expect(text.ask.weatherSource).toBe(source)
+    } finally {
+      applyLanguage('id')
+      vi.unstubAllGlobals()
+    }
   })
 
   test('the presence card says the same as the page Kamar, and no card can act', () => {

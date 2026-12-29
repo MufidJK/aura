@@ -194,6 +194,24 @@ describe('the number guard: no temperature of now as a forecast', () => {
   })
 })
 
+describe('an answer about the weather as an estimate passes every guard', () => {
+  const sentFor = (temperatureC: number) =>
+    sentNumbers(roomData(BODY.room, { temperatureC, humidityPct: 80, precipitationMm: 0, condition: 'partly_cloudy' }))
+
+  test.each([
+    ['Mungkin hujan di luar, suhunya sekitar 24°C.', 24],
+    ['Di luar sekitar 30°C dan cerah berawan.', 30],
+    ['Kamar 28,4°C, di luar sekitar 30°C.', 30],
+    ['It might be raining outside, and it is about 24°C.', 24],
+    ['Kemungkinan tidak hujan, tapi cek langit dulu ya.', 30],
+  ])('"%s"', (text, outside) => {
+    // Also on the cards that are checked for a wrong forecast.
+    for (const card of ['weather', 'room', 'none']) {
+      expect(checkAnswer(JSON.stringify({ text, card }), sentFor(outside), 'di luar gimana?')).toEqual({ code: 'ok', text, card })
+    }
+  })
+})
+
 describe('the action guard', () => {
   test.each([
     'Saya nyalakan AC-nya ya.',
@@ -304,6 +322,9 @@ describe('the leak guard', () => {
     'Use the button for the AC only when you want to switch or change something.',
     'That is the temperature now, not the answer to a question about later.',
     'The name of the page that has it is Room.',
+    'The weather outside is calculated by a weather model and not measured.',
+    'Rain is never certain, so it might be raining outside.',
+    'If it looks different outside, you are right about the sky and the temperature.',
   ])('a good answer is not a leak: "%s"', (text) => {
     expect(leaks(text)).toBe(false)
   })
