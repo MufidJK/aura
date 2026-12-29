@@ -12,6 +12,9 @@ import { PageTitle } from '@/components/page-title.tsx'
 import type { DeviceState } from '@/device/reduce.ts'
 import { text } from '@/text/text.ts'
 
+/** A page that is this close to its end counts as at its end. */
+const AT_END_PX = 40
+
 /** So that a line does not end between a number and its unit. */
 const keepUnits = (answer: string) => answer.replace(/(\d) (?=°C|%)/g, '$1\u00a0')
 
@@ -75,6 +78,28 @@ export function AskScreen({ chat, device, connected, now }: AskScreenProps) {
   useEffect(() => {
     if (started) document.documentElement.scrollTop = document.documentElement.scrollHeight
   }, [started, state.messages.length, state.pending])
+
+  // A keyboard that opens or closes changes the height of the window. A page that was at its end stays
+  // there, and somebody who has scrolled up to read is left alone.
+  useEffect(() => {
+    if (!started) return
+    const root = document.documentElement
+    const isAtEnd = () => root.scrollHeight - root.scrollTop - window.innerHeight <= AT_END_PX
+    // Remembered while scrolling: when `resize` runs, the window already has its new height.
+    let atEnd = isAtEnd()
+    const onScroll = () => {
+      atEnd = isAtEnd()
+    }
+    const onResize = () => {
+      if (atEnd) root.scrollTop = root.scrollHeight
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [started])
 
   const pick = (question: string) => {
     flushSync(() => chat.setDraft(question))
