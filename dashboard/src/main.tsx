@@ -6,6 +6,7 @@ import { createChat } from './ask/chat.ts'
 import { resolveBrokerUrl } from './connection/broker-url.ts'
 import { openTransport } from './connection/mqtt-transport.ts'
 import './index.css'
+import { watchKeyboard } from './keyboard.ts'
 import { createSession } from './session/session.ts'
 import { clearTeamCode, loadTeamCode, saveTeamCode } from './session/storage.ts'
 import { createTabs } from './session/tabs.ts'
@@ -53,6 +54,8 @@ if (import.meta.env.MODE === 'android') {
 }
 
 applyLanguage(loadLanguage())
+// Before the first page, so that it hears of a new window height before the page does.
+watchKeyboard()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App session={session} deviceId={deviceId} chat={chat} />

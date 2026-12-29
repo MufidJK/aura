@@ -1,4 +1,4 @@
-import { DEV_MEMBER, acPanel, expect, goTo, logIn, overflow, roomAboveBar, test, type Home } from './fixtures.ts'
+import { DEV_MEMBER, acPanel, expect, goTo, logIn, overflow, roomAboveBar, test, tokenColor, type Home } from './fixtures.ts'
 
 const HEIGHT = 700
 const WIDTHS = [320, 390, 768, 1280]
@@ -23,6 +23,36 @@ test('no sideways scrolling, and the bar covers nothing', async ({ page, home })
       await expect(page.getByRole('navigation', { name: 'Halaman' })).toHaveCount(1)
     }
   }
+})
+
+// The login page, so that the strip is also there without a login.
+test('nothing is drawn behind the clock of a phone', async ({ page }) => {
+  const height = 300
+  await page.setViewportSize({ width: page.viewportSize()!.width, height })
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Masuk' })).toBeVisible()
+  const strip = () =>
+    page.evaluate(() => {
+      const { height, backgroundColor } = getComputedStyle(document.body, '::before')
+      return { height, backgroundColor }
+    })
+  expect((await strip()).height).toBe('0px')
+
+  // Chromium gives the page the safe area that a phone has for its clock and battery.
+  const devtools = await page.context().newCDPSession(page)
+  await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 40 } })
+  await expect.poll(strip).toEqual({ height: '40px', backgroundColor: await tokenColor(page, 'background') })
+
+  // Scrolled, so that the title is where the clock is. Its pixels must not come through the strip.
+  await page.getByRole('heading', { level: 1 }).evaluate((title) => {
+    document.documentElement.scrollTop += title.getBoundingClientRect().top - 4
+  })
+  expect((await page.getByRole('heading', { level: 1 }).boundingBox())!.y).toBeLessThan(10)
+  // Without the right edge, where a phone shows its scrollbar while the page moves.
+  const top = () => page.screenshot({ clip: { x: 0, y: 0, width: page.viewportSize()!.width - 16, height: 40 } })
+  const withPage = await top()
+  await page.locator('#root').evaluate((root) => (root.style.visibility = 'hidden'))
+  expect(withPage.equals(await top()), 'the page shows through the strip').toBe(true)
 })
 
 test('each box of the Radar page fits', async ({ page, home }) => {

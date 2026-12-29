@@ -400,6 +400,121 @@ test('it fits from 320 px to a laptop, with the input above the bar', async ({ p
   }
 })
 
+// Chromium has no keyboard. The window gets lower and keeps its width, which is what the keyboard of
+// a phone does with `interactive-widget=resizes-content`.
+test.describe('with the keyboard of a phone', () => {
+  test.skip(({ viewport }) => viewport!.width >= 900, 'only a phone has a keyboard that takes room')
+
+  const FULL = 844
+  const WITH_KEYBOARD = 500
+  const setHeight = (page: Page, height: number) => page.setViewportSize({ width: page.viewportSize()!.width, height })
+  /** Hidden, it has no role. The one of the header is hidden on a phone. */
+  const bar = (page: Page) => page.getByRole('navigation', { name: 'Halaman' })
+  const scrollTop = (page: Page) => page.evaluate(() => Math.round(document.documentElement.scrollTop))
+  /** A resize and a scroll are reported with the next frame. */
+  const nextFrames = (page: Page) =>
+    page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+
+  /** Nine answers, and the focus in the question. */
+  async function longChat(page: Page, home: Home) {
+    home.setTicking(false)
+    await server(page, ...Array.from({ length: 9 }, (_, n) => ({ code: 'ok', text: `Jawaban nomor ${n + 1}.`, card: 'none' }) as const))
+    await openWithCode(page, home)
+    for (let n = 1; n <= 9; n += 1) {
+      await ask(page, `pertanyaan ${n}`)
+      await expect(chat(page)).toContainText(`Jawaban nomor ${n}.`)
+    }
+    await expect(input(page)).toBeFocused()
+  }
+
+  test('the bar goes away, and comes back with the full height', async ({ page, home }) => {
+    home.setTicking(false)
+    await server(page)
+    await openWithCode(page, home)
+    await input(page).tap()
+    await setHeight(page, WITH_KEYBOARD)
+    await expect(bar(page)).toHaveCount(0)
+    const field = (await input(page).boundingBox())!
+    expect(field.y).toBeGreaterThanOrEqual(0)
+    expect(field.y + field.height).toBeLessThanOrEqual(WITH_KEYBOARD)
+
+    // The back button of Android closes the keyboard, and the focus stays.
+    await setHeight(page, FULL)
+    await expect(bar(page)).toBeVisible()
+    await expect(input(page)).toBeFocused()
+  })
+
+  test('a tap on "Kirim" sends while the keyboard is open', async ({ page, home }) => {
+    home.setTicking(false)
+    const asked = await server(page)
+    await openWithCode(page, home)
+    await setHeight(page, WITH_KEYBOARD)
+    for (let n = 1; n <= 3; n += 1) {
+      await input(page).tap()
+      await input(page).fill(`pertanyaan ${n}`)
+      await expect(bar(page)).toHaveCount(0)
+      // A finger, not a click of the test: it moves the focus to the button before the button is pressed.
+      await send(page).tap()
+      await expect.poll(() => asked.length).toBe(n)
+      await expect(chat(page).getByText('Baik.')).toHaveCount(n)
+    }
+  })
+
+  test('the newest answer stays above the input', async ({ page, home }) => {
+    await longChat(page, home)
+    const newest = chat(page).getByText('Jawaban nomor 9.')
+    /** Its lower edge is on top there: not under the input, and not outside the window. */
+    const inView = () =>
+      newest.evaluate((answer) => {
+        const { left, bottom } = answer.getBoundingClientRect()
+        return answer.contains(document.elementFromPoint(left + 4, bottom - 2))
+      })
+    await expect.poll(inView).toBe(true)
+    for (const height of [WITH_KEYBOARD, FULL, WITH_KEYBOARD]) {
+      await setHeight(page, height)
+      await nextFrames(page)
+      await expect.poll(inView, `at ${height}`).toBe(true)
+      const [answer, field] = [(await newest.boundingBox())!, (await input(page).boundingBox())!]
+      expect(answer.y + answer.height, `at ${height}`).toBeLessThanOrEqual(field.y)
+    }
+  })
+
+  test('scrolled up to read, the page stays where it is', async ({ page, home }) => {
+    await longChat(page, home)
+    await page.evaluate(() => (document.documentElement.scrollTop = 100))
+    await nextFrames(page)
+    await setHeight(page, WITH_KEYBOARD)
+    await expect(bar(page)).toHaveCount(0)
+    await nextFrames(page)
+    expect(await scrollTop(page)).toBe(100)
+    await setHeight(page, FULL)
+    await expect(bar(page)).toBeVisible()
+    await nextFrames(page)
+    expect(await scrollTop(page)).toBe(100)
+  })
+
+  test('without a message the page does not move', async ({ page, home }) => {
+    home.setTicking(false)
+    await server(page)
+    await openWithCode(page, home)
+    await input(page).tap()
+    await setHeight(page, WITH_KEYBOARD)
+    await expect(bar(page)).toHaveCount(0)
+    await nextFrames(page)
+    expect(await scrollTop(page)).toBe(0)
+  })
+
+  test('a lower window without a focus keeps the bar', async ({ page, home }) => {
+    home.setTicking(false)
+    await server(page)
+    await openWithCode(page, home)
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+    await setHeight(page, WITH_KEYBOARD)
+    await nextFrames(page)
+    await expect(bar(page)).toBeVisible()
+  })
+})
+
 test('the rest of the dashboard works while the assistant does not', async ({ page, home, problems }) => {
   await server(page, 'abort')
   await openWithCode(page, home)
